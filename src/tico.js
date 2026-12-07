@@ -1,4 +1,4 @@
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=4"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=5"></script>`
 
 export function ticoContext(ctx) {
   if (ctx.company) {

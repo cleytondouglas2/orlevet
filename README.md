@@ -28,7 +28,7 @@ Os testes levantam um servidor temporário e usam bancos isolados em memória. A
 
 ## Áudio do Tico
 
-A voz do personagem foi sintetizada em português brasileiro com Piper. [Modelo pt_BR jeff](https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/jeff/medium)
+A voz do personagem foi sintetizada localmente em português brasileiro com Chatterbox Multilingual, usando a fala de um cachorro de animação como referência de timbre. O site distribui as falas geradas e os efeitos sonoros licenciados. [Modelo Chatterbox Multilingual](https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX)
 
 Os efeitos sonoros usam trechos editados de gravações sob licença CC0.
 

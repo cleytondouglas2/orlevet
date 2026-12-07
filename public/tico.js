@@ -111,7 +111,7 @@
     function speak(clip) {
       const request=++audioRequest
       audioStatus.hidden=true
-      const src='/assets/tico-audio/'+clip+'.mp3?v=2'
+      const src='/assets/tico-audio/'+clip+'.mp3?v=3'
       if (audio.getAttribute('src')!==src||audio.error) audio.src=src
       else audio.currentTime=0
       audio.play().catch(()=>{
