@@ -1,0 +1,125 @@
+const icons = {
+  box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10M8 5l9 4"/>',
+  cart: '<circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 4h3l3 12h11l2-8H6"/>',
+  wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 8h16m2 4h-5a2 2 0 1 0 0 4h5"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15h2m4 0h2"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9"/><circle cx="9" cy="7" r="4"/><path d="M16 3.2a4 4 0 0 1 0 7.6"/>',
+  paw: '<path d="M7.3 15.7c2-1 2.1-4 4.7-4s2.7 3 4.7 4c3 1.6 2.4 5.3-.2 5.3-1.5 0-2.5-1.2-4.5-1.2S9 21 7.5 21c-2.6 0-3.2-3.7-.2-5.3Z"/><ellipse cx="4.8" cy="10.5" rx="1.6" ry="2.2"/><ellipse cx="9" cy="5.8" rx="1.6" ry="2.2"/><ellipse cx="15" cy="5.8" rx="1.6" ry="2.2"/><ellipse cx="19.2" cy="10.5" rx="1.6" ry="2.2"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9a14 14 0 0 1 0 18m0-18a14 14 0 0 0 0 18"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-.7 2.3-2 .9L5 5.4 3.4 8l1.7 1.8v2.4l-1.7 1.9L5 17l2.3-.7 2 .9L10 20h4l.7-2.8 2-.9 2.3.7 1.6-2.9-1.7-1.9V9.8L20.6 8 19 5.4l-2.3.8-2-.9L14 3Z"/>',
+  shield: '<path d="M12 22s7-3 7-9V5l-7-3-7 3v8c0 6 7 9 7 9Z"/><path d="m9 12 2 2 4-4"/>',
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  diagonal: '<path d="M7 17 17 7M7 7h10v10"/>',
+  chevron: '<path d="m9 18 6-6-6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  logout: '<path d="M10 17l5-5-5-5m5 5H3m9-8h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"/>',
+  moon: '<path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  menu: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  spark: '<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/>',
+  building: '<path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16M2 21h20M9 21v-5h6v5M8 7h1m6 0h1m-8 4h1m6 0h1"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.8c-1 .5-1 1.2-1 2.2m0 3h.01"/>'
+}
+export const e = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char])
+export const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`
+const brand = `<span class="mark">${icon('paw')}</span><span class="wordmark">orle<span>vet</span></span>`
+const monogram = name => e(name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase())
+export const dateTime = date => `${date.slice(8,10)}/${date.slice(5,7)} · ${date.slice(11,16)}`
+export const csrf = ctx => `<input type="hidden" name="csrf" value="${e(ctx.user.csrf)}">`
+export const field = (label, name, options = {}) => {
+  const {type='text', value='', required=false, placeholder='', max=150, choices, multiline=false, autocomplete='off'} = options
+  return `<label class="field"><span>${e(label)}</span>${choices
+    ? `<select name="${name}" ${required?'required':''}><option value="">Selecione</option>${choices.map(([key,text])=>`<option value="${e(key)}" ${String(key)===String(value)?'selected':''}>${e(text)}</option>`).join('')}</select>`
+    : multiline ? `<textarea name="${name}" maxlength="${max}" placeholder="${e(placeholder)}" ${required?'required':''}>${e(value)}</textarea>`
+    : `<input name="${name}" type="${type}" value="${e(value)}" maxlength="${max}" placeholder="${e(placeholder)}" autocomplete="${autocomplete}" ${required?'required':''}>`}</label>`
+}
+export const button = (label, symbol='plus') => `<button class="button primary">${icon(symbol)}${e(label)}</button>`
+export const link = (label, url, symbol='arrow', cls='secondary') => `<a class="button ${cls}" href="${e(url)}">${icon(symbol)}${e(label)}</a>`
+export const headline = (title, description, action='') => `<div class="page-heading"><div><h1>${e(title)}</h1><p>${e(description)}</p></div>${action}</div>`
+export const empty = (symbol, title, description) => `<div class="empty"><span class="tile lilac">${icon(symbol)}</span><strong>${e(title)}</strong><p>${e(description)}</p></div>`
+export const chip = (text, hue='purple') => `<span class="chip ${hue}"><i></i>${e(text)}</span>`
+export const appointmentChip = status => chip(status, ({Agendado:'purple','Em atendimento':'amber','Concluído':'green',Cancelado:'gray',Faltou:'rose'})[status])
+export const card = (title, inside, subtitle='') => `<section class="card section"><h2>${e(title)}</h2>${subtitle?`<p class="section-subtitle">${e(subtitle)}</p>`:''}${inside}</section>`
+export const dataTable = (heads, rows) => `<div class="table-scroll"><table><thead><tr>${heads.map(h=>`<th scope="col">${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+export const flash = (message, cls='good') => message ? `<div class="notice ${cls}" role="status">${e(message)}</div>` : ''
+
+export function layout(title, inside, { publicPage = false } = {}) {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css">
+  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js"></script><title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
+}
+
+const navItem = (label, symbol, href, ctx) => `<a title="${e(label)}" ${ctx.url.pathname===href?'class="active" aria-current="page"':''} href="${href}">${icon(symbol)}<span>${e(label)}</span></a>`
+
+export function shell(ctx, title, content) {
+  const {base, company, user} = ctx
+  const root = company ? `${base}/empresa/${company.slug}` : base
+  const settings = company && company.role === 'owner' ? `${root}/marca` : null
+  const nav = company?.role === 'tutor'
+    ? navItem('Meus animais','paw',root,ctx)
+    : company
+      ? `<div class="nav-group"><span class="group-label">OPERAÇÃO</span>
+        ${navItem('Visão geral','grid',root,ctx)}
+        ${navItem('Agenda','calendar',root+'/agenda',ctx)}
+        ${navItem('Tutores','users',root+'/tutores',ctx)}
+        ${navItem('Pacientes','paw',root+'/pacientes',ctx)}</div>
+        <div class="nav-group"><span class="group-label">COMERCIAL</span>
+        ${navItem('Estoque','box',root+'/estoque',ctx)}${navItem('PDV','cart',root+'/pdv',ctx)}
+        ${company.role==='owner'?navItem('Financeiro','wallet',root+'/financeiro',ctx):''}</div>
+        ${settings?`<div class="nav-group"><span class="group-label">EMPRESA</span>
+        ${navItem('Site e identidade','globe',settings,ctx)}
+        ${navItem('Equipe e acessos','settings',root+'/equipe',ctx)}</div>`:''}`
+      : user.superadmin
+        ? `<div class="nav-group"><span class="group-label">PLATAFORMA</span>${navItem('Empresas','building',base+'/admin',ctx)}${navItem('Auditoria','shield',base+'/auditoria',ctx)}</div>`
+        : navItem('Meus espaços','building',base+'/espacos',ctx)
+  return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace" ${company?`style="--tenant:${e(company.color)}"`:''}>
+    <aside class="sidebar" id="sidebar"><a class="brand" href="${base || '/'}">${brand}</a>
+    <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(company?.kind || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
+    <nav aria-label="Menu principal">${nav}</nav>
+    <div class="sidebar-bottom">${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
+      ${navItem('Ajuda','help',base+'/ajuda',ctx)}
+      <div class="profile"><span class="avatar">${monogram(user.name)}</span><div><strong>${e(user.name)}</strong><small>${e(({owner:'Administrador',staff:'Equipe',tutor:'Tutor'})[company?.role] || (user.superadmin?'Superadministrador':'Minha conta'))}</small></div>
+      <form action="${base}/sair" method="post">${csrf(ctx)}<button class="icon-button logout" aria-label="Sair" title="Sair">${icon('logout')}</button></form></div>
+    </div></aside>
+    <div class="workspace-main"><header class="topbar"><div class="toolbar"><button class="icon-button nav-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Alternar menu">${icon('menu')}</button><span class="crumb">${e(company?.name || 'Orlevet')} ${icon('chevron')} <strong>${e(title)}</strong></span></div>
+    <div class="toolbar"><button class="search-trigger" type="button" data-search>${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
+    <main id="main" class="content">${ctx.demo?`<div class="demo-label"><span><i></i> Modo demonstração · dados fictícios</span><div class="demo-actions"><a href="${ctx.base+(user.superadmin?'/como-empresa':'/como-admin')}">${user.superadmin?'Ver painel da empresa':'Ver superadmin'} ${icon('diagonal')}</a><a href="/">Acessar minha conta ${icon('diagonal')}</a></div></div>`:''}${content}<footer>Orlevet <span>Gestão veterinária e pet shop</span></footer></main></div>
+    <dialog id="quick-search"><form method="dialog"><button class="icon-button" aria-label="Fechar busca">×</button></form><label class="field"><span>Buscar páginas</span><input type="search" placeholder="Ex.: agenda, tutores…" id="quick-input"></label><div id="quick-results"></div></dialog>
+  </div>`)
+}
+
+export function login(ctx, { activation = false, error = '', invalid = false, email = '' } = {}) {
+  return layout(activation?'Ativar acesso':'Entrar', `<div class="login-layout"><section class="login-main">
+    <a class="brand" href="/">${brand}</a>
+    <div class="login-inner"><div class="tile lilac">${icon(activation?'shield':'paw')}</div>
+    <h1>${activation?'Ative seu acesso':'Bem-vindo à Orlevet'}</h1>
+    <p>${activation?'Defina sua senha para acessar a plataforma.':'Acesse a operação da sua clínica ou pet shop.'}</p>
+    ${flash(error,'bad')}
+    ${invalid ? link('Ir para o login','/login') : `<form class="stack" method="post">
+      ${activation?`<div class="account-email">${e(email)}</div>`:field('E-mail','email',{type:'email',required:true,placeholder:'voce@empresa.com.br',max:254,autocomplete:'username'})}
+      ${field('Senha','password',{type:'password',required:true,max:128,placeholder:activation?'Pelo menos 12 caracteres':'Sua senha',autocomplete:activation?'new-password':'current-password'})}
+      ${activation?field('Confirme a senha','confirmation',{type:'password',required:true,max:128,autocomplete:'new-password'}):''}
+      ${button(activation?'Ativar conta':'Entrar','arrow')}
+    </form>`}
+    ${activation?'':`<a class="demo-link" href="/demo">Explorar demonstração ${icon('diagonal')}</a>`}
+    </div><div class="login-foot">© ${new Date().getFullYear()} Orlevet</div></section>
+    <aside class="login-art"><div class="login-art-label"><span class="mark">${icon('paw')}</span><span>Gestão veterinária<br>e pet shop</span></div><div><strong>Mais tempo para<br>cuidar de quem importa.</strong></div></aside>
+  </div>`)
+}
+
+export function publicSite(ctx, profile, logo) {
+  const name = e(profile.name)
+  const services = profile.services.split('\n').map(s=>s.trim()).filter(Boolean)
+  const digits = profile.phone.replace(/\D/g,'')
+  return layout(profile.name, `<div class="public-site" style="--tenant:${e(profile.color)}">
+    <header>${logo?`<img src="${e(logo)}" alt="">`:icon('paw')}<strong>${name}</strong>${link('Área do tutor','/login','users')}</header>
+    <section class="public-hero"><div><span>${e(profile.kind)}</span><h1>${e(profile.headline || profile.name)}</h1><p>${e(profile.description)}</p>
+      ${digits?link('Ligar para a empresa','tel:+'+(digits.length<=11?'55':'')+digits,'arrow','primary'):''}</div><div class="site-emblem">${logo?`<img src="${e(logo)}" alt="">`:icon('paw')}</div></section>
+    ${services.length?`<section class="public-section"><h2>Serviços</h2><div class="public-services">${services.map(s=>`<div class="card">${icon('check')}${e(s)}</div>`).join('')}</div></section>`:''}
+    ${profile.address||profile.phone?`<section class="public-section"><h2>Contato</h2><p>${e(profile.address)}</p><p>${e(profile.phone)}</p></section>`:''}
+    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true})
+}

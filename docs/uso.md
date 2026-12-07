@@ -1,0 +1,30 @@
+# Guia de uso
+
+## Superadministrador
+
+1. Abra o convite individual e defina uma senha de 12 a 128 caracteres.
+2. Em **Empresas**, cadastre nome, segmento, endereço do site e contato do responsável. Copie o convite de uso único e encaminhe ao responsável pelo canal escolhido.
+3. Quando o status da empresa mostrar **Em análise**, abra **Gerenciar**, confira **Revisar rascunho** e clique em **Liberar site**. A versão aprovada fica acessível em `/site/{empresa}`.
+4. Use **Retirar site do ar** para remover a versão publicada. Use **Auditoria** para consultar autoria, data e referência das atividades.
+
+O superadministrador tem acesso aos dados de configuração da empresa. Prontuários, cadastros de tutores e outras áreas operacionais exigem um perfil vinculado à empresa.
+
+## Administrador da empresa
+
+- Em **Site e identidade**, selecione PNG, JPEG ou WebP de até 5 MB. O navegador converte a imagem para um PNG de até 384 × 384 pixels. Escolha a cor, preencha nome comercial, título, descrição, serviços e contatos conforme os campos disponíveis. O nome e o segmento são configurados pelo superadministrador.
+- **Salvar rascunho** atualiza a identidade do painel e prepara a próxima revisão do site. **Enviar para análise** cria uma revisão para liberação. Uma versão publicada permanece disponível até nova publicação ou retirada.
+- Em **Equipe e acessos**, conceda o perfil de administrador da empresa ou de equipe. Cadastre o CRMV no formato `UF-número` para habilitar o acesso clínico da nova pessoa. A validação nesta versão é sintática. A organização precisa conferir o registro profissional.
+- Em **Tutores**, cadastre o responsável. **Liberar portal** vincula seu e-mail ao cadastro do tutor. Envie o convite de uso único por um canal privado.
+- Em **Pacientes**, vincule o animal ao tutor. Use **Transferir responsabilidade** e registre a referência documental para alterar o responsável. Cada portal lista apenas os atendimentos ligados ao tutor que os tinha ao agendar e que ainda está vinculado ao animal.
+
+## Equipe e veterinários
+
+- Em **Agenda**, escolha a data e registre paciente, serviço, profissional e horário de Brasília. A navegação é diária. O sistema bloqueia agendamentos ativos simultâneos para o mesmo texto de profissional e horário. Atualize o andamento na lista.
+- Em **Pacientes**, o profissional autorizado com CRMV pode abrir **Prontuário**, salvar um rascunho e finalizar o registro. A versão final fica protegida. Registre novas informações em **Complementação**. O portal do tutor, nesta versão, exibe seus animais e os atendimentos vinculados.
+- Em **Estoque**, cadastre um produto e registre entradas. Em **PDV**, registre um pagamento recebido por fora do sistema para efetuar baixa de quantidade e lançar a receita em caixa. A venda atual contempla uma linha de produto. O administrador da empresa consulta o caixa e lança receitas e despesas manuais em **Financeiro**.
+
+## Interface e demonstração
+
+Use **Ctrl+K** ou **⌘+K** para buscar páginas do menu. O cabeçalho permite recolher a barra lateral ou trocar o tema. A instalação da PWA depende do suporte do navegador e de HTTPS. As informações privadas são carregadas via rede.
+
+Em **Demonstração**, alterne entre **Ver superadmin** e **Ver painel da empresa** para testar a publicação do site. Use dados fictícios e endereços `@example.test`. As alterações ficam na base compartilhada da demonstração. Convites reais são gerados apenas no ambiente privado.
