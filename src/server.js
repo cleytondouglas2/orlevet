@@ -545,7 +545,8 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Referrer-Policy','no-referrer')
+    // Keep invitation paths out of referrers without suppressing Origin on form POSTs.
+    res.setHeader('Referrer-Policy','strict-origin')
     res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()')
     res.setHeader('Cache-Control','no-store')
     const url=new URL('http://localhost'+(req.url?.startsWith('/')?req.url:'/'))

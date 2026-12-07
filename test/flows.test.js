@@ -104,9 +104,16 @@ test('the public landing page links to the private sign-in flow',async ()=>{
 
 test('health, activation is single-use, then admin signs in',async ()=>{
   assert.equal((await get('/healthz')).status,200)
+  const activationPath='/ativar/'+adminToken
+  const activationPage=await get(activationPath)
+  assert.equal(activationPage.status,200)
+  assert.equal(activationPage.response.headers.get('referrer-policy'),'strict-origin')
+  for (const from of ['null','https://outra.example']) {
+    assert.equal((await post(activationPath,{password:pass,confirmation:pass},'',from)).status,403)
+  }
   adminSession=await activate(adminToken)
   assert.equal((await get('/',adminSession)).response.headers.get('location'),'/admin')
-  assert.equal((await get('/ativar/'+adminToken)).status,404)
+  assert.equal((await get(activationPath)).status,404)
   assert.match((await get('/admin',adminSession)).text,/Cadastro|Nova empresa/)
   assert.equal((await post('/login',{email:'admin@example.test',password:'wrong'})).status,401)
   const login=await post('/login',{email:'admin@example.test',password:pass})
