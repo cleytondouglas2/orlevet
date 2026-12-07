@@ -2,7 +2,7 @@
 
 O Blueprint executa a aplicação Docker no Render gratuito, na região Oregon, com a demonstração desativada. O Render usa `/healthz` para verificar o servidor e a conexão com o banco. A variável `RENDER_EXTERNAL_URL` fornece a URL pública. Se usar domínio próprio, defina `APP_ORIGIN` com a origem HTTPS correspondente.
 
-O banco operacional roda em um projeto PostgreSQL separado. A migration em `supabase/migrations` cria o esquema privado `orlevet` e a conta técnica `orlevet_app` com permissões de aplicação. Habilite o login dessa conta com senha própria e configure a URL do pooler de sessão no segredo `DATABASE_URL` do Render. A aplicação valida o certificado TLS e exige o esquema inicial. `REQUIRE_PERSISTENT_DATABASE=1` impede que o serviço em produção inicie com o banco local SQLite. O SQLite continua disponível para desenvolvimento e testes locais.
+O banco operacional roda em um projeto PostgreSQL separado. A migration em `supabase/migrations` cria o esquema privado `orlevet` e a conta técnica `orlevet_app` com permissões de aplicação. Habilite o login dessa conta com senha própria e configure a URL do pooler de sessão no segredo `DATABASE_URL` do Render. Configure `DATABASE_TLS_CA` com o conteúdo PEM da autoridade certificadora disponibilizada pelo Supabase para que o aplicativo possa verificar o certificado TLS do banco. `REQUIRE_PERSISTENT_DATABASE=1` impede que o serviço em produção inicie com o banco local SQLite. O SQLite continua disponível para desenvolvimento e testes locais.
 
 Os planos gratuitos podem suspender serviços inativos e têm limites de armazenamento e tráfego. Arquivos de banco, convites e dados privados ficam fora do código versionado. As etapas restantes de segurança e produção estão no [status da entrega](entrega.md).
 

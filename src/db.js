@@ -51,14 +51,14 @@ function safeInteger(value) {
   return number
 }
 
-export async function openPostgres(connectionString, { tls = true } = {}) {
+export async function openPostgres(connectionString, { tls = true, ca = process.env.DATABASE_TLS_CA } = {}) {
   const endpoint = new URL(connectionString)
   for (const parameter of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert']) {
     endpoint.searchParams.delete(parameter)
   }
   const pool = new pg.Pool({
     connectionString: endpoint.toString(),
-    ssl: tls ? { rejectUnauthorized: true } : false,
+    ssl: tls ? { rejectUnauthorized: true, ...(ca ? { ca } : {}) } : false,
     max: 4,
     connectionTimeoutMillis: 5000,
     query_timeout: 8000,
