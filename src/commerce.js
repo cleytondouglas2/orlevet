@@ -105,13 +105,14 @@ export async function commercePage(ctx, path) {
       ${field('Descrição','description',{required:true,max:120})}${amountField('Valor (R$)')}
       ${field('Tipo','type',{required:true,choices:options(entryTypes)})}${button('Registrar lançamento')}</form>`)
   }
-  return shell(ctx,paths[path],headline(paths[path],description,path==='estoque'?link('Cadastrar produto','#cadastro-produto','plus','primary'):'')+
+  return shell(ctx,paths[path],headline(paths[path],description,path==='estoque'?link('Cadastrar produto','#cadastro-produto','plus','primary'):
+    link('Contas a pagar e receber',root+'/financeiro/contas','clock','primary'))+
     flash(url.searchParams.has('salvo')?'Operação registrada.':'')+
     `<div class="form-grid ${path==='estoque'?'stock-grid':''}"><div>${primary}</div><div>${secondary}</div></div>`,
     path==='estoque'?catalogAssets:undefined)
 }
 
-function amount(value,error) {
+export function amount(value,error) {
   if (!/^\d{1,7}(?:,\d{1,2})?$/.test(value)) error('Informe um valor como 59,90, sem separador de milhar.')
   const [integers,decimals='']=value.split(',')
   const cents=Number(integers)*100+Number(decimals.padEnd(2,'0'))

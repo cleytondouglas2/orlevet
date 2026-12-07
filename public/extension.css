@@ -1,0 +1,64 @@
+@font-face{font-family:Orlevet Display;src:url('/assets/landing-display.woff2') format('woff2');font-weight:400 800;font-display:swap}
+.ext-cards,.ext-requests{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:14px;margin:0 0 18px}
+.ext-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,31%);align-items:start;gap:18px}
+.ext-split>div{min-width:0}
+.ext-option{display:flex;align-items:center;gap:12px;min-width:0;min-height:82px;padding:14px;border:1px solid var(--line);border-radius:15px;background:var(--surface);color:var(--ink)}
+.ext-option>span:nth-child(2){flex:1;min-width:0}
+.ext-option strong,.ext-option small,.ext-space strong{display:block;overflow-wrap:anywhere}
+.ext-option strong,.ext-price{font-family:Orlevet Display,system-ui,sans-serif;font-size:1.17rem;font-weight:760;letter-spacing:-.019em}
+.ext-option small,.ext-request>p,.ext-history span,.ext-product p{color:var(--muted)}
+a.ext-option:hover,.ext-option.selected{border-color:color-mix(in srgb,var(--tenant) 58%,var(--line));background:var(--soft)}
+a.ext-option>svg{color:var(--brand);width:17px;flex:none}
+.ext-space{display:grid;gap:9px;align-content:start;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--background)}
+.ext-space .button,.ext-space .chip{width:fit-content}
+.ext-patient-selector{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.ext-patient-selector .field{flex:1;min-width:min(195px,100%)}
+.ext-filters,.ext-site-actions{display:flex;gap:8px;flex-wrap:wrap;margin-block:12px}
+.ext-steps{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0}
+.ext-steps li{padding:6px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted)}
+.ext-steps .past{background:var(--background);color:var(--ink)}
+.ext-steps .current{background:var(--brand-strong);border-color:var(--brand-strong);color:white;font-weight:750}
+.ext-history{padding:0;margin:12px 0;list-style:none}
+.ext-history li{padding:13px 10px 13px 18px;border-inline-start:2px solid var(--line);border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.ext-history li>strong{display:block;margin-top:4px}
+.ext-history li p,.ext-request>p,.ext-product p{white-space:pre-line;overflow-wrap:anywhere}
+.ext-shared{display:flex;align-items:flex-start;gap:6px;padding:7px 9px;background:var(--soft);border-radius:7px}
+.ext-shared>svg{width:17px;height:17px;flex:none;color:var(--brand)}
+.ext-history .ext-shared>span{color:var(--ink)}
+.ext-cancel,.ext-request details{border-top:1px solid var(--line);margin-top:13px;padding-top:10px}
+.ext-split details summary,.ext-request details summary,.ext-product details summary,.table-scroll details summary{cursor:pointer;color:var(--brand);font-weight:720}
+.ext-split details form,.ext-request details form,.table-scroll details form{margin-top:10px}
+.ext-request{margin:0}
+.ext-request-title{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+.ext-request-title h2{overflow-wrap:anywhere}
+.ext-request-title .chip{flex:none}
+.ext-portal-pet .button{margin-top:10px}
+.ext-product-grid{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+.ext-product{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0}
+.ext-product-top{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%}
+.ext-product>h2{margin:0}
+.ext-product .ext-price{color:var(--ink);font-size:1.43rem}
+.ext-product>.button,.ext-product>form{margin-top:auto}
+.ext-public{width:min(1160px,calc(100% - 44px));margin:0 auto 55px}
+.ext-public-nav{display:flex;justify-content:space-between;padding-block:18px;gap:9px}
+.ext-public-hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:25px;align-items:center;padding:clamp(20px,5vw,60px);margin-bottom:22px;border-radius:25px;background:color-mix(in srgb,var(--tenant) 13%,var(--surface))}
+.ext-public-hero img,.ext-site-hero-photo{width:100%;height:auto;aspect-ratio:1.4;object-fit:cover;border-radius:20px}
+.ext-public-hero h1,.ext-tenant-site h1{font-family:Orlevet Display,system-ui,sans-serif;letter-spacing:-.055em;line-height:1.03}
+.ext-public-hero h1{font-size:clamp(37px,6vw,72px);margin:5px 0 13px}
+.ext-tenant-site .public-hero{width:min(1180px,calc(100% - 38px));margin:0 auto;border-radius:28px;background:linear-gradient(125deg,color-mix(in srgb,var(--tenant) 18%,var(--surface)),var(--surface));padding:clamp(22px,5vw,57px);border:1px solid var(--line);gap:clamp(18px,5vw,75px)}
+.ext-tenant-site .public-hero>div:first-child{flex:1;min-width:0}
+.ext-site-hero-photo{width:min(44%,520px)}
+.ext-tenant-site .public-services .card{flex:1 1 225px;padding:17px;border-radius:13px}
+.ext-tenant-site .public-section h2{font:740 1.65rem/1.15 Orlevet Display,system-ui,sans-serif}
+@media(max-width:960px){.ext-split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.ext-public{width:calc(100% - 24px)}.ext-public-hero{grid-template-columns:1fr;gap:15px}.ext-tenant-site .public-hero{display:grid;grid-template-columns:1fr}.ext-site-hero-photo{width:100%}.ext-tenant-site .site-emblem{width:80px}.ext-tenant-site .public-hero h1{overflow-wrap:anywhere}.ext-tenant-site>header{flex-wrap:wrap}.ext-split .table-scroll{max-width:100%}}
+@media print{.sidebar,.topbar,.tico-shell,.page-heading .button,.ext-patient-selector,.ext-split form,footer{display:none!important}.workspace{display:block!important}.content{padding:0}.card,.ext-option{box-shadow:none;break-inside:avoid}}
+.ext-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding-bottom:20px}
+.ext-calendar-day{min-width:0;min-height:124px;display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);overflow-wrap:anywhere}
+.ext-calendar-day:hover,.ext-calendar-day.today{border-color:var(--brand);background:var(--soft)}
+.ext-calendar-day.outside{opacity:.65}
+.ext-calendar-day>strong{color:var(--brand);font-weight:750}
+.ext-calendar-day>span{background:var(--background);border-radius:6px;padding:4px;font-size:.77rem}
+.ext-calendar-day small{display:block;color:var(--muted);font-size:.72rem}
+@media(max-width:980px){.ext-calendar{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:610px){.ext-calendar{grid-template-columns:repeat(2,minmax(0,1fr))}.ext-calendar-day{min-height:78px}}

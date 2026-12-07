@@ -104,7 +104,7 @@ test('the public landing page links to the private sign-in flow',async ()=>{
   assert.equal(page.status,200)
   assert.match(page.text,/data-tico-context/)
   assert.equal((await get('/assets/tico.webp')).response.headers.get('content-type'),'image/webp')
-  assert.match(page.text,/Gestão em dia\./)
+  assert.match(page.text,/Sua clínica e seu pet shop/)
   assert.match(page.text,/<link rel="canonical" href="https:\/\/orlevet\.example\/">/)
   assert.match(page.text,/href="\/login"/)
   assert.equal((await get('/divulgacao')).status,200)
@@ -594,4 +594,154 @@ test('cash closing is separately authorized, reconciles cash and locks the opera
   const opened=await one(db,'SELECT * FROM cash_registers WHERE company_id=? AND operator_id=? AND closed_at IS NULL',company,operator)
   assert.equal(opened.opening_cash,2000)
   assert.equal((await get(a+'/pdv/produtos',staffSession)).status,200)
+})
+
+const nextOp=()=>randomBytes(32).toString('base64url')
+const act=(path,values,cookie,formPath,operation=nextOp())=>submit(path,{...values,operation},cookie,formPath)
+const futureDay=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10)
+let carePet
+
+test('care keeps private notes private and enforces clinical scope, bed occupancy and vaccination history',async ()=>{
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const vet=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  assert.equal((await submit(a+'/pacientes',{name:'Avelã',species:'Canina',client:clientId},aSession)).status,303)
+  carePet=(await one(db,"SELECT id FROM pets WHERE company_id=? AND name='Avelã'",company)).id
+  const care=a+'/cuidados'
+  const patient=care+'/paciente/'+carePet
+  const portal=a+'/meus-animais/'+carePet
+  const dose={name:'Antirrábica',manufacturer:'Fabricante de teste',batch:'L1',applied_on:'2025-06-01',expires_on:'2027-12-01',due_on:'2025-12-01'}
+  assert.equal((await act(patient+'/vacina',dose,staffSession,patient)).status,403)
+  assert.equal((await act(patient+'/vacina',dose,vet,patient)).status,303)
+  assert.match((await get(care,vet)).text,/Antirrábica/)
+  assert.doesNotMatch((await get(care,staffSession)).text,/Antirrábica/)
+  assert.equal((await act(patient+'/vacina',{...dose,batch:'L2',applied_on:'2025-12-12',due_on:futureDay(90)},vet,patient)).status,303)
+  assert.doesNotMatch((await get(care,vet)).text,/Antirrábica/)
+  assert.equal((await act(patient+'/pesagem',{weight:'4,250',measured_on:'2025-12-12'},staffSession,patient)).status,303)
+  const publicPatient=await get(portal,tutorSession)
+  assert.match(publicPatient.text,/Antirrábica/)
+  assert.match(publicPatient.text,/4,25 kg/)
+  assert.equal((await get(b+'/cuidados/paciente/'+carePet,bSession)).status,404)
+
+  const grooming=await act(care+'/abrir',{kind:'grooming',pet:carePet,title:'Higiene da Avelã',internal_note:'ANOTACAO INTERNA AVALIACAO'},staffSession,care+'?area=grooming')
+  assert.equal(grooming.status,303)
+  const groomingPath=grooming.response.headers.get('location').split('?')[0]
+  assert.equal((await act(groomingPath+'/avancar',{stage:'3'},staffSession,groomingPath)).status,400)
+  assert.equal((await act(groomingPath+'/avancar',{stage:'1',shared_note:'Avelã já entrou em banho.'},staffSession,groomingPath)).status,303)
+  assert.match((await get(portal,tutorSession)).text,/Avelã já entrou em banho/)
+  assert.doesNotMatch((await get(portal,tutorSession)).text,/ANOTACAO INTERNA AVALIACAO/)
+  assert.equal((await get(groomingPath,tutorSession)).status,403)
+
+  assert.equal((await act(care+'/espacos',{kind:'hospital',name:'Leito A'},aSession,care+'?area=hospital')).status,303)
+  const space=(await one(db,"SELECT id FROM care_spaces WHERE company_id=? AND name='Leito A'",company)).id
+  const admit={kind:'hospital',pet:carePet,space,title:'Observação'}
+  assert.equal((await act(care+'/abrir',admit,staffSession,care)).status,403)
+  const opened=await act(care+'/abrir',admit,vet,care+'?area=hospital')
+  assert.equal(opened.status,303)
+  const casePath=opened.response.headers.get('location').split('?')[0]
+  assert.equal((await get(casePath,aSession)).status,403)
+  assert.doesNotMatch((await get(care+'?area=hospital',aSession)).text,/Avelã/)
+  assert.equal((await act(care+'/espacos/'+space,{},aSession,care+'?area=hospital')).status,409)
+  assert.equal((await act(care+'/abrir',admit,vet,care)).status,409)
+  assert.equal((await act(casePath+'/avancar',{stage:'1',shared_note:'Em observação, com boletim disponível.'},vet,casePath)).status,303)
+  assert.equal((await act(casePath+'/avancar',{stage:'2',shared_note:'A equipe autorizou a alta.'},vet,casePath)).status,303)
+  assert.match((await get(portal,tutorSession)).text,/A equipe autorizou a alta/)
+  assert.equal((await act(care+'/espacos/'+space,{},aSession,care+'?area=hospital')).status,303)
+
+  const lab=await act(care+'/abrir',{kind:'lab',pet:carePet,title:'Hemograma',internal_note:'Detalhe clínico restrito'},vet,care+'?area=lab')
+  assert.equal(lab.status,303)
+  const labPath=lab.response.headers.get('location').split('?')[0]
+  assert.doesNotMatch((await get(portal,tutorSession)).text,/Hemograma|Detalhe clínico/)
+  assert.equal((await act(labPath+'/anotar',{shared_note:'Publicação sem validação'},vet,labPath)).status,400)
+  for (const stage of [1,2,3]) assert.equal((await act(labPath+'/avancar',{stage:String(stage)},vet,labPath)).status,303)
+  assert.equal((await act(labPath+'/avancar',{stage:'4'},vet,labPath)).status,400)
+  assert.equal((await act(labPath+'/avancar',{stage:'4',shared_note:'Resultado validado e disponível para revisão.'},vet,labPath)).status,303)
+  assert.match((await get(portal,tutorSession)).text,/Resultado validado/)
+  assert.doesNotMatch((await get(portal,tutorSession)).text,/Detalhe clínico/)
+})
+
+test('tutor requests a real appointment and staff confirmation shares the same scheduling conflict controls',async ()=>{
+  const root=a+'/solicitacoes'
+  const day=futureDay(35)
+  const form={pet:carePet,service:'Retorno',starts_at:day+'T10:00',note:'Prefiro pela manhã.'}
+  const anonymous=await get(root)
+  const loginPath=anonymous.response.headers.get('location')
+  assert.match(loginPath,/\/login\?continuar=/)
+  const signed=await post(loginPath,{email:'delta@example.test',password:pass})
+  assert.equal(signed.response.headers.get('location'),root)
+  assert.equal((await act(root,form,tutorSession,root)).status,303)
+  assert.equal((await act(root,form,tutorSession,root)).status,409)
+  const booking=await one(db,"SELECT id FROM booking_requests WHERE pet_id=? AND status='pending'",carePet)
+  assert.ok(booking)
+  assert.equal((await one(db,'SELECT COUNT(*) AS total FROM appointments WHERE pet_id=?',carePet)).total,0)
+  assert.equal((await act(root+'/'+booking.id+'/confirmar',{professional:'Dra. Lua',starts_at:form.starts_at},tutorSession,root)).status,403)
+  assert.equal((await submit(a+'/agenda',{pet:petId,service:'Consulta',starts_at:form.starts_at,professional:'Dra. Lua'},staffSession)).status,303)
+  const stale={professional:'DRA. LUA',starts_at:form.starts_at}
+  assert.equal((await act(root+'/'+booking.id+'/confirmar',stale,staffSession,root)).status,409)
+  const confirmed={...stale,starts_at:day+'T11:00'}
+  assert.equal((await act(root+'/'+booking.id+'/confirmar',confirmed,staffSession,root)).status,303)
+  const visible=(await get(root,tutorSession)).text
+  assert.match(visible,/Confirmado/)
+  assert.match(visible,/11:00/)
+  assert.match((await get(a+'/agenda?dia='+day+'&visao=semana',staffSession)).text,/Avelã/)
+  assert.match((await get(a+'/agenda?dia='+day+'&visao=mes',staffSession)).text,/Avelã/)
+})
+
+test('financial titles settle once and affect the existing cash flow only after payment',async ()=>{
+  const root=a+'/financeiro/contas'
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const form={direction:'payable',description:'Fatura de material de teste',category:'Fornecedor',amount:'21,90',due_on:'2025-12-01'}
+  assert.equal((await get(root,staffSession)).status,403)
+  assert.equal((await act(root,form,aSession,root)).status,303)
+  assert.match((await get(root+'?estado=vencido',aSession)).text,/Contas a pagar e receber/)
+  assert.match((await get(root+'?estado=late',aSession)).text,/Fatura de material de teste/)
+  const item=await one(db,'SELECT id FROM financial_titles WHERE company_id=? AND description=?',company,form.description)
+  assert.equal((await one(db,'SELECT COUNT(*) AS total FROM cash_movements WHERE company_id=? AND description=?',company,'Baixa · '+form.description)).total,0)
+  const settle=root+'/'+item.id+'/liquidar'
+  const operation=nextOp()
+  const results=await Promise.all([act(settle,{payment:'Pix'},aSession,root,operation),act(settle,{payment:'Pix'},aSession,root,operation)])
+  assert.equal(results[0].status,303)
+  assert.equal(results[1].status,303)
+  assert.equal((await act(settle,{payment:'Pix'},aSession,root)).status,409)
+  assert.equal((await one(db,'SELECT amount FROM cash_movements WHERE company_id=? AND description=?',company,'Baixa · '+form.description)).amount,-2190)
+  assert.match((await get(a+'/financeiro',aSession)).text,/Fatura de material de teste/)
+})
+
+test('public catalogue opt-in and pickup requests flow through the authorized PDV to delivery',async ()=>{
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const orders=a+'/pedidos'
+  const portal=a+'/compras'
+  const review='/admin/alpha'
+  assert.equal((await submit(a+'/marca',{color:'#6246cb',headline:'Pet shop da Alpha'},aSession)).status,303)
+  assert.equal((await submit(a+'/enviar',{},aSession,a+'/marca')).status,303)
+  const revision=(await one(db,'SELECT submitted_at FROM companies WHERE id=?',company)).submitted_at
+  assert.equal((await submit(review+'/publicar',{revision},adminSession,review)).status,303)
+  assert.equal((await get('/site/alpha/loja')).status,404)
+  const productId=await insertId(db,`INSERT INTO products(company_id,name,sku,price,stock,created_at) VALUES (?,?,?,?,?,?)`,
+    company,'Biscoito de retirada','RETIRADA-1',2990,6,Date.now())
+  assert.equal((await act(orders+'/catalogo/'+productId,{description:'<svg>Item público',published:'1'},staffSession,orders)).status,403)
+  assert.equal((await act(orders+'/catalogo/'+productId,{description:'<svg>Item público',published:'1'},aSession,orders)).status,303)
+  const catalog=await get('/site/alpha/loja')
+  assert.equal(catalog.status,200)
+  assert.match(catalog.text,/Biscoito de retirada/)
+  assert.match(catalog.text,/&lt;svg&gt;Item público/)
+  assert.doesNotMatch(catalog.text,/RETIRADA-1/)
+  assert.equal((await act(portal,{product:productId,quantity:'2'},tutorSession,portal)).status,303)
+  const order=await one(db,'SELECT id FROM store_orders WHERE company_id=? AND product_id=?',company,productId)
+  assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',productId)).stock,6)
+  const charge=orders+'/'+order.id+'/cobrar'
+  const paid=await act(charge,{},staffSession,orders)
+  assert.equal(paid.status,303)
+  const cart=paid.response.headers.get('location')
+  assert.match((await get(cart,staffSession)).text,/Retirada no estabelecimento/)
+  assert.equal((await act(orders+'/'+order.id+'/entregar',{},staffSession,orders)).status,409)
+  assert.equal((await submit(cart,{action:'add',product:productId,quantity:'1'},staffSession)).status,409)
+  assert.equal((await submit(cart,{action:'cancel'},staffSession)).status,303)
+  assert.equal((await one(db,'SELECT cart_id FROM store_orders WHERE id=?',order.id)).cart_id,null)
+  const fresh=(await act(charge,{},staffSession,orders)).response.headers.get('location')
+  assert.notEqual(fresh,cart)
+  assert.equal((await submit(fresh,{action:'close',tender:'17'},staffSession)).status,303)
+  assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',productId)).stock,4)
+  assert.match((await get(portal,tutorSession)).text,/aguardando retirada/)
+  assert.equal((await act(orders+'/'+order.id+'/entregar',{},staffSession,orders)).status,303)
+  assert.match((await get(portal,tutorSession)).text,/Retirado/)
 })

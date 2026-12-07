@@ -109,8 +109,10 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
     JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id WHERE l.company_id=? AND l.cart_id=?`,company.id,cart.id)
   const suggested=mutable&&appointment?await one(db,`SELECT id,name FROM products WHERE company_id=? AND item_type='service'
     AND LOWER(name)=LOWER(?) ORDER BY id LIMIT 1`,company.id,appointment.service):null
-  return activePdv(ctx,{pdvName,root,cart,mutable,notice,error,appointment,suggested,drawer,
-    items:await cartItems(db,company.id,cart.id),products:mutable?await pdvProducts(ctx):[]})
+  const pickup=await one(db,`SELECT o.id,c.name AS tutor FROM store_orders o JOIN clients c ON c.company_id=o.company_id AND c.id=o.client_id
+    WHERE o.company_id=? AND o.cart_id=?`,company.id,cart.id)
+  return activePdv(ctx,{pdvName,root,cart,mutable,notice,error,appointment,pickup,suggested,drawer,
+    items:await cartItems(db,company.id,cart.id),products:mutable&&!pickup?await pdvProducts(ctx):[]})
 }
 
 export async function salesAction(ctx,path,key,errors) {
@@ -135,7 +137,8 @@ export async function salesAction(ctx,path,key,errors) {
           if (attached.operator_id===user.id || (attached.closed_at&&canReviewSales(company))) return cartLink(ctx,attached.id)
           conflict(attached.closed_at?'Este atendimento já foi cobrado.':'Este atendimento está no caixa de outro operador.')
         }
-        if (open && (await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?',id,open.id) ||
+        if (open && (await one(db,'SELECT 1 FROM store_orders WHERE company_id=? AND cart_id=?',id,open.id) ||
+          await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?',id,open.id) ||
           await one(db,'SELECT 1 FROM sales_cart_items WHERE company_id=? AND cart_id=? AND removed_at IS NULL LIMIT 1',id,open.id))) {
           conflict('Finalize ou cancele sua venda em andamento antes de cobrar outro atendimento.')
         }
@@ -179,9 +182,15 @@ export async function salesAction(ctx,path,key,errors) {
       conflict('Esta venda já foi finalizada.')
     }
     const drawer=await requireCash(ctx,errors)
+    const pickup=await one(db,'SELECT id,product_id,quantity,unit_price FROM store_orders WHERE company_id=? AND cart_id=?',id,key)
+    if (pickup&&['add','quantity','remove'].includes(action)) conflict('Este pedido deve ser cobrado com a mercadoria e a quantidade solicitadas.')
     if (action==='cancel') {
       await run(db,'UPDATE sales_carts SET cancelled_at=? WHERE company_id=? AND id=?',now,id,key)
       await run(db,'UPDATE appointment_sales SET released_at=? WHERE company_id=? AND cart_id=?',now,id,key)
+      if (pickup) {
+        await run(db,'UPDATE store_orders SET cart_id=NULL WHERE company_id=? AND id=?',id,pickup.id)
+        await audit(db,id,user.id,'Pedido devolvido à fila de retirada',pickup.id)
+      }
       await audit(db,id,user.id,'Venda do PDV cancelada antes do pagamento',key)
       return cartLink(ctx,key)
     }
@@ -237,6 +246,8 @@ export async function salesAction(ctx,path,key,errors) {
     }
     if (action==='close') {
       if (!items.length) bad('Adicione pelo menos um item antes de finalizar.')
+      if (pickup&&(items.length!==1||items[0].product_id!==pickup.product_id||
+        items[0].quantity!==pickup.quantity||items[0].unit_price!==pickup.unit_price)) conflict('Confira os itens do pedido antes de cobrar.')
       if (!items.some(i=>i.item_type==='service') && await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?',id,key)) {
         conflict('Adicione o serviço prestado antes de finalizar a cobrança do atendimento.')
       }

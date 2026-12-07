@@ -19,9 +19,18 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 
 ## Equipe e veterinários
 
-- Em **Agenda**, escolha a data e registre paciente, serviço, profissional e horário de Brasília. A navegação é diária. O sistema bloqueia agendamentos ativos simultâneos para o mesmo texto de profissional e horário. Atualize o andamento na lista.
-- Em **Pacientes**, o profissional autorizado com CRMV pode abrir **Prontuário**, salvar um rascunho e finalizar o registro. A versão final fica protegida. Registre novas informações em **Complementação**. O portal do tutor, nesta versão, exibe seus animais e os atendimentos vinculados.
+- Em **Agenda**, escolha a data e registre paciente, serviço, profissional e horário de Brasília. Alterne entre as visões de dia, semana e mês. O sistema bloqueia agendamentos ativos simultâneos para o mesmo texto de profissional e horário. Atualize o andamento na lista.
+- Em **Pacientes**, o profissional autorizado com CRMV pode abrir **Prontuário**, salvar um rascunho e finalizar o registro. A versão final fica protegida. Registre novas informações em **Complementação**. Em Acompanhamento, consulte pesagens, vacinas e a linha do tempo de serviços.
 - Em **Estoque**, cadastre produtos e registre entradas. O administrador da empresa consulta o caixa e lança receitas e despesas manuais em **Financeiro**.
+
+## Cuidados, portal e loja
+
+- Em **Central de cuidados**, abra um atendimento em **Banho e tosa**, **Exames**, **Internação** ou **Hotel e creche**. Use **Próxima etapa** para mover o atendimento pela fila. Cadastre leitos e vagas como administrador. O encerramento devolve o espaço à lista de disponíveis.
+- O acesso de exames e internação exige CRMV. Use **Observação interna** para registrar a evolução da equipe. Preencha **Resumo para o tutor** para publicar a orientação no portal. O resultado de exame é compartilhado na etapa **Liberado**, após validação.
+- Na ficha do paciente, informe data, fabricante, lote e validade ao registrar uma vacina. Quando houver reforço, informe a próxima data. O radar identifica vacinas vencidas ou com reforço nos próximos sete dias. Cada nova aplicação substitui a anterior na fila de reforço, sem alterar o histórico.
+- O tutor escolhe **Solicitar atendimento**, informa sua preferência e aguarda a equipe. Em **Solicitações de agenda**, confirme profissional e hora ou envie o motivo da recusa. Pedidos confirmados aparecem na agenda e no portal.
+- Em **Pedidos e loja**, selecione as mercadorias a publicar. A loja pública aparece em **Loja** no site liberado da empresa. O tutor solicita a quantidade e acompanha seu pedido pelo portal. Confira o saldo e use **Cobrar no PDV**. O estoque baixa ao finalizar o pagamento, e a equipe usa **Registrar retirada** na entrega.
+- Em **Contas a pagar e receber**, cadastre o título e o vencimento. Registre a liquidação quando o pagamento estiver confirmado. A baixa aparece no fluxo de caixa e o título conserva a referência ao lançamento.
 
 ## Interface e demonstração
 
@@ -49,7 +58,7 @@ Para conceder desconto, o operador informa o valor total a deduzir daquela linha
 
 Abra **Inteligência** para ver a previsão de vendas líquidas, disponível para administradores, ou de atendimentos concluídos, disponível para a equipe. A previsão é recalculada a partir dos totais diários e informa o erro médio obtido em um teste retrospectivo. Ela requer pelo menos 21 dias completos e cinco dias com movimento. A projeção de reposição estima a cobertura do estoque a partir do consumo registrado, sem emitir pedidos de compra.
 
-Clique em **Tico** no canto inferior direito para pedir ajuda com o caixa, agenda, estoque e outras áreas disponíveis para seu perfil. Na primeira entrada na empresa, o Tico se apresenta por texto. **Ouvir o Tico** e **Voz** usam a leitura em voz alta do navegador, quando disponível. Você também pode pedir um pulinho, um latido ou que ele sente.
+Clique em **Tico** no canto inferior direito para pedir ajuda com o caixa, agenda, estoque e outras áreas disponíveis para seu perfil. Na primeira entrada na empresa, o Tico se apresenta por texto. **Ouvir o Tico** ativa os áudios da apresentação e das respostas. Você também pode pedir um pulinho, um latido ou que ele sente.
 
 ## NF-e e NFC-e
 

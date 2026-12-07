@@ -83,17 +83,17 @@ function catalog(ctx,root,current,products,count) {
   </section>`
 }
 
-function line(ctx,current,item,mutable) {
+function line(ctx,current,item,mutable,pickup) {
   const locked=item.discount_id && item.decision!=='rejected'
   const status=item.decision==='approved'?chip('Autorizado','green'):
     item.decision==='rejected'?chip('Recusado','rose'):item.discount_id?chip('Em análise','amber'):''
-  const controls=mutable?actionForm(ctx,current,'quantity',hidden('item',item.id)+`
+  const controls=mutable&&!pickup?actionForm(ctx,current,'quantity',hidden('item',item.id)+`
     <button type="submit" name="quantity" value="${item.quantity-1}" aria-label="Diminuir quantidade de ${e(item.label)}"
       ${locked||item.quantity<=1?'disabled':''}>${icon('minus')}</button>
     <span aria-label="Quantidade">${item.quantity}</span>
     <button type="submit" name="quantity" value="${item.quantity+1}" aria-label="Aumentar quantidade de ${e(item.label)}"
       ${locked||item.quantity>=(item.item_type==='goods'?item.stock:100000)?'disabled':''}>${icon('plus')}</button>`,'class="pos-quantity"'):`<span>${item.quantity} un.</span>`
-  const remove=mutable?actionForm(ctx,current,'remove',hidden('item',item.id)+
+  const remove=mutable&&!pickup?actionForm(ctx,current,'remove',hidden('item',item.id)+
     `<button class="pos-remove" type="submit" aria-label="Remover ${e(item.label)}" title="Remover item">${icon('trash')}</button>`):''
   const discount=mutable&&!locked?`<details class="pos-discount"><summary>Solicitar desconto</summary>
     ${actionForm(ctx,current,'discount',hidden('item',item.id)+`
@@ -121,7 +121,7 @@ function checkout(ctx,current,total,pending) {
   `,'class="pos-checkout" data-pos-total="'+total+'"')
 }
 
-export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,error,appointment,suggested,drawer}) {
+export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,error,appointment,pickup,suggested,drawer}) {
   const current=root+'/pdv/carrinho/'+cart.id
   const total=cart.closed_at?cart.amount:items.reduce((sum,item)=>sum+lineTotal(item),0)
   const gross=items.reduce((sum,item)=>sum+item.quantity*item.unit_price,0)
@@ -137,25 +137,26 @@ export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,e
       ${actionForm(ctx,root+'/pdv/novo','',`<button class="pos-finish" type="submit">${icon('plus')} Nova venda</button>`)}`:''
   const itemList=`<section class="pos-panel pos-items" aria-labelledby="pos-cart-title"><div class="pos-panel-title">
     <div><h2 id="pos-cart-title">Itens da venda</h2><p>${units} ${units===1?'unidade':'unidades'}</p></div></div>
-    ${items.length?`<ul class="pos-lines">${items.map(item=>line(ctx,current,item,mutable)).join('')}</ul>`:
+    ${items.length?`<ul class="pos-lines">${items.map(item=>line(ctx,current,item,mutable,pickup)).join('')}</ul>`:
       '<p class="pos-empty-items">Os itens lançados aparecem aqui.</p>'}
   </section>`
   const shortcuts=mutable?`<nav class="pos-shortcuts" aria-label="Atalhos do caixa">
-    <a class="pos-key pos-key-search" href="#pos-catalog-title" data-action-focus="search"><kbd>F2</kbd><span>Buscar item</span>${icon('search')}</a>
+    ${pickup?'':`<a class="pos-key pos-key-search" href="#pos-catalog-title" data-action-focus="search"><kbd>F2</kbd><span>Buscar item</span>${icon('search')}</a>`}
     <details class="pos-key-cancel" data-pos-cancel><summary class="pos-key"><kbd>F3</kbd><span>Cancelar venda</span>${icon('x')}</summary>
-      <div class="pos-cancel-panel"><strong>Cancelar a venda #${cart.id}?</strong><p>A venda fica no histórico como cancelada.</p>
+      <div class="pos-cancel-panel"><strong>Cancelar a venda #${cart.id}?</strong><p>${pickup?'O pedido volta para a fila de retirada.':'A venda fica no histórico como cancelada.'}</p>
       ${actionForm(ctx,current,'cancel','<button class="button pos-confirm-cancel" type="submit">Confirmar cancelamento</button>')}</div></details>
     <a class="pos-key pos-key-pay" href="#pos-payment" data-action-focus="payment"><kbd>F4</kbd><span>Receber</span>${icon('credit')}</a>
     <a class="pos-key pos-key-drawer" href="${root}/pdv/caixa" data-pos-drawer><kbd>F7</kbd><span>Meu caixa</span>${icon('shield')}</a>
     <a class="pos-key pos-key-history" href="${root}/vendas" data-pos-history><kbd>F8</kbd><span>Vendas</span>${icon('wallet')}</a>
     </nav>`:''
-  const charge=appointment?`<div class="pos-appointment"><span class="pos-product-icon">${icon('paw')}</span><div><strong>${e(appointment.pet)} · ${e(appointment.service)}</strong>
+  const charge=pickup?`<div class="pos-appointment"><span class="pos-product-icon">${icon('box')}</span><div><strong>Pedido #${pickup.id} · ${e(pickup.tutor)}</strong><p>Retirada no estabelecimento</p></div>
+    ${link('Fila de pedidos',root+'/pedidos','arrow')}</div>`:appointment?`<div class="pos-appointment"><span class="pos-product-icon">${icon('paw')}</span><div><strong>${e(appointment.pet)} · ${e(appointment.service)}</strong>
     <p>Atendimento de ${e(appointment.starts_at.slice(0,10).split('-').reverse().join('/'))} às ${e(appointment.starts_at.slice(11,16))}</p></div>
     ${suggested&&!items.some(item=>item.item_type==='service')?`<button type="submit" class="button secondary" form="pos-product" name="product" value="${suggested.id}">
       ${icon('plus')} Lançar ${e(suggested.name)}</button>`:''}</div>`:''
   const cashStatus=drawer?`<div class="pos-drawer-state">${chip('Caixa #'+drawer.id+' aberto','green')}<a href="${root}/pdv/caixa">Abertura e fechamento ${icon('arrow')}</a></div>`:''
-  return salesFrame(ctx,pdvName,cashStatus+shortcuts+flash(error,'bad')+notice+charge+`<div class="pos-grid ${mutable?'':'pos-readonly'}">
-    ${mutable?catalog(ctx,root,current,products,units):''}
+  return salesFrame(ctx,pdvName,cashStatus+shortcuts+flash(error,'bad')+notice+charge+`<div class="pos-grid ${mutable&&!pickup?'':'pos-readonly'}">
+    ${mutable&&!pickup?catalog(ctx,root,current,products,units):''}
     <div class="pos-work">${itemList}
     <aside class="pos-payment" id="pos-payment" aria-labelledby="pos-total-title">
       <div class="pos-total-price"><h2 id="pos-total-title">${cart.cancelled_at?'Total cancelado':cart.closed_at?'Total da venda':'Total a pagar'}</h2><strong>${money(total)}</strong></div>

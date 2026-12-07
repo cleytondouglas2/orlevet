@@ -110,7 +110,7 @@ export async function openPostgres(connectionString, { tls = true, ca = process.
     close: () => pool.end()
   }
   try {
-    if (!await one(database, "SELECT 1 FROM migrations WHERE filename='orlevet-postgres-v5'")) {
+    if (!await one(database, "SELECT 1 FROM migrations WHERE filename='orlevet-postgres-v6'")) {
       throw new Error('O esquema PostgreSQL da Orlevet ainda não está instalado.')
     }
     return database

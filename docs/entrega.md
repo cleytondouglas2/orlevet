@@ -1,26 +1,26 @@
 # Fases e status
 
-| Fase | Implementado e verificável | Pendências |
+| Área | Disponível | Pendente |
 | --- | --- | --- |
-| 1. Fundação | Autenticação por convite e senha, sessões, CSRF, rate limiting, auditoria, empresas, perfis, design responsivo, PWA, painel e superadmin | MFA, e-mail transacional, recuperação pelo titular, permissões granulares, revogação no painel, filiais, configuração de produção |
-| 2. Operação | Tutores e animais com transferência documentada, agenda diária e status, prontuário básico, controle de estoque por unidades, venda de um produto e fluxo de caixa realizado | CRM completo, importação, agenda semanal/mensal, duração e recursos, prescrições, anexos, vacinas, lotes, inventário completo, PDV de múltiplos itens, estornos, contas a pagar e receber, relatórios gerenciais, conciliações e emissão fiscal |
-| 3. Especialidades | Modelo inicial de perfis com autorização clínica e prontuário básico | Internação, cirurgia, laboratório, farmácia, banho e tosa com acompanhamento, hotel, creche, nutrição e especialidades |
-| 4. Relacionamento | Portal do tutor com pacientes e agenda, site por empresa com logomarca e aprovação administrativa | Domínios e subdomínios, portal ampliado, loja virtual, marcação pública, CRM de campanhas, WhatsApp e push |
-| 5. IA | Arquitetura de dados e escopo de acesso para evolução | Copiloto, agentes, transcrição, automações, RAG, voz, análise de imagens, previsões, custos e aprovação humana |
-| 6. Expansão | Cadastro e configuração administrativa de empresas | Telemedicina, delivery, táxi pet, planos, assinaturas, franquias, white label, API pública e webhooks |
-| 7. Validação | Nove testes automatizados, verificação responsiva da prévia e teste local de login e saúde da imagem Docker | CI remota, hospedagem comercial, backups automatizados, restauração testada, carga, revisão de acessibilidade, observabilidade, segurança e adequação CFMV/CRMV e LGPD |
+| Plataforma | Convites, sessões, perfis por empresa, auditoria, marca, aprovação de site, PWA e superadmin | MFA, recuperação pelo titular, filiais, permissões mais granulares e cobrança de assinaturas da plataforma |
+| Agenda | Dia, semana e mês, fila de solicitações do portal, confirmação pela equipe e bloqueio de horários coincidentes por profissional | Vagas em tempo real para marcação direta, recorrência, disponibilidade por duração, escalas, salas, lista de espera e lembretes externos |
+| Clínica | Prontuário com finalização protegida, complementações, carteira de vacinação com lote e validade, previsão de reforço, pesagens e acompanhamento por paciente | Prescrições, assinatura eletrônica, anexos, odontograma, nutrição e formulários por especialidade |
+| Especialidades | Filas de banho e tosa, exames, internação e hotel ou creche. Inclui leitos e vagas, etapas, histórico e boletins compartilhados | Prescrição e administração hospitalar de medicamentos, anestesia, cirurgia, laboratório integrado, laudos digitais, protocolos e reservas antecipadas de hospedagem |
+| Loja e PDV | Catálogo com publicação por mercadoria, pedidos para retirada, cobrança no PDV, baixa de estoque no pagamento, retirada registrada, caixa autorizado e descontos por aprovação | Carrinho de múltiplos produtos no portal, reserva de estoque, checkout online, delivery, trocas, estornos e fidelidade |
+| Financeiro | Fluxo realizado, contas a pagar e receber, vencimentos, liquidação vinculada ao caixa, PDV com meios de pagamento registrados e emissão de NF-e e NFC-e via Focus | Parcelamento, conciliação bancária e de cartões, DRE, pagamentos online e NFS-e |
+| Tutor | Solicitação de horário, acompanhamento de pedidos, agenda confirmada, vacinação, peso e atualizações liberadas | Consentimentos assinados, chat, vídeo, notificações push, orçamentos e pagamentos pelo portal |
+| Inteligência | Radar com filas reais, previsão de vendas ou atendimentos e projeção de reposição a partir do histórico. Tico oferece ajuda contextual com áudio | Copiloto clínico, IA financeira conversacional, recepção multicanal, automações configuráveis, transcrição, base de conhecimento e agentes com aprovação |
+| Expansão | Publicação por empresa com logomarca, paleta e catálogo | Domínio próprio, telemedicina, táxi pet, planos, franquias, white label e API pública |
+| Validação | Testes de isolamento, migrações SQLite e PostgreSQL, CI e verificação de saúde | Recuperação automatizada de backups, teste de carga, auditoria independente, revisão regulatória e observabilidade externa |
 
 ## Integrações
 
-| Serviço | Status e dependência |
+| Serviço | Situação |
 | --- | --- |
-| E-mail, WhatsApp, SMS e push | Pendentes. Demandam remetentes, credenciais, políticas de consentimento e teste de entrega. |
-| Pix, cartão, boleto e conciliação | Pendentes. Os meios do PDV são registros manuais de pagamentos já recebidos. Integrações exigem conta, credenciais e validação de webhooks. |
-| NF-e, NFC-e e NFS-e | Pendentes. Dependem de provedor, credenciais fiscais e homologação por regime e localidade. |
-| Google Calendar, Maps, telefonia e vídeo | Pendentes. Dependem de credenciais e configuração do provedor. |
-| Assinatura eletrônica, laboratórios, DICOM/PACS e planos parceiros | Pendentes. Exigem contrato e especificações para homologação. |
-| IA multiprovedor e modelos clínicos | Pendentes. Exigem credenciais, base veterinária autorizada, revisão profissional, avaliação de privacidade e testes sistemáticos. |
-| GitHub privado | A conta foi reconhecida, mas a integração retornou `Resource not accessible by integration (createRepository)`. O código foi versionado no repositório local. |
-| Infraestrutura comercial | A prévia privada roda no Work. A implantação comercial, o domínio e a monitoração externa não foram configurados. |
+| NF-e e NFC-e | Fluxo implementado via Focus NFe. Cada empresa habilita credenciais, certificado A1, CSC e numeração, e homologa a emissão com seu perfil fiscal. |
+| Pix, cartão, boleto e conciliação | O sistema registra meios manuais de pagamento. Recebimento online e conciliação exigem provedores e homologação. |
+| Mensagens e notificações | O portal exibe os estados e boletins. E-mail, WhatsApp, SMS e push dependem de credenciais e consentimento aplicável. |
+| Google Calendar, vídeo, assinaturas, laboratórios e DICOM/PACS | Dependem de integrações, credenciais e homologação. |
+| Agentes com modelos de IA | Dependem de provedores e, nos fluxos clínicos, base aprovada e validação profissional. |
 
-Antes de inserir dados reais, conclua a validação de segurança e proteção de dados da Fase 7. O banco privado da prévia contém a conta preparada para o titular e permanece separado da base fictícia.
+O serviço público usa Render e PostgreSQL persistente no Supabase. A demonstração fica desativada em produção. Os recursos hospitalares e de laboratório nesta etapa organizam o fluxo e registram o acompanhamento, sem protocolos terapêuticos automatizados.

@@ -3,6 +3,7 @@ import { dayKey } from './pages.js'
 import { money } from './pdv.js'
 import { appointmentChip, billingControl, e, icon, link, shell } from './view.js'
 import { forecastWeek } from './forecast.js'
+import { preventionQueue } from './care.js'
 
 const dayMs=86400000
 const zone='America/Sao_Paulo'
@@ -23,9 +24,13 @@ async function counts(ctx,today) {
       AND a.starts_at>=? AND a.starts_at<? AND NOT EXISTS (
         SELECT 1 FROM appointment_sales l WHERE l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL)) AS unbilled,
     (SELECT count(*) FROM products WHERE company_id=? AND item_type='goods' AND stock<=3) AS low,
-    (SELECT count(*) FROM sales_carts WHERE company_id=? AND closed_at>=? AND closed_at<?) AS orders`,
+    (SELECT count(*) FROM sales_carts WHERE company_id=? AND closed_at>=? AND closed_at<?) AS orders,
+    (SELECT count(*) FROM booking_requests WHERE company_id=? AND status='pending') AS requests,
+    (SELECT count(*) FROM care_cases WHERE company_id=? AND kind='grooming' AND finished_at IS NULL) AS grooming,
+    (SELECT count(*) FROM store_orders WHERE company_id=? AND delivered_at IS NULL AND cancelled_at IS NULL) AS pickups`,
     id,today+'T00:00',today+'T24:00',id,today+'T00:00',today+'T24:00',
-    id,dayKey(new Date(begin-6*dayMs))+'T00:00',today+'T24:00',id,id,begin,begin+dayMs)
+    id,dayKey(new Date(begin-6*dayMs))+'T00:00',today+'T24:00',id,id,begin,begin+dayMs,id,id,id)
+  if (ctx.company.crmv) data.preventive=(await preventionQueue(ctx,true)).total
   if (owner(ctx)) {
     const row=await one(ctx.db,`SELECT COALESCE(sum(quantity*CAST(unit_price AS BIGINT)-discount),0) AS revenue
       FROM sales WHERE company_id=? AND created_at>=? AND created_at<?`,id,begin,begin+dayMs)
@@ -82,9 +87,13 @@ function metrics(ctx,data) {
 function radar(ctx,data) {
   const root=href(ctx)
   const items=[
+    ['requests','Solicitações de agenda','clock','blue',root+'/solicitacoes'],
+    ['pickups','Pedidos para retirada','cart','teal',root+'/pedidos'],
+    ['grooming','Banho e tosa em andamento','paw','violet',root+'/cuidados?area=grooming'],
     ['unbilled','Atendimentos para cobrar','wallet','violet',root+'/agenda?cobrancas=1'],
     ['low','Mercadorias com até 3 unidades','box','amber',root+'/estoque?baixo=1']
   ]
+  if (ctx.company.crmv) items.push(['preventive','Vacinas vencidas ou nesta semana','shield','teal',root+'/cuidados#prevencao'])
   if (reviewer(ctx)) items.unshift(['pending','Descontos aguardando revisão','shield','blue',root+'/retaguarda'])
   items.sort((a,b)=>Number(data[b[0]]>0)-Number(data[a[0]]>0))
   return `<section class="ops-card ops-radar"><header><span class="ops-heading-icon">${icon('activity')}</span><div><h2>Radar da operação</h2>
@@ -135,8 +144,8 @@ export async function dashboard(ctx) {
       <span class="ops-live"><i></i><span data-ops-updated>Atualizado às ${minutes(now)}</span></span></div>
     <section class="ops-hero"><div class="ops-hero-copy"><p class="ops-company-tag">${icon('paw')} ${e(ctx.company.kind)}</p>
       <h2>${greeting}, ${e(ctx.user.name.trim().split(/\s+/)[0])}.</h2>
-      <p>Acompanhe os atendimentos e passe da agenda ao caixa.</p>
-      <div class="ops-hero-actions">${link('Abrir PDV',root+'/pdv','cart','primary')}${link('Ver agenda',root+'/agenda','calendar')}</div></div>
+      <p>Da chegada do pet ao reencontro com o tutor. Veja o que precisa de atenção na operação.</p>
+      <div class="ops-hero-actions">${link('Central de cuidados',root+'/cuidados','activity','primary')}${link('Abrir PDV',root+'/pdv','cart')}</div></div>
       <img src="/assets/operacao-veterinaria.webp" alt="" width="960" height="610" fetchpriority="high"><div class="ops-hero-shade" aria-hidden="true"></div></section>
     ${metrics(ctx,data)}
     <div class="ops-columns">${trendChart(ctx,series,owner(ctx))}${radar(ctx,data)}</div>

@@ -18,6 +18,11 @@ import { lookupProduct } from './product-lookup.js'
 import { lookupPublicProduct } from './public-product.js'
 import { isValidGtin } from './catalog-text.js'
 import { cashAction, cashPage, grantCashPermissions, requireCash } from './cash-register.js'
+import { careAction } from './care.js'
+import { carePage, casePage, patientCarePage } from './care-pages.js'
+import { bookingAction, bookingPage } from './booking.js'
+import { billAction, billsPage } from './bills.js'
+import { hasCatalog, publicCatalog, storeAction, storePage } from './storefront.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -28,11 +33,13 @@ const fixtureTypes = new Map([
   ['/assets/dog.jpg','image/jpeg'], ['/assets/icon.svg','image/svg+xml'],
   ['/assets/icon-192.png','image/png'], ['/assets/icon-512.png','image/png'],
   ['/assets/landing.css','text/css; charset=utf-8'], ['/assets/orlevet-veterinaria.webp','image/webp'],
+  ['/assets/orlevet-cuidado.webp','image/webp'],
   ['/assets/landing-display.woff2','font/woff2'], ['/assets/landing-body.woff2','font/woff2'],
   ['/assets/product-catalog.css','text/css; charset=utf-8'], ['/assets/product-catalog.js','text/javascript; charset=utf-8'],
   ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
+  ['/assets/extension.css','text/css; charset=utf-8'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
   ['/assets/tico-scratch.webp','image/webp'], ['/assets/tico-bark.webp','image/webp'],
@@ -77,6 +84,12 @@ function validDate(date) {
   const converted = new Date(date+'T00:00:00Z')
   return Number.isFinite(+converted) && converted.toISOString().slice(0,10)===date
 }
+function startsAt(form) {
+  const date=value(form,'starts_at',16,true)
+  if (!validDate(date.slice(0,10))||!/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(date.slice(10))) bad('Informe um horário válido.')
+  return date
+}
+const loginDestination = route => /^\/empresa\/[a-z0-9-]+\/(?:solicitacoes|compras(?:\?produto=\d{1,12})?)$/.test(route||'')?route:null
 function logoValue(form) {
   const data = form.get('logo')
   if (!data) return null
@@ -168,15 +181,23 @@ async function routes(ctx) {
     }
     return user ? redirect(ctx,user.superadmin?'/admin':'/espacos') : html(ctx,landingPage(ctx.origin))
   }
-  const publicMatch = route.match(/^\/site\/([a-z0-9-]+)(\/logo)?$/)
+  const publicMatch = route.match(/^\/site\/([a-z0-9-]+)(?:\/(logo|loja))?$/)
   if (publicMatch && method==='GET') {
     const company=await one(db,'SELECT * FROM companies WHERE slug=? AND published_at IS NOT NULL',publicMatch[1])
     if (!company) missing()
-    if (publicMatch[2]) {
+    if (publicMatch[2]==='logo') {
       if (!company.published_logo) missing()
       return reply(ctx,200,company.published_logo,'image/png')
     }
-    return html(ctx,publicSite(ctx,JSON.parse(company.publication),company.published_logo&&publicPath(ctx,company)+'/logo'))
+    const profile=JSON.parse(company.publication)
+    const catalog=Boolean(await hasCatalog(db,company.id))
+    if (publicMatch[2]==='loja') {
+      if (!catalog) missing()
+      return html(ctx,await publicCatalog(ctx,company,profile))
+    }
+    return html(ctx,publicSite(ctx,profile,company.published_logo&&publicPath(ctx,company)+'/logo',{
+      booking:base+'/empresa/'+company.slug+'/solicitacoes', catalog:catalog?publicPath(ctx,company)+'/loja':null
+    }))
   }
 
   if (method==='POST') {
@@ -201,7 +222,8 @@ async function routes(ctx) {
     return redirect(ctx,'/',sessionCookie(ctx,await newSession(db,id,ctx.session)))
   }
   if (!demo && route==='/login') {
-    if (method==='GET') return user?redirect(ctx,'/'):html(ctx,login(ctx))
+    const target=loginDestination(ctx.url.searchParams.get('continuar'))||'/'
+    if (method==='GET') return user?redirect(ctx,target):html(ctx,login(ctx))
     const email = emailValue(ctx.form)
     const password = ctx.form.get('password') || ''
     const address = req.socket.remoteAddress || 'unknown'
@@ -214,10 +236,13 @@ async function routes(ctx) {
     }
     await run(db,'DELETE FROM login_attempts WHERE key=?','login:'+digest(email))
     await audit(db,null,account.id,'Login realizado',account.id)
-    return redirect(ctx,'/',sessionCookie(ctx,await newSession(db,account.id,ctx.session)))
+    return redirect(ctx,target,sessionCookie(ctx,await newSession(db,account.id,ctx.session)))
   }
 
-  if (!user) return redirect(ctx,base || '/login')
+  if (!user) {
+    const next=method==='GET'&&loginDestination(route+ctx.url.search)
+    return redirect(ctx,base||(next?'/login?continuar='+encodeURIComponent(next):'/login'))
+  }
   if (method==='POST' && ctx.form.get('csrf')!==user.csrf) forbidden()
   if (route==='/sair' && method==='POST') {
     await run(db,'DELETE FROM sessions WHERE hash=?',digest(ctx.session))
@@ -306,11 +331,66 @@ async function companyRoutes(ctx,path) {
     if (!company.logo) missing()
     return reply(ctx,200,company.logo,'image/png')
   }
+  const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  const booking=path.match(/^solicitacoes(?:\/(\d+)\/(confirmar|recusar|cancelar))?$/)
+  if (booking) {
+    if (method==='GET'&&!booking[1]) return html(ctx,await bookingPage(ctx,services,errors))
+    if (method==='POST') {
+      const action=booking[2]?({confirmar:'accept',recusar:'decline',cancelar:'cancel'})[booking[2]]:'request'
+      await bookingAction(ctx,services,action,booking[1]?numeric(booking[1]):null,errors)
+      return redirect(ctx,root+'/solicitacoes?salvo')
+    }
+    missing()
+  }
+  const store=path.match(/^(compras|pedidos)(?:\/(catalogo)\/(\d+)|\/(\d+)\/(cancelar|cobrar|entregar))?$/)
+  if (store) {
+    const [,,catalog,productId,orderId,orderAction]=store
+    if ((role==='tutor')!==(store[1]==='compras')) forbidden()
+    if (method==='GET'&&!catalog&&!orderId) return html(ctx,await storePage(ctx,errors))
+    if (method==='POST') {
+      if (role==='tutor'&&(catalog||orderAction&&orderAction!=='cancelar')) forbidden()
+      if (!catalog&&!orderId&&role!=='tutor') missing()
+      const action=catalog?'publish':orderAction?({cancelar:'cancel',cobrar:'charge',entregar:'deliver'})[orderAction]:'request'
+      return redirect(ctx,await storeAction(ctx,action,productId||orderId?numeric(productId||orderId):null,errors))
+    }
+    missing()
+  }
   if (role==='tutor') {
     if (!path && method==='GET') return html(ctx,await tutorPortal(ctx))
+    const animal=path.match(/^meus-animais\/(\d+)$/)
+    if (animal&&method==='GET') return html(ctx,await patientCarePage(ctx,numeric(animal[1]),errors))
     forbidden()
   }
-  const errors={value,select,bad,missing,conflict,forbidden,numeric}
+  const billing=path.match(/^financeiro\/contas(?:\/(\d+)\/(liquidar|cancelar))?$/)
+  if (billing) {
+    if (role!=='owner') forbidden()
+    if (method==='GET'&&!billing[1]) return html(ctx,await billsPage(ctx))
+    if (method==='POST') {
+      const action=billing[2]?billing[2]==='liquidar'?'settle':'cancel':'create'
+      await billAction(ctx,action,billing[1]?numeric(billing[1]):null,errors)
+      return redirect(ctx,root+'/financeiro/contas?salvo')
+    }
+    missing()
+  }
+  const care=path.match(/^cuidados\/(paciente|atendimento|espacos)(?:\/(\d+)(?:\/(pesagem|vacina|avancar|anotar|cancelar))?)?$/)
+  if (path==='cuidados'&&method==='GET') return html(ctx,await carePage(ctx))
+  if (path==='cuidados/abrir'&&method==='POST') return redirect(ctx,await careAction(ctx,'start',null,errors))
+  if (care) {
+    const [,section,target,operation]=care
+    const key=target?numeric(target):null
+    if (method==='GET'&&section==='paciente'&&!key) return redirect(ctx,root+'/cuidados/paciente/'+numeric(url.searchParams.get('patient')))
+    if (method==='GET'&&key&&!operation) {
+      if (section==='paciente') return html(ctx,await patientCarePage(ctx,key,errors))
+      if (section==='atendimento') return html(ctx,await casePage(ctx,key,errors))
+    }
+    if (method==='POST') {
+      const action=section==='paciente'?({pesagem:'weight',vacina:'dose'})[operation]:
+        section==='atendimento'?({avancar:'advance',anotar:'note',cancelar:'cancel'})[operation]:
+        !operation?(key?'space-toggle':'space'):null
+      if (action&&(key||action==='space')) return redirect(ctx,await careAction(ctx,action,key,errors))
+    }
+    missing()
+  }
   if (method==='GET' && path==='operacao/ao-vivo') return reply(ctx,200,JSON.stringify(await operationsLive(ctx)),'application/json')
   if (method==='GET' && path==='inteligencia') return html(ctx,await intelligencePage(ctx))
   if (path==='estoque/ncm' && method==='GET') {
@@ -542,6 +622,8 @@ async function companyRoutes(ctx,path) {
       const event=await insertId(db,`INSERT INTO tutor_transfers(company_id,pet_id,previous_client_id,new_client_id,user_id,reason,created_at)
         VALUES (?,?,?,?,?,?,?)`,id,target,pet.client_id,client,user.id,reason,Date.now())
       await run(db,'UPDATE pets SET client_id=? WHERE company_id=? AND id=?',client,id,target)
+      await run(db,`UPDATE booking_requests SET status='cancelled',reviewed_by=?,decided_at=?,decision_note='Responsável pelo animal alterado.'
+        WHERE company_id=? AND pet_id=? AND status='pending'`,user.id,Date.now(),id,target)
       await audit(db,id,user.id,'Responsabilidade do paciente transferida',event)
     })
     return redirect(ctx,root+'/pacientes?salvo')
@@ -567,8 +649,7 @@ async function companyRoutes(ctx,path) {
   }
   if (path==='agenda') {
     const pet=numeric(form.get('pet'))
-    const date=value(form,'starts_at',16,true)
-    if (!validDate(date.slice(0,10)) || !/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(date.slice(10))) bad('Informe um horário válido.')
+    const date=startsAt(form)
     await transaction(db,async ()=>{
       if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',id,pet)) missing()
       const appointmentId=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at) VALUES (?,?,?,?,?)',

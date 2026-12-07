@@ -137,7 +137,7 @@ export async function pets(ctx, message='', selected) {
   return shell(ctx,'Pacientes',headline('Pacientes','Cadastre os animais e identifique seus responsáveis.') + flash(message) +
     `<div class="form-grid">${card('Animais cadastrados',list.length?dataTable(['Paciente','Espécie','Raça','Tutor','Nasc.',''],list.map(p=>[
       `<strong>${e(p.name)}</strong>`,e(p.species),e(p.breed||'—'),e(p.client),e(p.birth_date?p.birth_date.split('-').reverse().join('/'):'—'),
-      `<a class="text-link" href="${root}/pacientes?editar=${p.id}">Editar</a>${company.crmv?` · <a class="text-link" href="${root}/prontuario/${p.id}">Prontuário</a>`:''}`
+      `<a class="text-link" href="${root}/cuidados/paciente/${p.id}">Acompanhamento</a> · <a class="text-link" href="${root}/pacientes?editar=${p.id}">Editar</a>${company.crmv?` · <a class="text-link" href="${root}/prontuario/${p.id}">Prontuário</a>`:''}`
     ])):empty('paw','Nenhum paciente','Os animais cadastrados aparecem aqui.'))}
     ${card(selected?'Editar paciente':'Cadastrar paciente',tutors.length?`<form class="stack" method="post" action="${root}/pacientes${selected?'/'+selected.id:''}">
       ${csrf(ctx)}${field('Nome','name',{required:true,max:90,value:selected?.name})}
@@ -156,10 +156,54 @@ export const transitions = {
   'Em atendimento':['Concluído','Cancelado'],
   Concluído:[], Cancelado:[], Faltou:[]
 }
+const asUtc=day=>new Date(day+'T00:00:00Z')
+const plusDays=(day,n)=>new Date(+asUtc(day)+n*86400000).toISOString().slice(0,10)
+const dayViewFormat=new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short',timeZone:'UTC'})
+const weekDayFormat=new Intl.DateTimeFormat('pt-BR',{weekday:'short',timeZone:'UTC'})
+const calendarMode=(root,mode,day)=>`<nav class="ext-filters" aria-label="Visualização da agenda">${[['dia','Dia'],['semana','Semana'],['mes','Mês']].map(([key,label])=>
+  link(label,root+'/agenda?visao='+key+'&dia='+day,'calendar',key===mode?'primary':'secondary')).join('')}</nav>`
+
+async function calendarPeriod(ctx,root,day,mode) {
+  const monthly=mode==='mes'
+  const monthFirst=day.slice(0,8)+'01'
+  const startOfWeek=key=>plusDays(key,-((asUtc(key).getUTCDay()+6)%7))
+  const first=startOfWeek(monthly?monthFirst:day)
+  const nextMonth=n=>new Date(Date.UTC(asUtc(day).getUTCFullYear(),asUtc(day).getUTCMonth()+n,1)).toISOString().slice(0,10)
+  const end=monthly?plusDays(nextMonth(1),(7-((asUtc(nextMonth(1)).getUTCDay()+6)%7))%7):plusDays(first,7)
+  const count=Math.round((+asUtc(end)-+asUtc(first))/86400000)
+  const rows=await all(ctx.db,`SELECT a.starts_at,a.service,a.status,p.name AS pet FROM appointments a
+    JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<?
+    ORDER BY a.starts_at,a.id`,ctx.company.id,first+'T00:00',end+'T00:00')
+  const days=new Map()
+  for(const entry of rows) {
+    const key=entry.starts_at.slice(0,10)
+    if(!days.has(key)) days.set(key,[])
+    days.get(key).push(entry)
+  }
+  const periodNav=`<div class="ext-filters">${link(monthly?'Mês anterior':'Semana anterior',root+'/agenda?visao='+mode+'&dia='+(monthly?nextMonth(-1):plusDays(first,-7)),'calendar')}
+    ${link('Hoje',root+'/agenda?visao='+mode+'&dia='+dayKey(),'clock')}
+    ${link(monthly?'Próximo mês':'Próxima semana',root+'/agenda?visao='+mode+'&dia='+(monthly?nextMonth(1):end),'arrow')}</div>`
+  const cells=Array.from({length:count},(_,index)=>{
+    const key=plusDays(first,index)
+    const date=asUtc(key)
+    const items=days.get(key)||[]
+    return `<a class="ext-calendar-day${key===dayKey()?' today':''}${monthly&&!key.startsWith(day.slice(0,7))?' outside':''}" href="${root}/agenda?dia=${key}">
+      <strong>${e(weekDayFormat.format(date))} ${e(dayViewFormat.format(date))}</strong>
+      ${items.slice(0,3).map(a=>`<span>${e(a.starts_at.slice(11,16))} · ${e(a.pet)}<small>${e(a.service)} · ${e(a.status)}</small></span>`).join('')}
+      ${items.length>3?`<small>+${items.length-3} no dia</small>`:''}</a>`
+  }).join('')
+  const title=monthly?new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(asUtc(monthFirst)):
+    dayViewFormat.format(asUtc(first))+' a '+dayViewFormat.format(asUtc(plusDays(end,-1)))
+  return shell(ctx,'Agenda',headline('Agenda',title,link('Solicitações do portal',root+'/solicitacoes','clock'))+
+    calendarMode(root,mode,day)+periodNav+`<div class="ext-calendar" aria-label="${e(title)}">${cells}</div>`,{styles:['/assets/extension.css?v=1']})
+}
+
 export async function agenda(ctx, day, message='') {
   const {company,db} = ctx
   const root = companyPath(ctx)
   const billing=ctx.url.searchParams.has('cobrancas')
+  const mode=ctx.url.searchParams.get('visao')
+  if(!billing&&['semana','mes'].includes(mode)) return calendarPeriod(ctx,root,day,mode)
   if (billing) day=dayKey()
   const first=billing?dayKey(new Date(Date.parse(day+'T00:00:00-03:00')-6*86400000)):day
   const list = await all(db,`SELECT a.*,p.name AS pet,c.id AS cart_id,c.closed_at,c.operator_id FROM appointments a
@@ -170,7 +214,8 @@ export async function agenda(ctx, day, message='') {
     ORDER BY a.starts_at`,company.id,first+'T00:00',day+'T24:00',billing?1:0)
   const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
   return shell(ctx,'Agenda',headline(billing?'Atendimentos para cobrar':'Agenda',billing?'Atendimentos concluídos nos últimos sete dias e disponíveis para o caixa.':
-    'Organize os atendimentos e acompanhe o status dos pacientes.',billing?link('Voltar à agenda',root+'/agenda','calendar'):'') + flash(message) +
+    'Organize os atendimentos e acompanhe o status dos pacientes.',billing?link('Voltar à agenda',root+'/agenda','calendar'):link('Solicitações do portal',root+'/solicitacoes','clock')) + flash(message) +
+    (billing?'':calendarMode(root,'dia',day))+
     `<div class="${billing?'':'form-grid'}">${card('Atendimentos',(billing?'':`<form class="date-filter" method="get">${field('Selecionar dia','dia',{type:'date',value:day,required:true})}<button class="button secondary">Consultar</button></form>`) +
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,e(a.pet),e(a.service),e(a.professional),appointmentChip(a.status),
@@ -184,22 +229,24 @@ export async function agenda(ctx, day, message='') {
     ${field('Serviço','service',{required:true,choices:choices(services)})}
     ${field('Profissional','professional',{required:true,max:90})}
     ${field('Data e horário de Brasília','starts_at',{type:'datetime-local',required:true,value:day+'T09:00'})}
-    ${button('Agendar atendimento','calendar')}</form>`:link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`)
+    ${button('Agendar atendimento','calendar')}</form>`:link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`,{styles:['/assets/extension.css?v=1']})
 }
 
 export async function tutorPortal(ctx) {
   const {db,company,user} = ctx
+  const root=companyPath(ctx)
   const pets = await all(db,`SELECT p.* FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE p.company_id=? AND a.user_id=? ORDER BY p.name`,company.id,user.id)
   const appointments = await all(db,`SELECT x.*,p.name AS pet FROM appointments x
     JOIN pets p ON p.company_id=x.company_id AND p.id=x.pet_id
     JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE a.company_id=? AND a.user_id=? AND x.booked_client_id=a.client_id ORDER BY x.starts_at DESC LIMIT 30`,company.id,user.id)
-  return shell(ctx,'Meus animais',headline('Meus animais','Acompanhe seus animais e os atendimentos cadastrados pela empresa.') +
-    `<div class="pet-cards">${pets.map(p=>`<article class="card section"><span class="tile lilac">${icon('paw')}</span><h2>${e(p.name)}</h2><p>${e(p.species)}${p.breed?' · '+e(p.breed):''}</p></article>`).join('')}</div>` +
+  return shell(ctx,'Meus animais',headline('Meus animais','Veja vacinas, pesagens e atualizações compartilhadas pela equipe.',link('Solicitar atendimento',root+'/solicitacoes','calendar','primary')) +
+    (pets.length?`<div class="pet-cards">${pets.map(p=>`<article class="card section ext-portal-pet"><span class="tile lilac">${icon('paw')}</span><h2>${e(p.name)}</h2><p>${e(p.species)}${p.breed?' · '+e(p.breed):''}</p>
+      ${link('Acompanhar meu pet',root+'/meus-animais/'+p.id,'arrow')}</article>`).join('')}</div>`:card('Pacientes',empty('paw','Nenhum animal vinculado','Peça à equipe para vincular seu animal à sua conta.'))) +
     card('Atendimentos',appointments.length?dataTable(['Animal','Serviço','Horário','Status'],appointments.map(a=>[
       e(a.pet),e(a.service),e(dateTime(a.starts_at)),appointmentChip(a.status)
-    ])):empty('calendar','Sem atendimentos','Os atendimentos dos seus animais aparecem aqui.')))
+    ])):empty('calendar','Sem atendimentos','Os atendimentos dos seus animais aparecem aqui.')),{styles:['/assets/extension.css?v=1']})
 }
 
 export async function spaces(ctx) {

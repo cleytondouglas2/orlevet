@@ -1,0 +1,149 @@
+import { token } from './auth.js'
+import { all, one } from './db.js'
+import { careKinds, careRoot, dateKey, displayDate, displayTime, getCase, nextSteps, patientCases, preventionQueue, stepName, workflows } from './care.js'
+import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
+
+export const extensionAssets={styles:['/assets/extension.css?v=1']}
+export const operationField=()=>`<input type="hidden" name="operation" value="${token()}">`
+export const startForm=(ctx,route,fields)=>`<form method="post" action="${e(route)}" class="stack">${csrf(ctx)}${operationField()}${fields}</form>`
+const saved=ctx=>flash(ctx.url.searchParams.has('salvo')?'Registro salvo.':'')
+const areaRoot=ctx=>careRoot(ctx)+'/cuidados'
+const formatWeight=grams=>new Intl.NumberFormat('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3}).format(grams/1000)+' kg'
+
+function state(item) {
+  if (item.outcome==='cancelled') return chip('Cancelado','gray')
+  return chip(stepName(item),item.finished_at?'green':'blue')
+}
+
+export async function carePage(ctx) {
+  const {db,company,url}=ctx
+  const root=areaRoot(ctx)
+  const kinds=careKinds(company)
+  const areas=company.role==='owner'&&!company.crmv?[...kinds,'hospital']:kinds
+  const area=areas.includes(url.searchParams.get('area'))?url.searchParams.get('area'):null
+  const flow=workflows[area]
+  const canTreat=kinds.includes(area)
+  const [counts,patients,doses,cases,spaces]=await Promise.all([
+    all(db,'SELECT kind,COUNT(*) AS total FROM care_cases WHERE company_id=? AND finished_at IS NULL GROUP BY kind',company.id),
+    all(db,`SELECT p.id,p.name,p.species,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
+      WHERE p.company_id=? ORDER BY p.name,p.id LIMIT 500`,company.id),
+    company.crmv?preventionQueue(ctx):[],
+    canTreat?all(db,patientCases+` WHERE b.company_id=? AND b.kind=? ORDER BY CASE WHEN b.finished_at IS NULL THEN 0 ELSE 1 END,b.id DESC LIMIT 80`,company.id,area):[],
+    flow?.space?all(db,`SELECT s.*,b.id AS case_id,${canTreat?'p.name':'NULL'} AS pet FROM care_spaces s
+      LEFT JOIN care_cases b ON b.company_id=s.company_id AND b.space_id=s.id AND b.finished_at IS NULL
+      LEFT JOIN pets p ON p.company_id=b.company_id AND p.id=b.pet_id
+      WHERE s.company_id=? AND s.kind=? ORDER BY s.name`,company.id,area):[]
+  ])
+  const modes=`<nav class="ext-cards" aria-label="Áreas de cuidado">${areas.map(kind=>{
+    const item=workflows[kind]
+    return `<a class="ext-option ${area===kind?'selected':''}" href="${root}?area=${kind}"><span class="tile lilac">${icon(item.icon)}</span>
+      <span><strong>${item.name}</strong><small>${kinds.includes(kind)?(counts.find(c=>c.kind===kind)?.total||0)+' em andamento':'Mapa de leitos'}</small></span>${icon('arrow')}</a>`
+  }).join('')}</nav>`
+  const patientPicker=id=>`<select name="patient" required><option value="">Selecione um paciente</option>${patients.map(p=>`<option value="${p.id}"${String(p.id)===id?' selected':''}>${e(p.name)} · ${e(p.tutor)}</option>`).join('')}</select>`
+  const overview=card('Ficha de acompanhamento',patients.length?`<form class="ext-patient-selector" method="get" action="${root}/paciente">
+    <label class="field"><span>Paciente</span>${patientPicker(url.searchParams.get('patient'))}</label>${button('Abrir ficha','arrow')}</form>`:
+    link('Cadastrar paciente',careRoot(ctx)+'/pacientes','paw'))+
+    (company.crmv?`<div id="prevencao">`+card('Vacinas vencidas ou nos próximos 7 dias',doses.length?dataTable(['Paciente','Vacina','Próximo reforço'],doses.map(item=>[
+      link(item.pet,root+'/paciente/'+item.pet_id,'paw'),e(item.name),chip(displayDate(item.due_on),item.due_on<dateKey()?'rose':'amber')
+    ])):empty('check','Sem reforços nessa janela','As datas informadas na carteira de vacinação alimentam esta fila.'))+'</div>':'')
+  if (!area) return shell(ctx,'Central de cuidados',headline('Central de cuidados','Acompanhe cada paciente, da prevenção à alta.')+saved(ctx)+modes+overview,extensionAssets)
+  const free=spaces.filter(s=>s.active&&!s.case_id)
+  const start=(!flow.space||free.length)&&patients.length?startForm(ctx,root+'/abrir',`<input type="hidden" name="kind" value="${area}">
+    ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:url.searchParams.get('patient')})}
+    ${flow.space?field(flow.space,'space',{choices:free.map(s=>[s.id,s.name]),required:true}):''}
+    ${field(area==='lab'?'Nome do exame':'Identificação do atendimento','title',{max:100,required:true,placeholder:flow.name})}
+    ${field('Observação interna','internal_note',{max:1600,multiline:true})}${button('Iniciar atendimento','plus')}`):
+    `<p>${!patients.length?'Cadastre um paciente para iniciar um atendimento.':`Disponibilize um${area==='boarding'?'a':''} ${flow.space.toLowerCase()} para iniciar um atendimento.`}</p>`
+  const board=card('Fila de '+flow.name.toLocaleLowerCase('pt-BR'),cases.length?dataTable(['Paciente','Atendimento','Etapa','Entrada',''],cases.map(item=>[
+    `<a class="text-link" href="${root}/paciente/${item.pet_id}">${e(item.pet)}</a>`,`${e(item.title)}${item.space?`<small>${e(item.space)}</small>`:''}`,state(item),
+    e(displayTime(item.created_at)),link('Acompanhar',root+'/atendimento/'+item.id,'arrow')
+  ])):empty(flow.icon,'Nenhum atendimento registrado','A fila é atualizada conforme a equipe avança as etapas.'))
+  const map=flow.space?card(area==='hospital'?'Mapa de leitos':'Mapa de vagas',
+    `<div class="ext-cards">${spaces.map(item=>`<article class="ext-space"><strong>${e(item.name)}</strong>
+        ${item.case_id?(canTreat?link(item.pet,root+'/atendimento/'+item.case_id,'paw'):chip('Ocupado','blue')):chip(item.active?'Disponível':'Bloqueado',item.active?'green':'gray')}
+        ${company.role==='owner'&&!item.case_id?startForm(ctx,root+'/espacos/'+item.id,button(item.active?'Bloquear':'Liberar','shield')):''}</article>`).join('')}</div>`+
+    (company.role==='owner'?startForm(ctx,root+'/espacos',`<input type="hidden" name="kind" value="${area}">${field('Nome de identificação','name',{required:true,max:70})}${button('Adicionar espaço')}`):'')):''
+  return shell(ctx,'Central de cuidados',headline(flow.name,canTreat?'Registre entradas, acompanhe as etapas e compartilhe atualizações com o tutor.':
+    'Configure leitos e veja quais estão disponíveis.',link('Central de cuidados',root,'grid'))+
+    saved(ctx)+modes+(canTreat?`<div class="ext-split"><div>${board}${map}</div>${card('Novo atendimento',start)}</div>`:map),extensionAssets)
+}
+
+export async function casePage(ctx,id,errors) {
+  const item=await getCase(ctx,id,errors)
+  const root=areaRoot(ctx)
+  const flow=workflows[item.kind]
+  const events=await all(ctx.db,`SELECT t.*,u.name AS author FROM care_events t JOIN users u ON u.id=t.author_id
+    WHERE t.company_id=? AND t.case_id=? ORDER BY t.id DESC LIMIT 120`,ctx.company.id,id)
+  const timeline=`<ol class="ext-steps">${flow.stages.map((label,index)=>`<li class="${index===item.stage?'current':index<item.stage?'past':''}"${index===item.stage?' aria-current="step"':''}>${e(label)}</li>`).join('')}</ol>`
+  const log=card('Histórico do atendimento',`<ol class="ext-history">${events.map(event=>`<li><span>${e(displayTime(event.created_at))} · ${e(event.author)}</span>
+    <strong>${e(stepName(item,event.stage))}</strong>
+    ${event.internal_note?`<p>${e(event.internal_note)}</p>`:''}
+    ${event.shared_note?`<p class="ext-shared">${icon('check')} <span>Portal do tutor · ${e(event.shared_note)}</span></p>`:''}</li>`).join('')}</ol>`)
+  const base=root+'/atendimento/'+id
+  const internal=field('Observação interna','internal_note',{max:1600,multiline:true})
+  const stages=nextSteps(item)
+  const publish=field('Resumo para o tutor','shared_note',{max:650,multiline:true,placeholder:'Preencha apenas o que pode ser compartilhado'})
+  const actions=item.finished_at?'':card('Próxima etapa',startForm(ctx,base+'/avancar',
+    field('Etapa','stage',{choices:stages.map(index=>[index,flow.stages[index]]),required:true,value:stages[0]})+
+    internal+(item.kind==='lab'&&!stages.includes(flow.stages.length-1)?'':publish)+button('Atualizar etapa','arrow')))+
+    card('Registrar acompanhamento',startForm(ctx,base+'/anotar',internal+(item.kind==='lab'?'':publish)+button('Salvar acompanhamento','check'))+
+      `<details class="ext-cancel"><summary>Cancelar atendimento</summary>${startForm(ctx,base+'/cancelar',field('Motivo do cancelamento','internal_note',{max:1600,multiline:true,required:true})+button('Confirmar cancelamento','x'))}</details>`)
+  return shell(ctx,flow.name,headline(item.title,item.pet+(item.space?' · '+item.space:''),link('Ficha do paciente',root+'/paciente/'+item.pet_id,'paw'))+
+    saved(ctx)+card('Etapas',state(item)+timeline)+`<div class="ext-split"><div>${log}</div><div>${actions}</div></div>`,extensionAssets)
+}
+
+export async function patientData(ctx,petId,errors) {
+  const {db,company,user}=ctx
+  const tutor=company.role==='tutor'
+  const auth=tutor?` JOIN client_accounts ca ON ca.company_id=p.company_id AND ca.client_id=p.client_id AND ca.user_id=?`:''
+  const pet=await one(db,`SELECT p.* FROM pets p${auth} WHERE p.company_id=? AND p.id=?`,...(tutor?[user.id]:[]),company.id,petId)
+  if (!pet) errors.missing()
+  const permitted=careKinds(company)
+  const params=[company.id,pet.id,...(tutor?[pet.client_id]:[])]
+  const ownership=tutor?' AND client_id=?':''
+  const [weights,doses,rawCases]=await Promise.all([
+    all(db,`SELECT * FROM patient_weights WHERE company_id=? AND pet_id=?${ownership} ORDER BY measured_on DESC,id DESC LIMIT 60`,...params),
+    (company.crmv||tutor)?all(db,`SELECT name,crmv,manufacturer,batch,expires_on,applied_on,due_on FROM preventive_doses
+      WHERE company_id=? AND pet_id=?${ownership} ORDER BY applied_on DESC,id DESC LIMIT 60`,...params):[],
+    all(db,patientCases+` WHERE b.company_id=? AND b.pet_id=?${tutor?' AND b.client_id=?':''} ORDER BY b.id DESC LIMIT 60`,...params)
+  ])
+  const cases=rawCases.filter(item=>tutor||permitted.includes(item.kind))
+  const publicUpdates=tutor?await all(db,`SELECT t.shared_note,t.created_at,b.id AS case_id FROM care_events t JOIN care_cases b
+    ON t.company_id=b.company_id AND t.case_id=b.id WHERE b.company_id=? AND b.pet_id=? AND b.client_id=? AND t.shared_note<>''
+    ORDER BY t.id DESC LIMIT 60`,...params):[]
+  return {pet,tutor,weights,doses,cases,publicUpdates}
+}
+
+export async function patientCarePage(ctx,petId,errors) {
+  const {pet,tutor,weights,doses,cases,publicUpdates}=await patientData(ctx,petId,errors)
+  const root=areaRoot(ctx)
+  const base=tutor?careRoot(ctx)+'/meus-animais/'+pet.id:root+'/paciente/'+pet.id
+  const weightTable=weights.length?dataTable(['Data','Peso'],weights.map(item=>[displayDate(item.measured_on),formatWeight(item.grams)])):empty('activity','Sem pesagens','As medições do paciente aparecem aqui.')
+  const doseTable=doses.length?dataTable(['Vacina','Aplicação','Fabricante e lote','Validade do lote','Próximo reforço','CRMV'],doses.map(dose=>[
+    e(dose.name),displayDate(dose.applied_on),e(dose.manufacturer)+' · '+e(dose.batch),displayDate(dose.expires_on),displayDate(dose.due_on),e(dose.crmv)
+  ])):empty('shield','Sem vacinas registradas','A carteira reúne as aplicações documentadas pela equipe veterinária.')
+  const updates=publicUpdates.length?card('Atualizações compartilhadas',`<ul class="ext-history">${publicUpdates.map(event=>`<li><span>${e(displayTime(event.created_at))}</span><p>${e(event.shared_note)}</p></li>`).join('')}</ul>`):''
+  const visibleCases=tutor?cases.filter(item=>!workflows[item.kind].clinical||publicUpdates.some(event=>event.case_id===item.id)):cases
+  const timeline=visibleCases.length?dataTable(['Área','Atendimento','Status','Data',...(tutor?[]:[''])],visibleCases.map(item=>[
+    workflows[item.kind].name,e(tutor?workflows[item.kind].name:item.title),state(item),e(displayTime(item.created_at)),
+    ...(tutor?[]:[link('Acompanhar',root+'/atendimento/'+item.id,'arrow')])
+  ])):empty('calendar','Sem acompanhamentos','Os serviços e registros disponibilizados aparecem aqui.')
+  const weightForm=tutor?'':card('Registrar pesagem',startForm(ctx,base+'/pesagem',
+    field('Peso (kg)','weight',{required:true,max:10,inputmode:'decimal',placeholder:'4,250'})+
+    field('Data da pesagem','measured_on',{type:'date',required:true,value:dateKey()})+button('Salvar pesagem','check')))
+  const vaccineForm=tutor||!ctx.company.crmv?'':card('Registrar vacina',startForm(ctx,base+'/vacina',
+    field('Vacina','name',{required:true,max:100})+field('Fabricante','manufacturer',{required:true,max:90})+
+    field('Lote','batch',{required:true,max:50})+field('Validade do lote','expires_on',{type:'date',required:true})+
+    field('Aplicada em','applied_on',{type:'date',required:true,value:dateKey()})+
+    field('Próximo reforço','due_on',{type:'date'})+button('Registrar aplicação','shield')))
+  const newest=weights[0]
+  const older=weights[1]
+  const variation=newest&&older?newest.grams-older.grams:null
+  const actions=tutor?link('Meus animais',careRoot(ctx),'paw'):
+    `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Prontuário',careRoot(ctx)+'/prontuario/'+pet.id,'file'):''}`
+  return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),actions)+saved(ctx)+
+    `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
+    <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} aplicação(ões)</strong><small>Carteira de vacinação</small></span></div></div>`+
+    `<div class="ext-split"><div>${card('Carteira de vacinação',doseTable)}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
+    <div>${weightForm}${vaccineForm}</div></div>`,extensionAssets)
+}
