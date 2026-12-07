@@ -1,18 +1,18 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
+import { foldCatalogText, plainCatalogText } from './catalog-text.js'
 
 const source='https://portalunico.siscomex.gov.br/classif/api/publico/nomenclatura/download/json?perfil=PUBLICO'
 const day=86400000
 
-const normalize=text=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
 const iso=date=>date.split('/').reverse().join('-')
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date())
 
 function parseCatalog(data) {
   const rows=data.Nomenclaturas.flatMap(({Codigo,Descricao,Data_Inicio,Data_Fim})=>{
     if (!/^\d{4}\.\d{2}\.\d{2}$/.test(Codigo)) return []
-    const description=Descricao.replace(/^[-\s]+/,'')
-    return [{code:Codigo.replaceAll('.',''),description,index:normalize(description),start:iso(Data_Inicio),end:iso(Data_Fim)}]
+    const description=plainCatalogText(Descricao).replace(/^[-\s]+/,'')
+    return [{code:Codigo.replaceAll('.',''),description,index:foldCatalogText(description),start:iso(Data_Inicio),end:iso(Data_Fim)}]
   })
   if (!rows.length) throw new Error('Tabela NCM vazia')
   return {rows,version:data.Data_Ultima_Atualizacao_NCM}
@@ -39,7 +39,7 @@ export function findNcm(query) {
       nextRefresh=Date.now()+15*60000
     }).finally(()=>{ refreshing=false })
   }
-  const clean=normalize(query.trim())
+  const clean=foldCatalogText(query.trim())
   const numeric=/^[0-9.\s]+$/.test(clean)
   const terms=clean.split(/\s+/)
   const date=today()

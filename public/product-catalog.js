@@ -32,6 +32,7 @@ if (ncmBox) {
         row.addEventListener('click',()=>{
           const target=ncmBox.closest('form').elements.codigo_ncm
           target.value=item.code
+          target.dispatchEvent(new Event('input'))
           target.focus()
           results.replaceChildren()
           status.textContent='NCM '+item.code+' selecionado. '+item.description
@@ -101,6 +102,7 @@ if (xmlBox) {
       if (key==='sku'&&input.value.trim()) continue
       input.value=value.slice(0,input.maxLength)
     }
+    form.elements.codigo_ncm?.dispatchEvent(new Event('input'))
     status.textContent='Dados preenchidos. Confira o código, o preço e a tributação antes de salvar.'
   })
 }
@@ -117,4 +119,219 @@ if (typeField) {
   }
   typeField.addEventListener('change',refresh)
   refresh()
+}
+
+function selectClassification(form,item) {
+  const input=form.elements.codigo_ncm
+  input.value=item.code
+  input.dispatchEvent(new Event('input'))
+  input.focus()
+}
+
+function classificationButton(form,item) {
+  const button=document.createElement('button')
+  button.type='button'
+  const code=document.createElement('strong')
+  code.textContent='NCM '+item.code
+  const suffix=item.cest.length?' · '+item.cest.length+' possível(is) CEST':''
+  button.append(code,document.createTextNode(' '+item.description+suffix))
+  button.addEventListener('click',()=>selectClassification(form,item))
+  return button
+}
+
+const productLookup=document.querySelector('[data-product-lookup]')
+if (productLookup) {
+  const form=productLookup.closest('form')
+  const status=productLookup.querySelector('[data-lookup-status]')
+  const results=productLookup.querySelector('[data-lookup-results]')
+  const manual=productLookup.querySelector('[data-lookup-search]')
+  const name=form.elements.name
+  const gtin=form.elements.gtin
+  productLookup.hidden=typeField?.value==='service'
+  let timer, controller
+  let lastField=gtin.value?gtin:name
+
+  const create=(tag,value,cls='')=>{
+    const element=document.createElement(tag)
+    element.textContent=value
+    element.className=cls
+    return element
+  }
+  function action(label,run) {
+    const button=create('button',label,'button secondary')
+    button.type='button'
+    button.addEventListener('click',run)
+    return button
+  }
+  function companyCard(item) {
+    const box=create('article','','lookup-match')
+    box.append(create('span','Cadastro da empresa','lookup-source'),create('strong',item.name))
+    const fiscalFields={
+      codigo_ncm:'NCM',codigo_cest:'CEST',unidade_comercial:'Unidade',cfop:'CFOP',
+      icms_origem:'Origem ICMS',icms_situacao_tributaria:'CST/CSOSN',pis_situacao_tributaria:'PIS',cofins_situacao_tributaria:'COFINS'
+    }
+    const summary=Object.entries(fiscalFields).filter(([key])=>item.fiscal[key]).map(([key,label])=>label+' '+item.fiscal[key])
+    box.append(create('small',[item.sku,item.gtin,...summary].filter(Boolean).join(' · ')))
+    const actions=create('div','','lookup-actions')
+    if (String(item.id)!==productLookup.dataset.productId) {
+      const link=create('a','Abrir cadastro','button secondary')
+      link.href=productLookup.dataset.stockUrl+item.id
+      actions.append(link)
+    }
+    if (summary.length) actions.append(action('Usar ficha fiscal',()=>{
+      for (const key of Object.keys(fiscalFields)) {
+        const value=item.fiscal[key]
+        if (value && form.elements[key]) form.elements[key].value=value
+      }
+      const rates=Object.fromEntries(Object.entries(item.fiscal.extras||{}).filter(([key])=>/aliquota|modalidade|reducao|margem/.test(key)))
+      if (form.elements.extras && !form.elements.extras.value && Object.keys(rates).length) form.elements.extras.value=JSON.stringify(rates,null,2)
+      form.elements.codigo_ncm.dispatchEvent(new Event('input'))
+      status.textContent='Ficha aplicada. Revise os tributos e os valores específicos da operação antes de salvar.'
+    }))
+    box.append(actions)
+    return box
+  }
+  function publicCard(item) {
+    const box=create('article','','lookup-match')
+    const source=create('a',item.source,'lookup-source')
+    source.href=item.url
+    source.target='_blank'
+    source.rel='noreferrer'
+    box.append(source,create('strong',item.name),create('small',[item.gtin,item.brand,item.quantity].filter(Boolean).join(' · ')))
+    box.append(action('Usar nome e código',()=>{
+      name.value=item.name.slice(0,name.maxLength)
+      gtin.value=item.gtin
+      status.textContent='Identificação preenchida. Confira o NCM sugerido e revise a tributação.'
+    }))
+    if (item.classifications.length) {
+      const choices=create('div','','ncm-results')
+      choices.append(...item.classifications.map(candidate=>classificationButton(form,candidate)))
+      box.append(choices)
+    }
+    return box
+  }
+
+  async function search(input,makePublic) {
+    clearTimeout(timer)
+    controller?.abort()
+    const kind=input===gtin?'barcode':'name'
+    const term=input.value.trim()
+    results.replaceChildren()
+    if (productLookup.hidden) return
+    const privateMinimum=term.length>=3
+    if (kind==='barcode'?!/^(?:\d{8}|\d{12,14})$/.test(term):!privateMinimum) {
+      status.textContent=kind==='barcode'?'Digite ou leia um código completo de 8, 12, 13 ou 14 dígitos.':'Digite pelo menos três caracteres do nome.'
+      return
+    }
+    const request=controller=new AbortController()
+    const external=makePublic && (kind==='barcode'||term.length>=5)
+    status.textContent='Procurando dados do produto…'
+    try {
+      const url=new URL(productLookup.dataset.productLookup,location.origin)
+      url.search=new URLSearchParams({tipo:kind,q:term,publico:external?'1':'0'})
+      const response=await fetch(url,{signal:AbortSignal.any([request.signal,AbortSignal.timeout(8000)]),redirect:'error'})
+      if (request.signal.aborted) return
+      if (response.status===400) {
+        status.textContent=(await response.json()).error
+        return
+      }
+      if (!response.ok) throw new Error('Consulta indisponível')
+      const data=await response.json()
+      if (request.signal.aborted) return
+      results.append(...data.matches.map(companyCard),...data.publicItems.map(publicCard))
+      if (data.classifications.length) {
+        const section=create('section','','lookup-match')
+        section.append(create('strong','Sugestões de NCM pelo nome'),create('small','Classif / Siscomex. Confira a descrição da mercadoria.'))
+        const choices=create('div','','ncm-results')
+        choices.append(...data.classifications.map(item=>classificationButton(form,item)))
+        section.append(choices)
+        results.append(section)
+      }
+      const found=data.matches.length||data.publicItems.length||data.classifications.length
+      if (data.publicState==='unavailable') {
+        status.textContent=found?'Resultados locais disponíveis. O catálogo público está temporariamente indisponível.':
+          'Catálogo público indisponível. Use a consulta de NCM ou importe o XML do fornecedor.'
+      } else {
+        status.textContent=found?'Confira a fonte e escolha os dados que deseja preencher.':
+          'Nenhum resultado. Experimente um nome mais completo ou importe o XML do fornecedor.'
+      }
+    } catch {
+      if (!request.signal.aborted) status.textContent='A consulta não respondeu. Você pode preencher a ficha ou importar o XML.'
+    }
+  }
+
+  for (const input of [name,gtin]) input.addEventListener('input',()=>{
+    lastField=input
+    clearTimeout(timer)
+    controller?.abort()
+    results.replaceChildren()
+    timer=setTimeout(()=>search(input,true),input===gtin?440:780)
+  })
+  gtin.addEventListener('keydown',event=>{
+    if (event.key==='Enter'&&!productLookup.hidden&&gtin.value.trim()) {
+      event.preventDefault()
+      lastField=gtin
+      search(gtin,true)
+    }
+  })
+  manual.addEventListener('click',()=>{
+    const input=lastField.value.trim()?lastField:(gtin.value.trim()?gtin:name)
+    search(input,true)
+  })
+  typeField?.addEventListener('change',()=>{
+    clearTimeout(timer)
+    controller?.abort()
+    results.replaceChildren()
+    status.textContent='Digite o nome ou leia o código de barras para pesquisar.'
+  })
+}
+
+const cestBox=document.querySelector('[data-cest-url]')
+if (cestBox) {
+  const form=cestBox.closest('form')
+  const ncm=form.elements.codigo_ncm
+  const status=cestBox.querySelector('[data-cest-status]')
+  const results=cestBox.querySelector('[data-cest-results]')
+  let timer, controller
+  async function refreshCest() {
+    controller?.abort()
+    results.replaceChildren()
+    const code=ncm.value.trim().replaceAll('.','')
+    cestBox.hidden=ncm.disabled||!/^\d{8}$/.test(code)
+    if (cestBox.hidden) return
+    const request=controller=new AbortController()
+    status.textContent='Consultando os anexos do CONFAZ…'
+    try {
+      const url=new URL(cestBox.dataset.cestUrl,location.origin)
+      url.search=new URLSearchParams({tipo:'ncm',q:code})
+      const response=await fetch(url,{signal:AbortSignal.any([request.signal,AbortSignal.timeout(5000)]),redirect:'error'})
+      if (!response.ok) throw new Error('Consulta indisponível')
+      const data=await response.json()
+      if (request.signal.aborted) return
+      const date=data.cestSnapshot.split('-').reverse().join('/')
+      status.textContent=data.cest.length?'CONFAZ · tabela de '+date+'. Confirme a descrição e a aplicação ao seu produto.':
+        'Nenhum CEST associado nessa tabela. Confira a legislação aplicável.'
+      for (const item of data.cest) {
+        const button=document.createElement('button')
+        button.type='button'
+        const strong=document.createElement('strong')
+        strong.textContent=item.code
+        button.append(strong,document.createTextNode(' '+item.description))
+        button.addEventListener('click',()=>{
+          form.elements.codigo_cest.value=item.code
+          form.elements.codigo_cest.focus()
+        })
+        results.append(button)
+      }
+    } catch {
+      if (!request.signal.aborted) status.textContent='A consulta de CEST não respondeu.'
+    }
+  }
+  ncm.addEventListener('input',()=>{
+    clearTimeout(timer)
+    controller?.abort()
+    timer=setTimeout(refreshCest,180)
+  })
+  typeField?.addEventListener('change',refreshCest)
+  refreshCest()
 }

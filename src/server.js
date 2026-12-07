@@ -14,6 +14,9 @@ import { focusProvider } from './fiscal-provider.js'
 import { landingPage } from './landing.js'
 import { findNcm } from './ncm.js'
 import { dashboard, operationsLive, intelligencePage } from './operations.js'
+import { lookupProduct } from './product-lookup.js'
+import { lookupPublicProduct } from './public-product.js'
+import { isValidGtin } from './catalog-text.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -294,6 +297,18 @@ async function companyRoutes(ctx,path) {
     const query=(url.searchParams.get('q')||'').trim()
     if (query.length<2 || query.length>100) return reply(ctx,400,'{}','application/json')
     return reply(ctx,200,JSON.stringify(findNcm(query)),'application/json')
+  }
+  if (path==='estoque/consulta-fiscal' && method==='GET') {
+    if (role!=='owner'||ctx.demo) forbidden()
+    const kind=url.searchParams.get('tipo')
+    const query=(url.searchParams.get('q')||'').trim()
+    const code=kind==='ncm'?query.replaceAll('.',''):query
+    if (!['barcode','name','ncm'].includes(kind)||code.length<3||code.length>90||
+        (kind==='barcode'&&!isValidGtin(code))||(kind==='ncm'&&!/^\d{8}$/.test(code))) {
+      return reply(ctx,400,JSON.stringify({error:kind==='barcode'?'Confira o tamanho e o dígito verificador do código de barras.':'Informe um nome ou NCM válido.'}),'application/json')
+    }
+    const result=await lookupProduct(ctx,kind,code,url.searchParams.get('publico')==='1',ctx.publicProductLookup)
+    return reply(ctx,200,JSON.stringify(result),'application/json')
   }
   const productEdit=path.match(/^estoque\/produto\/(\d+)$/)
   if (productEdit) {
@@ -583,7 +598,7 @@ async function clinicalRoutes(ctx,match) {
   return redirect(ctx,root+'/'+target)
 }
 
-export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider() }) {
+export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -600,7 +615,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session,fiscalProvider,user:null }
+      cookieName,session,fiscalProvider,publicProductLookup,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method)) throw new RequestError(405,'Método inválido.')

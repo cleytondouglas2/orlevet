@@ -1,5 +1,6 @@
 import { run } from './db.js'
 import { e, field } from './view.js'
+import { isValidGtin } from './catalog-text.js'
 
 const productFields=[
   ['codigo_ncm','NCM',8],['codigo_cest','CEST (quando aplicável)',7],['unidade_comercial','Unidade comercial',6],
@@ -57,7 +58,11 @@ export function saveProductProfile(db,companyId,id,profile) {
     companyId,id,JSON.stringify(profile))
 }
 
-export function productFiscalFields(profile,lookupUrl) {
+export function productFiscalFields(profile,lookupUrl,classificationUrl) {
+  const fields=items=>items.map(([key,label,max])=>field(label,key,{
+    max:key==='codigo_ncm'||key==='codigo_cest'?max+2:max,value:profile[key],
+    ...(key==='icms_origem'?{choices:origins}:{})
+  })).join('')
   return `<fieldset class="stack product-fiscal"><legend>Informações fiscais</legend>
     <p>Cadastre agora ou complete antes de emitir NF-e ou NFC-e. Revise os tributos de saída conforme o regime e a operação da empresa.</p>
     <div class="fiscal-lookup" data-ncm-url="${e(lookupUrl)}" hidden>
@@ -65,10 +70,10 @@ export function productFiscalFields(profile,lookupUrl) {
       <button type="button" class="button secondary" data-ncm-search>Consultar NCM</button>
       <p class="catalog-status" data-ncm-status role="status"></p><div class="ncm-results" data-ncm-results></div>
     </div>
-    <div class="form-grid">${productFields.map(([key,label,max])=>field(label,key,{
-      max:key==='codigo_ncm'||key==='codigo_cest'?max+2:max,value:profile[key],
-      ...(key==='icms_origem'?{choices:origins}:{})
-    })).join('')}</div>
+    <div class="form-grid">${fields(productFields.slice(0,3))}</div>
+    <div class="cest-lookup" data-cest-url="${e(classificationUrl)}" hidden><strong>Possíveis CEST para o NCM</strong>
+      <p data-cest-status role="status"></p><div class="ncm-results" data-cest-results></div></div>
+    <div class="form-grid">${fields(productFields.slice(3))}</div>
     <details><summary>Tributos adicionais</summary>${field('Parâmetros adicionais de ICMS, PIS e COFINS (JSON)','extras',{
       multiline:true,max:2600,value:profile.extras?JSON.stringify(profile.extras,null,2):'',placeholder:'Ex.: {"icms_aliquota": 18}'
     })}</details>
@@ -80,8 +85,7 @@ export function productFiscalFields(profile,lookupUrl) {
 export function barcodeValue(form,{value,bad}) {
   const code=value(form,'gtin',14)
   if (!code) return null
-  if (!/^(?:\d{8}|\d{12,14})$/.test(code) || /^0+$/.test(code) ||
-    [...code].reverse().reduce((sum,digit,i)=>sum+Number(digit)*(i%2?3:1),0)%10!==0) {
+  if (!isValidGtin(code)) {
     bad('Informe um GTIN de 8, 12, 13 ou 14 dígitos com dígito verificador válido.')
   }
   return code

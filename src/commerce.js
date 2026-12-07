@@ -10,13 +10,14 @@ const entryTypes = ['Receita','Despesa']
 const options = list => list.map(item=>[item,item])
 const amountField = label => field(label,'amount',{required:true,max:12,placeholder:'0,00'})
 const idempotency = () => `<input type="hidden" name="operation" value="${token()}">`
-const catalogAssets={styles:['/assets/product-catalog.css?v=2'],scripts:['/assets/product-catalog.js?v=2']}
+const catalogAssets={styles:['/assets/product-catalog.css?v=3'],scripts:['/assets/product-catalog.js?v=3']}
 const productData=`SELECT p.id,p.name,p.sku,p.price,p.stock,p.gtin,p.item_type,f.profile FROM products p
   LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=?`
 
 function productForm(ctx,root,product) {
   const fiscal=ctx.company.role==='owner'&&!ctx.demo
   const service=product?.item_type==='service'
+  const lookupUrl=root+'/estoque/consulta-fiscal'
   const price=product?(product.price/100).toFixed(2).replace('.',','):''
   return `<form id="cadastro-produto" method="post" class="stack product-form" action="${e(root+'/estoque'+(product?'/produto/'+product.id:''))}">${csrf(ctx)}
     <input type="hidden" name="action" value="product">
@@ -32,19 +33,25 @@ function productForm(ctx,root,product) {
       })}
       ${field('Nome','name',{required:true,max:90,value:product?.name})}
       <div class="form-grid">${field('Código interno (SKU)','sku',{required:true,max:32,value:product?.sku})}
-      ${service?'':`<div data-goods-only>${field('Código de barras (GTIN)','gtin',{max:14,value:product?.gtin,placeholder:'EAN, UPC ou GTIN'})}</div>`}</div>
+      ${service?'':`<div data-goods-only>${field('Código de barras (GTIN)','gtin',{max:14,value:product?.gtin,placeholder:'Leia ou digite o código',inputmode:'numeric'})}</div>`}</div>
+      ${fiscal&&!service?`<section class="product-lookup" data-goods-only data-product-lookup="${e(lookupUrl)}"
+        data-stock-url="${e(root)}/estoque/produto/" data-product-id="${product?.id||''}" hidden>
+        <div class="lookup-heading"><strong>Consultar dados fiscais</strong><button type="button" class="button secondary" data-lookup-search>Consultar agora</button></div>
+        <p class="catalog-status" data-lookup-status role="status">Digite o nome ou leia o código de barras para pesquisar.</p>
+        <div data-lookup-results class="lookup-results"></div>
+      </section>`:''}
       ${field('Preço de venda (R$)','amount',{required:true,max:12,placeholder:'0,00',value:price})}
     </fieldset>
-    ${fiscal&&!service?`<div data-goods-only>${productFiscalFields(JSON.parse(product?.profile||'{}'),root+'/estoque/ncm')}</div>`:''}
+    ${fiscal&&!service?`<div data-goods-only>${productFiscalFields(JSON.parse(product?.profile||'{}'),root+'/estoque/ncm',lookupUrl)}</div>`:''}
     ${button(product?'Salvar item':'Cadastrar produto ou serviço',product?'check':'plus')}
   </form>`
 }
 
-export async function editProductPage(ctx,id,{missing}) {
+export async function editProductPage(ctx,id,{missing},goodsOnly=false) {
   const {db,company,url}=ctx
   const root=ctx.base+'/empresa/'+company.slug
   const product=await one(db,productData+' AND p.id=?',company.id,id)
-  if (!product) missing()
+  if (!product || (goodsOnly&&product.item_type!=='goods')) missing()
   return shell(ctx,'Editar produto',headline('Editar produto',product.name,link('Voltar ao estoque',root+'/estoque','box'))+
     flash(url.searchParams.has('salvo')?'Produto atualizado.':'')+card('Cadastro do produto',productForm(ctx,root,product)),catalogAssets)
 }

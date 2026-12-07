@@ -40,11 +40,11 @@ const monogram = name => e(name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').to
 export const dateTime = date => `${date.slice(8,10)}/${date.slice(5,7)} · ${date.slice(11,16)}`
 export const csrf = ctx => `<input type="hidden" name="csrf" value="${e(ctx.user.csrf)}">`
 export const field = (label, name, options = {}) => {
-  const {type='text', value='', required=false, placeholder='', max=150, choices, multiline=false, autocomplete='off'} = options
+  const {type='text', value='', required=false, placeholder='', max=150, choices, multiline=false, autocomplete='off', inputmode} = options
   return `<label class="field"><span>${e(label)}</span>${choices
     ? `<select name="${name}" ${required?'required':''}><option value="">Selecione</option>${choices.map(([key,text])=>`<option value="${e(key)}" ${String(key)===String(value)?'selected':''}>${e(text)}</option>`).join('')}</select>`
     : multiline ? `<textarea name="${name}" maxlength="${max}" placeholder="${e(placeholder)}" ${required?'required':''}>${e(value)}</textarea>`
-    : `<input name="${name}" type="${type}" value="${e(value)}" maxlength="${max}" placeholder="${e(placeholder)}" autocomplete="${autocomplete}" ${required?'required':''}>`}</label>`
+    : `<input name="${name}" type="${type}" value="${e(value)}" maxlength="${max}" placeholder="${e(placeholder)}" autocomplete="${autocomplete}" ${inputmode?`inputmode="${e(inputmode)}"`:''} ${required?'required':''}>`}</label>`
 }
 export const button = (label, symbol='plus') => `<button class="button primary">${icon(symbol)}${e(label)}</button>`
 export const link = (label, url, symbol='arrow', cls='secondary') => `<a class="button ${cls}" href="${e(url)}">${icon(symbol)}${e(label)}</a>`

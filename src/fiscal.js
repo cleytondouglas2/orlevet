@@ -4,7 +4,8 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 import { FiscalProviderError } from './fiscal-provider.js'
 import { money } from './sales.js'
-import { fiscalReady, productFiscalFields, productProfile, saveProductProfile } from './product-fiscal.js'
+import { fiscalReady, productProfile, saveProductProfile } from './product-fiscal.js'
+import { editProductPage } from './commerce.js'
 
 const environments=['homologacao','producao']
 const models=['nfce','nfe']
@@ -124,16 +125,7 @@ export async function fiscalPage(ctx, path, id, errors) {
   const stock=ctx.base+'/empresa/'+ctx.company.slug+'/estoque'
   const {db,company}=ctx
   const message=flash(ctx.url.searchParams.has('salvo')?'Operação registrada.':'')
-  if (path==='produto') {
-    const product=await one(db,`SELECT p.*,f.profile FROM products p LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id
-      WHERE p.company_id=? AND p.id=? AND p.item_type='goods'`,company.id,id)
-    if (!product) errors.missing()
-    const profile=JSON.parse(product.profile||'{}')
-    return shell(ctx,'Fiscal',headline('Cadastro fiscal do produto',product.name,link('Voltar ao fiscal',root,'chevron'))+message+
-      card('Dados tributários',formOf(ctx,root+'/produto/'+id,productFiscalFields(profile,stock+'/ncm')+
-        button('Salvar dados fiscais','check'))),
-      {styles:['/assets/product-catalog.css'],scripts:['/assets/product-catalog.js']})
-  }
+  if (path==='produto') return editProductPage(ctx,id,errors,true)
   if (path==='venda') {
     const sale=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=? AND closed_at IS NOT NULL',company.id,id)
     if (!sale) errors.missing()

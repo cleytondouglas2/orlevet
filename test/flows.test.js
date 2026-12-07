@@ -24,6 +24,13 @@ let adminToken, cartForFiscal
 const originalFiscalKey=process.env.FISCAL_ENCRYPTION_KEY
 process.env.FISCAL_ENCRYPTION_KEY=randomBytes(32).toString('base64url')
 const calls=[]
+const productLookups=[]
+const mockProductLookup=async(term,kind)=>{
+  productLookups.push({term,kind})
+  if (term!=='3182550704625' && term!=='Royal Canin Indoor') return {state:'not_found',items:[]}
+  return {state:'found',items:[{name:'Royal Canin Indoor 2 kg',gtin:'3182550704625',brand:'Royal Canin',quantity:'2 kg',
+    categories:['en:cat-food'],source:'Open Pet Food Facts',url:'https://world.openpetfoodfacts.org/product/3182550704625'}]}
+}
 const mockFiscalProvider={
   company:async(token,id)=>{
     calls.push({operation:'company',token,id})
@@ -52,7 +59,8 @@ before(async () => {
   const id=await insertId(db,"INSERT INTO users(name,email,superadmin) VALUES ('Administrador','admin@example.test',1)")
   adminToken=await issueClaim(db,id)
   await seedDemo(demoDb)
-  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider}).listen(0,'localhost')
+  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,
+    publicProductLookup:mockProductLookup}).listen(0,'localhost')
   await once(server,'listening')
   origin='http://localhost:'+server.address().port
 })
@@ -471,4 +479,40 @@ test('the operation dashboard isolates its figures and routes a finished appoint
   assert.match(fiscal.text,/Esta venda contém serviços/)
   assert.doesNotMatch(fiscal.text,/Transmitir documento/)
   assert.equal((await submit(a+'/fiscal/venda/'+id,{model:'nfce',environment:'homologacao'},aSession)).status,409)
+})
+
+test('tax lookup uses tenant product profiles, exact public barcodes and official classification candidates',async ()=>{
+  const url=(root,kind,q,external=true)=>root+'/estoque/consulta-fiscal?'+new URLSearchParams({tipo:kind,q,publico:external?'1':'0'})
+  const barcode='7891234567895'
+  const catalog=await get(url(b,'barcode',barcode),bSession)
+  assert.equal(catalog.status,200,catalog.text)
+  const exact=JSON.parse(catalog.text)
+  assert.equal(exact.matches[0].sku,'BETA-PDV')
+  assert.equal(exact.matches[0].fiscal.cfop,'5102')
+  assert.equal(exact.publicState,'skipped')
+  const alternative=await get(url(b,'name','racao de TESTE'),bSession)
+  assert.equal(alternative.status,200,alternative.text)
+  assert.equal(JSON.parse(alternative.text).matches[0].fiscal.codigo_ncm,'23091000')
+  assert.equal(productLookups.length,0)
+  assert.deepEqual(JSON.parse((await get(url(a,'barcode',barcode,false),aSession)).text).matches,[])
+  assert.equal((await get(url(a,'name','Raçao para cães'),staffSession)).status,403)
+  assert.equal((await get(url(a,'barcode','7891234567890'),aSession)).status,400)
+  const publicBar=JSON.parse((await get(url(a,'barcode','3182550704625'),aSession)).text)
+  assert.equal(publicBar.publicItems[0].gtin,'3182550704625')
+  assert.equal(publicBar.publicItems[0].classifications[0].code,'23091000')
+  assert.equal(publicBar.publicItems[0].classifications[0].cest[0].code,'2200100')
+  assert.equal(publicBar.publicItems[0].fiscal,undefined)
+  const publicName=JSON.parse((await get(url(a,'name','Royal Canin Indoor'),aSession)).text)
+  assert.equal(publicName.publicItems[0].source,'Open Pet Food Facts')
+  assert.equal(publicName.publicItems[0].classifications[0].code,'23091000')
+  assert.equal(productLookups[0].kind,'barcode')
+  assert.equal(productLookups[1].kind,'name')
+  const publicCest=JSON.parse((await get(url(a,'ncm','2309.10.00'),aSession)).text)
+  assert.ok(publicCest.cest.some(item=>item.code==='2200100'))
+  const ncm=JSON.parse((await get(a+'/estoque/ncm?q=23040010',aSession)).text)
+  assert.match(ncm.results[0].description,/pellets/)
+  assert.doesNotMatch(ncm.results[0].description,/<\/?i>/)
+  const editor=await get(b+'/fiscal/produto/'+exact.matches[0].id,bSession)
+  assert.match(editor.text,/data-product-lookup/)
+  assert.match(editor.text,/data-cest-url/)
 })

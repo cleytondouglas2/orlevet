@@ -19,3 +19,17 @@
 @media (max-width:1040px) { .stock-grid { grid-template-columns:minmax(0,1fr) } }
 @media (max-width:560px) { .product-fiscal .form-grid,.fiscal-lookup { grid-template-columns:minmax(0,1fr) } }
 .catalog-links{gap:5px;margin-bottom:8px}
+.product-lookup,.cest-lookup {padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--background)}
+.product-lookup[hidden],.cest-lookup[hidden],[data-goods-only][hidden] {display:none}
+.lookup-heading,.lookup-actions {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.product-lookup p {font-size:.78rem;color:var(--muted);margin:4px 0 0}
+.lookup-results {display:grid;gap:6px;max-height:22rem;overflow:auto}
+.lookup-results:not(:empty) {margin-top:7px}
+.lookup-match {display:grid;gap:4px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow-wrap:anywhere}
+.lookup-match small {font-size:.75rem;color:var(--muted)}
+.lookup-source {color:var(--brand);font-weight:750;font-size:.72rem;justify-self:start}
+a.lookup-source {text-decoration:underline}
+.lookup-match .button {justify-self:start}
+.lookup-actions {justify-content:flex-start}
+.cest-lookup>p {margin:3px 0 4px}
+@media(max-width:560px) {.lookup-heading .button,.lookup-actions .button {font-size:.73rem;min-height:33px}}
