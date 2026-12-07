@@ -3,7 +3,7 @@ import { all, one, run, transaction, audit, insertId } from './db.js'
 import { button, card, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const datetime = date => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(date)
-const paths = { estoque:'Estoque', pdv:'PDV', financeiro:'Financeiro' }
+const paths = { estoque:'Estoque', financeiro:'Financeiro' }
 const payments = ['Dinheiro','Pix','Cartão']
 const entryTypes = ['Receita','Despesa']
 const options = list => list.map(item=>[item,item])
@@ -37,20 +37,6 @@ export async function commercePage(ctx, path) {
         <input type="hidden" name="action" value="entry">
         ${productField(products)}${quantityField('Quantidade')}${button('Registrar entrada','check')}</form>`)
     }
-  }
-  if(path==='pdv') {
-    const sales=await all(db,`SELECT s.*,p.name FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
-      WHERE s.company_id=? ORDER BY s.id DESC LIMIT 30`,id)
-    const sellable=products.filter(p=>p.stock>0)
-    description='Registre vendas recebidas e acompanhe a movimentação de produtos.'
-    primary=card('Vendas registradas',sales.length?dataTable(['Produto','Qtd.','Valor','Pagamento registrado','Data'],sales.map(s=>[
-      e(s.name),s.quantity,e(currency(s.quantity*s.unit_price)),e(s.payment),e(datetime(s.created_at))
-    ])):empty('check','Sem vendas registradas','O histórico aparece após a primeira venda.'))
-    secondary=card('Registrar venda',sellable.length?`<form method="post" class="stack">${csrf(ctx)}${idempotency()}
-      ${productField(sellable)}${quantityField('Quantidade vendida')}
-      ${field('Pagamento já recebido','payment',{required:true,choices:options(payments)})}
-      ${button('Registrar venda','check')}</form>`:link('Adicionar produtos ao estoque',root+'/estoque','building'),
-      'Registre um pagamento recebido por fora da Orlevet. Esta ação baixa o estoque e lança uma entrada no caixa.')
   }
   if(path==='financeiro') {
     const amounts=await one(db,`SELECT COALESCE(sum(CASE WHEN amount>0 THEN amount END),0) AS receipts,

@@ -81,3 +81,43 @@ logoFile?.addEventListener('change', async () => {
 if ('serviceWorker' in navigator && document.querySelector('link[rel="manifest"]')) {
   navigator.serviceWorker.register('/sw.js').catch(()=>{})
 }
+
+const fiscalCertificate = document.querySelector('[data-fiscal-certificate]')
+if (fiscalCertificate) {
+  const form = fiscalCertificate.form
+  let reading = false
+  let revision = 0
+  form.addEventListener('submit', event => {
+    if (reading) event.preventDefault()
+  })
+  fiscalCertificate.addEventListener('change', () => {
+    const edit = ++revision
+    const file = fiscalCertificate.files[0]
+    const target = form.querySelector('[data-fiscal-certificate-data]')
+    const submit = form.querySelector('button[type="submit"], button:not([type])')
+    target.value = ''
+    fiscalCertificate.setCustomValidity('')
+    reading = false
+    if (submit) submit.disabled = false
+    if (!file) return
+    if (file.size > 250000 || !/\.(pfx|p12)$/i.test(file.name)) {
+      fiscalCertificate.setCustomValidity('Selecione um arquivo .pfx ou .p12 de até 250 KB.')
+      fiscalCertificate.reportValidity()
+      return
+    }
+    reading = true
+    if (submit) submit.disabled = true
+    const reader = new FileReader()
+    reader.addEventListener('loadend', () => {
+      if (edit !== revision) return
+      reading = false
+      if (submit) submit.disabled = false
+      if (reader.error || typeof reader.result !== 'string') {
+        fiscalCertificate.setCustomValidity('O certificado não pôde ser lido.')
+        return
+      }
+      target.value = reader.result.split(',')[1] || ''
+    })
+    reader.readAsDataURL(file)
+  })
+}

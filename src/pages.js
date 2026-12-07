@@ -121,10 +121,18 @@ export function invitation(url) {
 }
 export async function team(ctx, invite = '', message = '') {
   const {company,db} = ctx
-  const members = await all(db,`SELECT u.name,u.email,m.role,v.crmv FROM members m JOIN users u ON u.id=m.user_id
-    LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id WHERE m.company_id=? ORDER BY u.name`,company.id)
+  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,sr.user_id AS reviewer_id FROM members m JOIN users u ON u.id=m.user_id
+    LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
+    LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
+    WHERE m.company_id=? ORDER BY u.name`,company.id)
   return shell(ctx,'Equipe e acessos',headline('Equipe e acessos','Gerencie os perfis que podem acessar este espaço.') + flash(message) + (invite ? invitation(invite) : '') +
-    `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Perfil','CRMV'],members.map(m=>[e(m.name),e(m.email),e(labels[m.role]),e(m.crmv||'—')])))}${card('Adicionar profissional',`
+    `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Perfil','CRMV','Retaguarda'],members.map(m=>[
+      e(m.name),e(m.email),e(labels[m.role]),e(m.crmv||'—'),
+      m.role==='staff'? `<form method="post" action="${companyPath(ctx)}/equipe/retaguarda">${csrf(ctx)}
+        <input type="hidden" name="member" value="${m.id}">
+        <button class="button secondary" name="access" value="${m.reviewer_id?'revoke':'grant'}">${m.reviewer_id?'Revogar acesso':'Autorizar acesso'}</button>
+      </form>`:m.role==='owner'?'Administrador':'—'
+    ])))}${card('Adicionar profissional',`
     <form method="post" class="stack">${csrf(ctx)}
     ${field('Nome','name',{required:true,max:90})}
     ${field('E-mail','email',{required:true,type:'email',max:254})}

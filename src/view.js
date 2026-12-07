@@ -49,8 +49,8 @@ export const flash = (message, cls='good') => message ? `<div class="notice ${cl
 
 export function layout(title, inside, { publicPage = false } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css">
-  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js"></script><title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
+  <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=2">
+  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=2"></script><title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
 }
 
 const navItem = (label, symbol, href, ctx) => `<a title="${e(label)}" ${ctx.url.pathname===href?'class="active" aria-current="page"':''} href="${href}">${icon(symbol)}<span>${e(label)}</span></a>`
@@ -68,7 +68,9 @@ export function shell(ctx, title, content) {
         ${navItem('Tutores','users',root+'/tutores',ctx)}
         ${navItem('Pacientes','paw',root+'/pacientes',ctx)}</div>
         <div class="nav-group"><span class="group-label">COMERCIAL</span>
-        ${navItem('Estoque','box',root+'/estoque',ctx)}${navItem('PDV','cart',root+'/pdv',ctx)}
+        ${navItem('Vendas','wallet',root+'/vendas',ctx)}${navItem('Estoque','box',root+'/estoque',ctx)}${navItem('PDV','cart',root+'/pdv',ctx)}
+        ${company.role==='owner'||company.reviewer_id?navItem('Retaguarda','shield',root+'/retaguarda',ctx):''}
+        ${company.role==='owner'&&!ctx.demo?navItem('NF-e e NFC-e','settings',root+'/fiscal',ctx):''}
         ${company.role==='owner'?navItem('Financeiro','wallet',root+'/financeiro',ctx):''}</div>
         ${settings?`<div class="nav-group"><span class="group-label">EMPRESA</span>
         ${navItem('Site e identidade','globe',settings,ctx)}

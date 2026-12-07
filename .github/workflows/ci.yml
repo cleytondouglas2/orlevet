@@ -29,6 +29,8 @@ jobs:
           ORLEVET_TEST_DATABASE_URL: postgresql://orlevet_app:orlevet_test@127.0.0.1:5432/postgres
           DATABASE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          docker exec -i "$DATABASE_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -1 < supabase/migrations/20261207170438_orlevet_initial.sql
+          for migration in supabase/migrations/*.sql; do
+            docker exec -i "$DATABASE_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -1 < "$migration"
+          done
           docker exec "$DATABASE_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE orlevet_app LOGIN PASSWORD 'orlevet_test'"
           node --test test/flows.test.js

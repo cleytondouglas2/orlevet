@@ -8,6 +8,9 @@ import { e, layout, link, login, publicSite, shell } from './view.js'
 import { seedDemo } from './seed.js'
 import { clinicalFields, recordsPage } from './records.js'
 import { commerceAction, commercePage } from './commerce.js'
+import { salesAction, salesPage } from './sales.js'
+import { fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
+import { focusProvider } from './fiscal-provider.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -198,8 +201,9 @@ async function routes(ctx) {
   }
   const match = route.match(/^\/empresa\/([a-z0-9-]+)(?:\/(.*))?$/)
   if (match) {
-    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv FROM companies c JOIN members m ON m.company_id=c.id
+    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id FROM companies c JOIN members m ON m.company_id=c.id
       LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
+      LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
       WHERE c.slug=? AND m.user_id=?`,match[1],user.id)
     if (!ctx.company) missing()
     return companyRoutes(ctx,match[2]||'')
@@ -271,6 +275,50 @@ async function companyRoutes(ctx,path) {
   if (role==='tutor') {
     if (!path && method==='GET') return html(ctx,await tutorPortal(ctx))
     forbidden()
+  }
+  const errors={value,select,bad,missing,conflict,forbidden,numeric}
+  if (method==='GET' && ['vendas','pdv','retaguarda'].includes(path)) return html(ctx,await salesPage(ctx,path,null,errors))
+  const cart=path.match(/^pdv\/carrinho\/(\d+)$/)
+  if (cart) {
+    const key=numeric(cart[1])
+    if (method==='GET') return html(ctx,await salesPage(ctx,'pdv',key,errors))
+    return redirect(ctx,await salesAction(ctx,'cart',key,errors))
+  }
+  const review=path.match(/^retaguarda\/(configurar|\d+)$/)
+  if (method==='POST' && path==='pdv/novo') return redirect(ctx,await salesAction(ctx,'novo',null,errors))
+  if (method==='POST' && review) {
+    const preferences=review[1]==='configurar'
+    return redirect(ctx,await salesAction(ctx,preferences?'preferences':'review',preferences?null:numeric(review[1]),errors))
+  }
+  if (path==='equipe/retaguarda' && method==='POST') {
+    if (role!=='owner') forbidden()
+    const target=numeric(form.get('member'))
+    const access=select(form,'access',['grant','revoke'])
+    await transaction(db,async()=>{
+      if (!await one(db,"SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role='staff'",id,target)) missing()
+      if (access==='grant') await run(db,'INSERT INTO sales_reviewers VALUES (?,?) ON CONFLICT DO NOTHING',id,target)
+      else await run(db,'DELETE FROM sales_reviewers WHERE company_id=? AND user_id=?',id,target)
+      await audit(db,id,user.id,access==='grant'?'Acesso à retaguarda concedido':'Acesso à retaguarda revogado',target)
+    })
+    return redirect(ctx,root+'/equipe?salvo')
+  }
+  const fiscal=path.match(/^fiscal(?:\/(configurar|sincronizar|consultar|produto|venda|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
+  if (fiscal) {
+    if (role!=='owner' || ctx.demo) forbidden()
+    const [,action,target,kind]=fiscal
+    const key=target?numeric(target):null
+    if (method==='GET' && action==='arquivo' && key && kind) {
+      const file=await fiscalDownload(ctx,key,kind,errors)
+      return reply(ctx,200,file.blob,file.type,{'Content-Disposition':`attachment; filename="${file.name}"`})
+    }
+    if (method==='GET' && (!action || (['produto','venda'].includes(action) && key && !kind))) {
+      return html(ctx,await fiscalPage(ctx,action,key,errors))
+    }
+    if (method==='POST' && !kind && ((['configurar','sincronizar'].includes(action) && !key) ||
+      (['consultar','produto','venda'].includes(action) && key))) {
+      return redirect(ctx,await fiscalAction(ctx,action,key,errors))
+    }
+    missing()
   }
   if (['estoque','pdv','financeiro'].includes(path)) {
     if (path==='financeiro' && role!=='owner') forbidden()
@@ -489,7 +537,7 @@ async function clinicalRoutes(ctx,match) {
   return redirect(ctx,root+'/'+target)
 }
 
-export function createApp({ db, demoDb, origin, allowLoopback=false }) {
+export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider() }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -505,7 +553,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false }) {
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session,user:null }
+      cookieName,session,fiscalProvider,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method)) throw new RequestError(405,'Método inválido.')

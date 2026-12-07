@@ -21,3 +21,7 @@ Entregue ao titular o conteúdo do arquivo por um canal privado e remova-o da sh
 ## Verificação
 
 Confirme o deploy como `live` no Render. `/healthz` e `/login` devem responder, e `/demo` deve retornar HTTP 404. Em um ambiente persistente, depois de ativar o convite, verifique se a conta abre o painel de empresas.
+
+## Credenciais fiscais
+
+Defina `FISCAL_ENCRYPTION_KEY` como 32 bytes aleatórios, codificados em base64url, no ambiente do Render. Preserve essa chave no gerenciamento de segredos para manter acesso aos certificados e credenciais cifradas no banco. A configuração de cada emitente e o vínculo com a Focus NFe são feitos pelo administrador da empresa no módulo fiscal.

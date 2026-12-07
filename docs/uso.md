@@ -28,3 +28,17 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 Use **Ctrl+K** ou **⌘+K** para buscar páginas do menu. O cabeçalho permite recolher a barra lateral ou trocar o tema. A instalação da PWA depende do suporte do navegador e de HTTPS. As informações privadas são carregadas via rede.
 
 Em **Demonstração**, alterne entre **Ver superadmin** e **Ver painel da empresa** para testar a publicação do site. Use dados fictícios e endereços `@example.test`. As alterações ficam na base compartilhada da demonstração. Convites reais são gerados apenas no ambiente privado.
+
+## Vendas e retaguarda
+
+Em **Vendas**, consulte o faturamento líquido, a quantidade de vendas e os descontos do dia. No **PDV**, inicie ou retome um carrinho, adicione os produtos por lista ou código interno e informe a quantidade. Cada item traz seu preço, desconto autorizado e total. A identidade segue a marca da empresa e o nome do caixa pode ser definido em **Retaguarda**.
+
+Para conceder desconto, o operador informa o valor total a deduzir daquela linha e uma justificativa. O administrador e os profissionais com acesso à retaguarda podem autorizar ou recusar em **Retaguarda**. A venda só finaliza quando todos os pedidos pendentes forem decididos. Estoque, receita e histórico são registrados juntos. Em **Equipe e acessos**, o administrador pode conceder e revogar a permissão de retaguarda de um profissional.
+
+## NF-e e NFC-e
+
+O administrador da empresa configura o emitente em **NF-e e NFC-e**. Informe os dados cadastrais e fiscais, o ID da empresa e o token de gestão de uma conta ativa na Focus NFe, o certificado A1 em PFX/P12 e sua senha. Cadastre o CSC e seu identificador em cada ambiente para NFC-e, e escolha a série e o número inicial por modelo e ambiente. Grave e use **Sincronizar certificado e CSC** para enviar a configuração ao provedor. O envio fica restrito ao CNPJ conferido na conta do provedor.
+
+Configure a classificação de cada produto com seu responsável fiscal. A tela permite NCM, CFOP interno, CEST, unidade, origem, CST ou CSOSN e parâmetros de ICMS, PIS e COFINS. O fluxo atende vendas presenciais internas de mercadorias, sem frete e sem ICMS-ST destacado que aumente o total. Para NF-e, informe a identificação e o endereço do destinatário. Use uma série e numeração compatíveis com as notas já emitidas pela empresa.
+
+Em uma venda finalizada, abra **Emitir documento fiscal**, escolha o modelo e o ambiente. Valide as operações em homologação antes de confirmar emissões de produção. A emissão reserva uma referência própria para evitar envio duplicado. Se o retorno for incerto, use **Consultar SEFAZ** no módulo fiscal para verificar a referência. Após uma rejeição confirmada, corrija os dados e transmita novamente para reaproveitar a mesma referência e número. XML e DANFE ficam disponíveis após confirmação do provedor. A integração depende de conta ativa e credenciamento fiscal por empresa.

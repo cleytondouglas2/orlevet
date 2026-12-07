@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { createApp } from '../src/server.js'
-import { one, openDatabase, openPostgres, run, insertId } from '../src/db.js'
+import { FiscalProviderError } from '../src/fiscal-provider.js'
+import { all, one, openDatabase, openPostgres, run, insertId } from '../src/db.js'
 import { hashPassword, issueClaim } from '../src/auth.js'
 import { seedDemo } from '../src/seed.js'
 
@@ -15,13 +20,39 @@ if (testDatabaseUrl && !['127.0.0.1', 'localhost'].includes(new URL(testDatabase
 const db = testDatabaseUrl ? await openPostgres(testDatabaseUrl, { tls: false }) : openDatabase(':memory:')
 const demoDb = openDatabase(':memory:')
 const pass = 'Orlevet example password 2026'
-let adminToken
+let adminToken, cartForFiscal
+const originalFiscalKey=process.env.FISCAL_ENCRYPTION_KEY
+process.env.FISCAL_ENCRYPTION_KEY=randomBytes(32).toString('base64url')
+const calls=[]
+const mockFiscalProvider={
+  company:async(token,id)=>{
+    calls.push({operation:'company',token,id})
+    return {cnpj:'11444777000161'}
+  },
+  sync:async(token,id,payload)=>{
+    calls.push({operation:'sync',token,id,payload})
+    return {token_homologacao:'focus-homologacao-do-teste',token_producao:'focus-producao-do-teste'}
+  },
+  emit:async(environment,token,model,ref,payload)=>{
+    const firstNfe=model==='nfe' && !calls.some(c=>c.operation==='emit' && c.model==='nfe')
+    calls.push({operation:'emit',environment,token,model,ref,payload})
+    if (firstNfe) throw new FiscalProviderError(422,{ref,cnpj_emitente:payload.cnpj_emitente,
+      status:'erro_autorizacao',status_sefaz:'286',mensagem_sefaz:'Rejeição fiscal simulada'})
+    return {ref,cnpj_emitente:payload.cnpj_emitente,status:'autorizado',status_sefaz:'100',
+      numero:payload.numero,serie:payload.serie,chave_nfe:'NFe'+'7'.repeat(44),
+      caminho_xml_nota_fiscal:'/arquivos/orlevet.xml',caminho_danfe:'/arquivos/orlevet.pdf'}
+  },
+  download:async(environment,token,path)=>{
+    calls.push({operation:'download',environment,token,path})
+    return Buffer.from('<nfe/>')
+  }
+}
 const ownerA = 'owner-a@example.test', ownerB = 'owner-b@example.test'
 before(async () => {
   const id=await insertId(db,"INSERT INTO users(name,email,superadmin) VALUES ('Administrador','admin@example.test',1)")
   adminToken=await issueClaim(db,id)
   await seedDemo(demoDb)
-  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true}).listen(0,'localhost')
+  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider}).listen(0,'localhost')
   await once(server,'listening')
   origin='http://localhost:'+server.address().port
 })
@@ -29,6 +60,8 @@ after(async () => {
   if(server?.listening) await new Promise(resolve=>server.close(resolve))
   await db.close()
   demoDb.close()
+  if (originalFiscalKey===undefined) delete process.env.FISCAL_ENCRYPTION_KEY
+  else process.env.FISCAL_ENCRYPTION_KEY=originalFiscalKey
 })
 async function get(path, cookie='') {
   const response=await fetch(origin+path,{headers:{cookie},redirect:'manual'})
@@ -206,4 +239,109 @@ test('transfer documents the change and does not disclose previous appointment t
   const portal=await get(a,nextTutor)
   assert.match(portal.text,/Quindim/)
   assert.doesNotMatch(portal.text,/05\/01 · 09:00/)
+})
+
+test('multi-item PDV gates the discount, calculates net totals and prevents repeat checkout',async ()=>{
+  const stock=a+'/estoque'
+  await submit(stock,{action:'product',name:'Areia',sku:'P002',amount:'31,00'},aSession)
+  const product=(await one(db,"SELECT id FROM products WHERE sku='P002'")).id
+  assert.equal((await submit(stock,{action:'entry',product,quantity:'4',operation:'x'.repeat(43)},aSession)).status,303)
+  const started=await submit(a+'/pdv/novo',{},staffSession,a+'/pdv')
+  assert.equal(started.status,303)
+  const cart=started.response.headers.get('location')
+  cartForFiscal=Number(cart.split('/').at(-1))
+  assert.equal((await submit(cart,{action:'add',sku:'P001',quantity:1},staffSession)).status,303)
+  assert.equal((await submit(cart,{action:'add',product,quantity:2},staffSession)).status,303)
+  const item=await one(db,'SELECT id FROM sales_cart_items WHERE cart_id=? AND product_id=?',cartForFiscal,product)
+  assert.equal((await submit(cart,{action:'discount',item:item.id,discount:'5,00',reason:'Campanha local'},staffSession)).status,303)
+  const request=await one(db,'SELECT id FROM sales_discounts WHERE item_id=?',item.id)
+  assert.equal((await get(a+'/retaguarda',staffSession)).status,403)
+  assert.equal((await submit(a+'/retaguarda/'+request.id,{decision:'approved'},staffSession,cart)).status,403)
+  assert.equal((await submit(b+'/retaguarda/'+request.id,{decision:'approved'},bSession,b+'/retaguarda')).status,404)
+  assert.equal((await submit(cart,{action:'close',payment:'Dinheiro'},staffSession)).status,409)
+  assert.match((await get(a+'/retaguarda',aSession)).text,/Campanha local/)
+  assert.equal((await submit(a+'/retaguarda/'+request.id,{decision:'approved'},aSession,a+'/retaguarda')).status,303)
+  assert.match((await get(cart,staffSession)).text,/Autorizado/)
+  assert.equal((await submit(cart,{action:'close',payment:'Dinheiro'},staffSession)).status,303)
+  assert.equal((await submit(cart,{action:'close',payment:'Dinheiro'},staffSession)).status,303)
+  assert.equal((await one(db,'SELECT count(*) AS total FROM sales WHERE cart_id=?',cartForFiscal)).total,2)
+  assert.equal((await one(db,'SELECT amount FROM sales_carts WHERE id=?',cartForFiscal)).amount,7690)
+  assert.equal((await one(db,'SELECT amount FROM cash_movements WHERE operation=?','carrinho:'+cartForFiscal)).amount,7690)
+  assert.equal((await get(b+'/pdv/carrinho/'+cartForFiscal,bSession)).status,404)
+  assert.match((await get(a+'/vendas',aSession)).text,/Painel de vendas/)
+  const staff=(await one(db,"SELECT id FROM users WHERE email='staff@example.test'")).id
+  assert.equal((await submit(a+'/equipe/retaguarda',{member:staff,access:'grant'},aSession,a+'/equipe')).status,303)
+  assert.equal((await get(a+'/retaguarda',staffSession)).status,200)
+  assert.equal((await submit(a+'/equipe/retaguarda',{member:staff,access:'revoke'},aSession,a+'/equipe')).status,303)
+  assert.equal((await get(a+'/retaguarda',staffSession)).status,403)
+  assert.equal((await submit(a+'/retaguarda/configurar',{pdv_name:'Caixa Alpha'},aSession,a+'/retaguarda')).status,303)
+  assert.match((await get(a+'/pdv',staffSession)).text,/Caixa Alpha/)
+})
+
+test('fiscal configuration is scoped and encrypted and both models transmit with distinct environment numbering',async ()=>{
+  const temp=mkdtempSync(join(tmpdir(),'orlevet-fiscal-test-'))
+  let pfx
+  const certPassword='test-certificate-pass'
+  try {
+    const cert=join(temp,'test.pem'), key=join(temp,'test.key'), pfxFile=join(temp,'test.pfx')
+    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=Orlevet test',
+      '-keyout',key,'-out',cert],{stdio:'ignore'})
+    execFileSync('openssl',['pkcs12','-export','-inkey',key,'-in',cert,'-out',pfxFile,'-passout','pass:'+certPassword],{stdio:'ignore'})
+    pfx=readFileSync(pfxFile).toString('base64')
+  } finally { rmSync(temp,{recursive:true,force:true}) }
+  const fiscal=a+'/fiscal'
+  const profile={
+    cnpj:'11.444.777/0001-61',nome:'Alpha Fiscal',nome_fantasia:'Alpha',inscricao_estadual:'123456789',
+    logradouro:'Rua do Teste',numero:'1',bairro:'Centro',municipio:'São Paulo',uf:'SP',cep:'01001000',
+    regime_tributario:'1',natureza:'Venda de mercadoria',provider_id:'9',
+    admin_token:'focus-token-de-teste',pfx,pfx_password:certPassword,
+    id_csc_homologacao:'000001',csc_homologacao:'codigo-csc-de-teste',
+    serie_nfce_homologacao:'2',numero_nfce_homologacao:'40',
+    serie_nfe_homologacao:'3',numero_nfe_homologacao:'70',
+    serie_nfce_producao:'1',numero_nfce_producao:'50',
+    serie_nfe_producao:'4',numero_nfe_producao:'150'
+  }
+  assert.equal((await submit(fiscal+'/configurar',profile,staffSession,a+'/pdv')).status,403)
+  assert.equal((await submit(fiscal+'/configurar',profile,aSession,fiscal)).status,303)
+  const record=await one(db,'SELECT secrets FROM fiscal_settings')
+  assert.doesNotMatch(record.secrets,/focus-token-de-teste|codigo-csc-de-teste|test-certificate-pass/)
+  assert.doesNotMatch((await get(fiscal,aSession)).text,/focus-token-de-teste|codigo-csc-de-teste|test-certificate-pass/)
+  assert.equal((await submit(fiscal+'/sincronizar',{},aSession,fiscal)).status,303)
+  const sync=calls.find(c=>c.operation==='sync')
+  assert.equal(sync.payload.csc_nfce_homologacao,'codigo-csc-de-teste')
+  assert.equal(sync.payload.arquivo_certificado_base64,pfx)
+  assert.equal(sync.payload.certificado_especifico,true)
+  const fiscalCart=fiscal+'/venda/'+cartForFiscal
+  assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
+  for (const product of await all(db,'SELECT DISTINCT product_id FROM sales WHERE cart_id=?',cartForFiscal)) {
+    const url=fiscal+'/produto/'+product.product_id
+    assert.equal((await submit(url,{codigo_ncm:'23091000',cfop:'5102',unidade_comercial:'UN',icms_origem:'0',
+      icms_situacao_tributaria:'102',pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'},aSession)).status,303)
+  }
+  assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,303)
+  assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
+  const emissions=()=>calls.filter(c=>c.operation==='emit')
+  assert.equal(emissions().length,1)
+  assert.equal(emissions()[0].payload.items.find(i=>i.codigo_produto==='P002').valor_desconto,5)
+  assert.equal(emissions()[0].payload.valor_total,76.9)
+  assert.equal(emissions()[0].payload.numero,'40')
+  const buyer={model:'nfe',environment:'producao',buyer_id:'52998224725',buyer_name:'Comprador',
+    buyer_ie_type:'9',buyer_street:'Rua A',buyer_number:'1',buyer_district:'Centro',buyer_city:'São Paulo',
+    buyer_state:'SP',buyer_zip:'01001000'}
+  assert.equal((await submit(fiscalCart,buyer,aSession)).status,400)
+  assert.equal((await submit(fiscalCart,{...buyer,confirm_production:'1'},aSession)).status,303)
+  assert.equal(emissions().length,2)
+  assert.match((await get(fiscalCart,aSession)).text,/286/)
+  assert.equal((await submit(fiscalCart,{...buyer,confirm_production:'1'},aSession)).status,303)
+  assert.equal(emissions().length,3)
+  assert.equal(emissions()[1].ref,emissions()[2].ref)
+  assert.equal(emissions()[2].payload.numero,'150')
+  assert.equal(emissions()[2].payload.cpf_destinatario,'52998224725')
+  assert.equal(emissions()[2].token,'focus-producao-do-teste')
+  const documentId=(await one(db,"SELECT id FROM fiscal_documents WHERE model='nfce'")).id
+  assert.equal((await get(fiscal+'/arquivo/'+documentId+'/xml',staffSession)).status,403)
+  assert.equal((await get(b+'/fiscal/arquivo/'+documentId+'/xml',bSession)).status,404)
+  const xml=await get(fiscal+'/arquivo/'+documentId+'/xml',aSession)
+  assert.equal(xml.status,200)
+  assert.equal(xml.text,'<nfe/>')
 })
