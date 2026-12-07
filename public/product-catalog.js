@@ -166,11 +166,14 @@ if (productLookup) {
   function companyCard(item) {
     const box=create('article','','lookup-match')
     box.append(create('span','Cadastro da empresa','lookup-source'),create('strong',item.name))
-    const fiscalFields={
-      codigo_ncm:'NCM',codigo_cest:'CEST',unidade_comercial:'Unidade',cfop:'CFOP',
-      icms_origem:'Origem ICMS',icms_situacao_tributaria:'CST/CSOSN',pis_situacao_tributaria:'PIS',cofins_situacao_tributaria:'COFINS'
+    const fiscalFields={codigo_ncm:'NCM',codigo_cest:'CEST',unidade_comercial:'Unidade',cfop:'CFOP',
+      icms_origem:'Origem ICMS',icms_cst:'CST do ICMS',icms_csosn:'CSOSN',pis_situacao_tributaria:'PIS',cofins_situacao_tributaria:'COFINS'}
+    const fiscal={...item.fiscal}
+    if (fiscal.icms_situacao_tributaria) {
+      const key=String(fiscal.icms_situacao_tributaria).length===2?'icms_cst':'icms_csosn'
+      fiscal[key]??=fiscal.icms_situacao_tributaria
     }
-    const summary=Object.entries(fiscalFields).filter(([key])=>item.fiscal[key]).map(([key,label])=>label+' '+item.fiscal[key])
+    const summary=Object.entries(fiscalFields).filter(([key])=>fiscal[key]).map(([key,label])=>label+' '+fiscal[key])
     box.append(create('small',[item.sku,item.gtin,...summary].filter(Boolean).join(' · ')))
     const actions=create('div','','lookup-actions')
     if (String(item.id)!==productLookup.dataset.productId) {
@@ -179,12 +182,13 @@ if (productLookup) {
       actions.append(link)
     }
     if (summary.length) actions.append(action('Usar ficha fiscal',()=>{
-      for (const key of Object.keys(fiscalFields)) {
-        const value=item.fiscal[key]
-        if (value && form.elements[key]) form.elements[key].value=value
+      const skip=['numero_fci','codigo_barras_tributavel','informacoes_adicionais_item','base_valores_fiscais']
+      for (const [key,value] of Object.entries(fiscal)) {
+        if (typeof value==='string' && value && !skip.includes(key) && form.elements[key]) form.elements[key].value=value
       }
-      const rates=Object.fromEntries(Object.entries(item.fiscal.extras||{}).filter(([key])=>/aliquota|modalidade|reducao|margem/.test(key)))
-      if (form.elements.extras && !form.elements.extras.value && Object.keys(rates).length) form.elements.extras.value=JSON.stringify(rates,null,2)
+      for (const [key,value] of Object.entries(fiscal.extras||{})) {
+        if (/aliquota|modalidade|reducao|margem/.test(key) && form.elements[key] && !form.elements[key].value) form.elements[key].value=value
+      }
       form.elements.codigo_ncm.dispatchEvent(new Event('input'))
       status.textContent='Ficha aplicada. Revise os tributos e os valores específicos da operação antes de salvar.'
     }))

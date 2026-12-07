@@ -1,7 +1,7 @@
 import { token } from './auth.js'
 import { all, one, run, transaction, audit, insertId } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
-import { barcodeValue, fiscalReady, productFiscalFields, productProfile, saveProductProfile } from './product-fiscal.js'
+import { barcodeValue, fiscalReady, productFiscalFields, productFiscalRegime, productProfile, saveProductProfile } from './product-fiscal.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const datetime = date => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(date)
 const paths = { estoque:'Estoque', financeiro:'Financeiro' }
@@ -10,11 +10,11 @@ const entryTypes = ['Receita','Despesa']
 const options = list => list.map(item=>[item,item])
 const amountField = label => field(label,'amount',{required:true,max:12,placeholder:'0,00'})
 const idempotency = () => `<input type="hidden" name="operation" value="${token()}">`
-const catalogAssets={styles:['/assets/product-catalog.css?v=3'],scripts:['/assets/product-catalog.js?v=3']}
+const catalogAssets={styles:['/assets/product-catalog.css?v=4'],scripts:['/assets/product-catalog.js?v=4']}
 const productData=`SELECT p.id,p.name,p.sku,p.price,p.stock,p.gtin,p.item_type,f.profile FROM products p
   LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=?`
 
-function productForm(ctx,root,product) {
+function productForm(ctx,root,product,regime) {
   const fiscal=ctx.company.role==='owner'&&!ctx.demo
   const service=product?.item_type==='service'
   const lookupUrl=root+'/estoque/consulta-fiscal'
@@ -42,7 +42,7 @@ function productForm(ctx,root,product) {
       </section>`:''}
       ${field('Preço de venda (R$)','amount',{required:true,max:12,placeholder:'0,00',value:price})}
     </fieldset>
-    ${fiscal&&!service?`<div data-goods-only>${productFiscalFields(JSON.parse(product?.profile||'{}'),root+'/estoque/ncm',lookupUrl)}</div>`:''}
+    ${fiscal&&!service?`<div data-goods-only>${productFiscalFields(JSON.parse(product?.profile||'{}'),root+'/estoque/ncm',lookupUrl,regime)}</div>`:''}
     ${button(product?'Salvar item':'Cadastrar produto ou serviço',product?'check':'plus')}
   </form>`
 }
@@ -53,7 +53,7 @@ export async function editProductPage(ctx,id,{missing},goodsOnly=false) {
   const product=await one(db,productData+' AND p.id=?',company.id,id)
   if (!product || (goodsOnly&&product.item_type!=='goods')) missing()
   return shell(ctx,'Editar produto',headline('Editar produto',product.name,link('Voltar ao estoque',root+'/estoque','box'))+
-    flash(url.searchParams.has('salvo')?'Produto atualizado.':'')+card('Cadastro do produto',productForm(ctx,root,product)),catalogAssets)
+    flash(url.searchParams.has('salvo')?'Produto atualizado.':'')+card('Cadastro do produto',productForm(ctx,root,product,await productFiscalRegime(ctx))),catalogAssets)
 }
 
 export async function commercePage(ctx, path) {
@@ -62,6 +62,7 @@ export async function commercePage(ctx, path) {
   const root=ctx.base+'/empresa/'+company.slug
   let description, primary, secondary
   if (path==='estoque') {
+    const regime=await productFiscalRegime(ctx)
     const products=await all(db,productData+' ORDER BY p.name',id)
     const low=url.searchParams.has('baixo')
     const listed=low?products.filter(p=>p.item_type==='goods'&&p.stock<=3):products
@@ -75,13 +76,13 @@ export async function commercePage(ctx, path) {
       (listed.length?dataTable(['Código','Item','Preço','Saldo',...(fiscal?['Fiscal','']:[])],listed.map(p=>[
       `${e(p.sku)}${p.gtin?`<small>${e(p.gtin)}</small>`:''}`,`${e(p.name)}<small>${p.item_type==='goods'?'Mercadoria':'Serviço'}</small>`,
       e(currency(p.price)),p.item_type==='goods'?p.stock:'—',
-      ...(fiscal?[p.item_type==='service'?'—':fiscalReady(JSON.parse(p.profile||'{}'))?chip('Completo','green'):chip('Pendente','amber'),
+      ...(fiscal?[p.item_type==='service'?'—':fiscalReady(JSON.parse(p.profile||'{}'),regime)?chip('Completo','green'):chip('Pendente','amber'),
         link('Editar',root+'/estoque/produto/'+p.id,'chevron')]:[])
     ])):empty('box',low?'Nenhum estoque baixo':'Catálogo vazio',low?'Nenhuma mercadoria com saldo de até três unidades.':'Cadastre a primeira mercadoria ou serviço.')))+
       card('Movimentações recentes',movements.length?dataTable(['Produto','Quantidade','Origem','Data'],movements.map(m=>[
         e(m.name),m.delta>0?'+'+m.delta:m.delta,e(m.description),e(datetime(m.created_at))
       ])):empty('clock','Sem movimentações','As entradas e vendas aparecem aqui.'))
-    secondary=card('Cadastrar produto',productForm(ctx,root))
+    secondary=card('Cadastrar produto',productForm(ctx,root,undefined,regime))
     if (goods.length) {
       secondary+=card('Dar entrada no estoque',`<form method="post" class="stack">${csrf(ctx)}${idempotency()}
         <input type="hidden" name="action" value="entry">

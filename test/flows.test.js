@@ -343,16 +343,24 @@ test('fiscal configuration is scoped and encrypted and both models transmit with
   assert.equal(sync.payload.certificado_especifico,true)
   const fiscalCart=fiscal+'/venda/'+cartForFiscal
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
-  for (const product of await all(db,'SELECT DISTINCT product_id FROM sales WHERE cart_id=?',cartForFiscal)) {
+  for (const product of await all(db,`SELECT DISTINCT s.product_id,p.sku FROM sales s
+    JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id WHERE s.cart_id=?`,cartForFiscal)) {
     const url=fiscal+'/produto/'+product.product_id
     assert.equal((await submit(url,{codigo_ncm:'23091000',cfop:'5102',unidade_comercial:'UN',icms_origem:'0',
-      icms_situacao_tributaria:'102',pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'},aSession)).status,303)
+      pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07',...(product.sku==='P002'?{
+        icms_cst:'60',icms_csosn:'500',cfop_nfce:'5405',icms_valor_retido_st:'1,25',fcp_valor_retido_st:'0,20',base_valores_fiscais:'unit'
+      }:{icms_situacao_tributaria:'102'})},aSession)).status,303)
   }
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,303)
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
   const emissions=()=>calls.filter(c=>c.operation==='emit')
   assert.equal(emissions().length,1)
-  assert.equal(emissions()[0].payload.items.find(i=>i.codigo_produto==='P002').valor_desconto,5)
+  const nfceItem=emissions()[0].payload.items.find(i=>i.codigo_produto==='P002')
+  assert.equal(nfceItem.valor_desconto,5)
+  assert.equal(nfceItem.cfop,'5405')
+  assert.equal(nfceItem.icms_situacao_tributaria,'500')
+  assert.equal(nfceItem.icms_valor_retido_st,2.5)
+  assert.equal(nfceItem.fcp_valor_retido_st,0.4)
   assert.equal(emissions()[0].payload.valor_total,76.9)
   assert.equal(emissions()[0].payload.numero,'40')
   const buyer={model:'nfe',environment:'producao',buyer_id:'52998224725',buyer_name:'Comprador',
@@ -366,6 +374,7 @@ test('fiscal configuration is scoped and encrypted and both models transmit with
   assert.equal(emissions().length,3)
   assert.equal(emissions()[1].ref,emissions()[2].ref)
   assert.equal(emissions()[2].payload.numero,'150')
+  assert.equal(emissions()[2].payload.items.find(i=>i.codigo_produto==='P002').cfop,'5102')
   assert.equal(emissions()[2].payload.cpf_destinatario,'52998224725')
   assert.equal(emissions()[2].token,'focus-producao-do-teste')
   const documentId=(await one(db,"SELECT id FROM fiscal_documents WHERE model='nfce'")).id
@@ -515,4 +524,7 @@ test('tax lookup uses tenant product profiles, exact public barcodes and officia
   const editor=await get(b+'/fiscal/produto/'+exact.matches[0].id,bSession)
   assert.match(editor.text,/data-product-lookup/)
   assert.match(editor.text,/data-cest-url/)
+  assert.match(editor.text,/<select name="icms_cst"/)
+  assert.match(editor.text,/<select name="icms_csosn"[^>]*>.*?value="102" selected/)
+  assert.match(editor.text,/name="ibs_cbs_classificacao_tributaria"/)
 })

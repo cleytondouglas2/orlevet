@@ -4,7 +4,7 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 import { FiscalProviderError } from './fiscal-provider.js'
 import { money } from './sales.js'
-import { fiscalReady, productProfile, saveProductProfile } from './product-fiscal.js'
+import { fiscalItemData, fiscalReady, productProfile, saveProductProfile } from './product-fiscal.js'
 import { editProductPage } from './commerce.js'
 
 const environments=['homologacao','producao']
@@ -88,7 +88,7 @@ function setupForm(ctx,root,settings) {
     })).join('')}
     ${field('UF','uf',{required:true,value:p.uf,choices:UFs.map(uf=>[uf,uf])})}
     ${field('Regime tributário','regime_tributario',{required:true,value:p.regime_tributario,choices:[
-      ['1','Simples Nacional'],['2','Simples Nacional com excesso de sublimite'],['3','Regime normal']
+      ['1','Simples Nacional'],['2','Simples Nacional com excesso de sublimite'],['3','Regime Normal'],['4','Microempreendedor Individual (MEI)']
     ]})}
     ${field('Natureza da operação','natureza',{max:60,required:true,value:p.natureza})}</fieldset>
     <fieldset class="stack"><legend>Credenciais da Focus NFe</legend>
@@ -156,7 +156,7 @@ export async function fiscalPage(ctx, path, id, errors) {
   return shell(ctx,'Fiscal',headline('NF-e e NFC-e','Configure o emitente e os tributos antes de transmitir notas das vendas.')+message+
     `<div class="form-grid"><div>${card('Documentos transmitidos',documentTable(ctx,root,docs))}
     ${card('Cadastro fiscal dos produtos',products.length?dataTable(['Produto','Código','Situação',''],products.map(p=>[
-      e(p.name),e(p.sku),fiscalReady(JSON.parse(p.profile||'{}'))?chip('Completo','green'):chip('Pendente','amber'),
+      e(p.name),e(p.sku),fiscalReady(JSON.parse(p.profile||'{}'),settings?.profile.regime_tributario)?chip('Completo','green'):chip('Pendente','amber'),
       link('Editar produto',stock+'/produto/'+p.id,'settings')
     ])):empty('box','Nenhum produto','Cadastre produtos no estoque e informe a classificação fiscal.'))}</div>
     <div>${card('Focus NFe',`<p>${settings?.synced_at?'Configuração sincronizada com a Focus NFe.':'Aguardando sincronização do emitente.'}</p>
@@ -186,11 +186,23 @@ function invoicePayload(form,sale,items,profile,model,environment,series,number,
     })
   }
   if (!['01','03','04','17','20'].includes(sale.payment_code)) bad('A venda não tem um meio de pagamento fiscal registrado.')
-  if (items.some(i=>JSON.parse(i.tax).extras?.icms_valor_st>0))
-    bad('Este fluxo não emite venda com ICMS-ST destacado que acrescente valor ao total da nota.')
   const gross=items.reduce((s,i)=>s+i.quantity*i.unit_price,0)
   const discount=items.reduce((s,i)=>s+i.discount,0)
   if (gross-discount!==sale.amount) bad('Os valores fiscais não coincidem com o total da venda.')
+  const fiscalItems=items.map((item,index)=>{
+    const tax=fiscalItemData(JSON.parse(item.tax),profile.regime_tributario,model,item,bad)
+    const charge=(amount,base,rate)=>amount>0||(base>0&&rate>0)
+    const changesTotal=charge(tax.icms_valor_st,tax.icms_base_calculo_st,tax.icms_aliquota_st)||
+      charge(tax.fcp_valor_st,tax.fcp_base_calculo_st,tax.fcp_percentual_st)||
+      charge(tax.ipi_valor,tax.ipi_base_calculo,tax.ipi_aliquota)||(tax.ipi_quantidade_total>0&&tax.ipi_valor_por_unidade_tributavel>0)||
+      charge(tax.is_valor,tax.is_base_calculo,tax.is_aliquota)||
+      (tax.icms_deducao_desoneracao===1&&tax.icms_valor_desonerado>0)||
+      (tax.inclui_pis_st_no_total===1&&tax.pis_valor_st>0)||(tax.inclui_cofins_st_no_total===1&&tax.cofins_valor_st>0)
+    if (changesTotal) bad('O destaque de tributos de '+item.label+' altera o total da nota. Revise a cobrança antes de emitir.')
+    return {...tax,numero_item:String(index+1),codigo_produto:item.sku,descricao:item.label,inclui_no_total:1,
+      quantidade_comercial:item.quantity,valor_unitario_comercial:item.unit_price/100,
+      valor_bruto:item.quantity*item.unit_price/100,valor_desconto:item.discount/100}
+  })
   return {
     cnpj_emitente:profile.cnpj,nome_emitente:profile.nome,inscricao_estadual_emitente:profile.inscricao_estadual,
     regime_tributario_emitente:profile.regime_tributario,logradouro_emitente:profile.logradouro,numero_emitente:profile.numero,
@@ -201,13 +213,7 @@ function invoicePayload(form,sale,items,profile,model,environment,series,number,
     ...buyer,
     formas_pagamento:[{forma_pagamento:sale.payment_code,valor_pagamento:sale.amount/100,
       ...(['03','04'].includes(sale.payment_code)?{tipo_integracao:'2'}:{})}],
-    items:items.map((i,index)=>{
-      const {extras,...tax}=JSON.parse(i.tax)
-      return {...tax,...extras,numero_item:String(index+1),codigo_produto:i.sku,descricao:i.label,inclui_no_total:1,
-        unidade_tributavel:tax.unidade_comercial,quantidade_comercial:i.quantity,quantidade_tributavel:i.quantity,
-        valor_unitario_comercial:i.unit_price/100,valor_unitario_tributavel:i.unit_price/100,
-        valor_bruto:i.quantity*i.unit_price/100,valor_desconto:i.discount/100}
-    })
+    items:fiscalItems
   }
 }
 
@@ -249,7 +255,7 @@ export async function fiscalAction(ctx,path,id,errors) {
     profile.cep=digits(profile.cep)
     if (!validCnpj(profile.cnpj)||!/^\d{8}$/.test(profile.cep)||!/^\d{2,14}$/.test(profile.inscricao_estadual)) bad('Revise CNPJ, inscrição estadual e CEP.')
     profile.uf=select(form,'uf',UFs)
-    profile.regime_tributario=Number(select(form,'regime_tributario',['1','2','3']))
+    profile.regime_tributario=Number(select(form,'regime_tributario',['1','2','3','4']))
     profile.natureza=value(form,'natureza',60,true)
     profile.provider_id=numeric(form.get('provider_id'))
     for (const env of environments) {
@@ -354,14 +360,16 @@ export async function fiscalAction(ctx,path,id,errors) {
     const existing=await one(db,'SELECT * FROM fiscal_documents WHERE company_id=? AND cart_id=? AND environment=?',company.id,id,environment)
     if (existing && (!retryable(existing.status) || existing.model!==model || existing.issuer!==settings.profile.cnpj))
       conflict('A venda já tem documento neste ambiente. Consulte a referência existente antes de tentar emitir novamente.')
-    const items=await all(db,`SELECT s.quantity,s.unit_price,s.discount,p.label,p.sku,f.profile AS tax,g.item_type
+    const items=await all(db,`SELECT s.quantity,s.unit_price,s.discount,p.label,p.sku,f.profile AS tax,g.item_type,g.gtin
       FROM sales s JOIN sales_cart_items p ON p.company_id=s.company_id AND p.cart_id=s.cart_id AND p.product_id=s.product_id AND p.removed_at IS NULL
       JOIN products g ON g.company_id=s.company_id AND g.id=s.product_id
       LEFT JOIN fiscal_products f ON f.company_id=s.company_id AND f.product_id=s.product_id
       WHERE s.company_id=? AND s.cart_id=? ORDER BY s.id`,company.id,id)
     if (items.some(i=>i.item_type==='service')) conflict('Use o emissor de NFS-e aplicável para esta venda com serviços.')
-    if (!items.length || items.some(i=>!i.tax || !fiscalReady(JSON.parse(i.tax)))) conflict('Complete os dados fiscais de todos os produtos da venda no estoque.')
+    if (!items.length) conflict('A venda não tem itens para emissão.')
     const {profile}=settings
+    const incomplete=items.find(i=>!i.tax || !fiscalReady(JSON.parse(i.tax),profile.regime_tributario))
+    if (incomplete) conflict('Complete a ficha fiscal de '+incomplete.label+', incluindo o CST ou CSOSN indicado para o regime do emitente.')
     const series=existing?.series ?? profile['serie_'+model+'_'+environment]
     const seq=await one(db,`SELECT COALESCE(MAX(number),0) AS last FROM fiscal_documents WHERE issuer=? AND environment=? AND model=? AND series=?`,
       profile.cnpj,environment,model,series)

@@ -33,3 +33,9 @@ a.lookup-source {text-decoration:underline}
 .lookup-actions {justify-content:flex-start}
 .cest-lookup>p {margin:3px 0 4px}
 @media(max-width:560px) {.lookup-heading .button,.lookup-actions .button {font-size:.73rem;min-height:33px}}
+.tax-section{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.tax-section h3{font-size:.96rem;margin:0}
+.tax-section .tax-details{border-top:1px solid var(--line);padding-top:6px}
+.tax-details[open]>:not(summary){margin-top:7px}
+.tax-section .form-grid{margin:0}
+.tax-section p{overflow-wrap:anywhere}
