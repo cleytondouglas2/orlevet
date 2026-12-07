@@ -1,4 +1,5 @@
 import { brand, e, icon } from './view.js'
+import { ticoAssets, ticoWidget } from './tico.js'
 
 const description = 'Gestão para clínicas veterinárias e pet shops. Organize agenda, prontuários, vendas, estoque e emissão fiscal na Orlevet.'
 const cover = '/assets/orlevet-veterinaria.webp'
@@ -14,7 +15,7 @@ const resources = [
   },
   {
     id:'pdv', symbol:'cart', color:'peach', title:'PDV e retaguarda',
-    text:'Monte vendas com vários produtos e peça aprovação de descontos por item antes de fechar o caixa.'
+    text:'Abra o caixa com permissão, registre vendas e peça aprovação de descontos por item.'
   },
   {
     id:'estoque', symbol:'box', color:'peach', title:'Estoque e financeiro',
@@ -60,7 +61,7 @@ export function landingPage(origin) {
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/assets/icon.svg">
   <link rel="preload" href="/assets/landing-display.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/landing.css">
+  <link rel="stylesheet" href="/assets/landing.css">${ticoAssets}
 </head>
 <body class="marketing">
   <a class="marketing-skip" href="#conteudo">Ir para o conteúdo</a>
@@ -158,6 +159,6 @@ export function landingPage(origin) {
       <a href="/login">Acessar plataforma ${icon('diagonal')}</a>
     </div>
   </footer>
-</body>
+${ticoWidget()}</body>
 </html>`
 }

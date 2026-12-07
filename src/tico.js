@@ -1,0 +1,34 @@
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css"><script defer src="/assets/tico.js"></script>`
+
+export function ticoContext(ctx) {
+  if (ctx.company) {
+    const root=ctx.base+'/empresa/'+ctx.company.slug
+    return {kind:ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
+      root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],
+      clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
+  }
+  if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}
+  return {kind:'public'}
+}
+
+export function ticoWidget(context={kind:'public'}) {
+  return `<div class="tico-shell" data-tico-context="${encodeURIComponent(JSON.stringify(context))}" hidden>
+    <div class="tico-welcome" data-tico-welcome hidden>
+      <div><strong>Tico</strong><button type="button" data-tico-welcome-dismiss aria-label="Dispensar apresentação">×</button></div>
+      <p data-tico-intro></p><button type="button" data-tico-intro-talk>Ouvir o Tico</button>
+    </div>
+    <section class="tico-chat" id="tico-chat" aria-labelledby="tico-title" hidden>
+      <header class="tico-chat-head"><div><h2 id="tico-title">Tico</h2><p>Assistente da Orlevet</p></div>
+        <button type="button" data-tico-voice aria-label="Ativar voz do Tico" aria-pressed="false" title="Ativar voz do Tico">Voz</button>
+        <button type="button" data-tico-close aria-label="Fechar assistente">×</button></header>
+      <div class="tico-log" data-tico-log role="log" aria-live="polite" aria-label="Conversa com Tico"></div>
+      <div class="tico-topics" data-tico-topics aria-label="Assuntos que o Tico pode ajudar"></div>
+      <form class="tico-message" data-tico-form><label class="tico-sr" for="tico-question">Pergunta para o Tico</label>
+        <input id="tico-question" name="question" maxlength="240" placeholder="Pergunte ao Tico" required autocomplete="off">
+        <button type="submit">Enviar</button></form>
+    </section>
+    <button class="tico-launcher" type="button" data-tico-open aria-label="Abrir conversa com Tico" aria-controls="tico-chat" aria-expanded="false">
+      <span class="tico-dog" data-tico-pose="idle" aria-hidden="true"></span><span class="tico-name">Tico <span aria-hidden="true">✦</span></span>
+    </button>
+  </div>`
+}

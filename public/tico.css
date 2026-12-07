@@ -1,0 +1,54 @@
+.tico-shell {position:fixed;z-index:15;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));
+ color:#231933;font:14px/1.4 system-ui,sans-serif}
+.tico-shell *, .tico-shell *::before,.tico-shell *::after {box-sizing:border-box}
+.tico-shell [hidden],.tico-shell[hidden] {display:none!important}
+.tico-shell button,.tico-shell input {font:inherit}
+.tico-shell button {cursor:pointer}
+.tico-shell h2,.tico-shell p{margin:0}
+.tico-shell :focus-visible{outline:3px solid #9d77ea;outline-offset:2px}
+.tico-launcher {position:relative;display:grid;justify-items:center;background:transparent;border:0;padding:0;
+ color:#fff;width:97px;margin-left:auto;line-height:1.1;isolation:isolate}
+.tico-launcher::before {content:"";position:absolute;width:67px;height:23px;bottom:12px;left:15px;border-radius:50%;
+ background:#6649ae58;box-shadow:0 0 17px #8b63e34f;z-index:-1}
+.tico-dog {display:block;width:97px;height:97px;background:url('/assets/tico.webp') no-repeat 0 0/300% 200%;
+ filter:drop-shadow(0 4px 5px #3d28532e);transform-origin:50% 91%;pointer-events:none}
+.tico-dog[data-tico-pose=idle] {animation:tico-wag .65s steps(1,end) infinite}
+.tico-dog[data-tico-pose=sit] {background-position:100% 0}
+.tico-dog[data-tico-pose=scratch] {background-position:50% 100%;animation:tico-scratch .36s ease-in-out 3}
+.tico-dog[data-tico-pose=jump] {background-position:0 100%;animation:tico-jump .74s ease-out 1}
+.tico-dog[data-tico-pose=bark] {background-position:100% 100%;animation:tico-bark .46s ease-in-out 2}
+.tico-name {display:block;margin-top:-4px;padding:3px 10px;background:#472c83;border:2px solid white;border-radius:18px;
+ font-size:.73rem;font-weight:800;line-height:1.2;box-shadow:0 2px 5px #20113a32}
+.tico-name span{color:#e8b9ff}
+.tico-chat,.tico-welcome {position:absolute;bottom:113px;right:0;width:min(360px,calc(100vw - 27px));border:1px solid #ded3f2;
+ border-radius:17px;overflow:hidden;background:#fff;box-shadow:0 14px 44px #20113d3d}
+.tico-chat {display:grid;grid-template-rows:auto minmax(75px,1fr) auto auto;max-height:min(490px,calc(100vh - 132px));max-height:min(490px,calc(100dvh - 132px))}
+.tico-chat-head{display:flex;align-items:center;gap:5px;padding:10px 12px;background:#332252;color:white}
+.tico-chat-head>div{flex:1}
+.tico-chat-head h2{font-size:1.13rem;font-weight:820;letter-spacing:-.02em}
+.tico-chat-head p{font-size:.7rem;color:#e7dafb}
+.tico-chat-head button,.tico-welcome button[data-tico-welcome-dismiss]{border:0;border-radius:7px;padding:4px 7px;color:inherit;background:#ffffff26}
+.tico-chat-head button[aria-pressed=true]{color:#322050;background:#ddc6ff}
+.tico-chat-head button[data-tico-close]{font-size:1rem}
+.tico-log{padding:9px;overflow:auto;display:flex;flex-direction:column;gap:6px;min-height:78px;background:#fcfaff}
+.tico-bubble{align-self:flex-start;max-width:95%;font-size:.81rem;overflow-wrap:anywhere;
+ border:1px solid #eee4fd;border-radius:9px 9px 9px 3px;background:#f0e9fc;padding:7px 9px}
+.tico-bubble.tico-user{align-self:flex-end;background:#f2f2f6;border-color:#e9e6ef;border-radius:9px 9px 3px 9px}
+.tico-bubble a{color:#503391;font-weight:750;text-decoration:underline;display:inline-block;margin-top:4px}
+.tico-topics{display:flex;gap:5px;padding:7px;overflow:auto;white-space:nowrap;border-top:1px solid #f2edf7}
+.tico-topics button{background:#fff;color:#543491;border:1px solid #ddd0ee;border-radius:17px;padding:4px 7px;font-size:.72rem}
+.tico-message{padding:7px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;border-top:1px solid #f1e9f8}
+.tico-message input {width:100%;min-width:0;min-height:35px;background:#fff;border:1px solid #d9cfe8;border-radius:7px;color:#251a37;padding:6px}
+.tico-message button,.tico-welcome button[data-tico-intro-talk]{background:#503391;border:0;color:white;border-radius:7px;padding:4px 8px;font-size:.76rem;font-weight:680}
+.tico-welcome{width:min(245px,calc(100vw - 27px));padding:8px 10px;font-size:.79rem}
+.tico-welcome>div{display:flex;align-items:center;justify-content:space-between;color:#543490}
+.tico-welcome p{margin:3px 0 8px}
+.tico-sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.pos:has(+.tico-shell) {padding-bottom:94px}
+@keyframes tico-wag{0%{background-position:0 0}50%{background-position:50% 0}}
+@keyframes tico-jump{0%,100%{transform:translateY(0)}42%{transform:translateY(-15px) rotate(-4deg)}}
+@keyframes tico-scratch{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(4deg)}}
+@keyframes tico-bark{0%,100%{transform:scale(1)}45%{transform:translateY(-3px) scale(1.06)}}
+@media(max-width:600px){.tico-launcher,.tico-dog{width:75px}.tico-dog{height:75px}.tico-launcher::before{width:50px;left:13px}
+ .tico-chat,.tico-welcome{bottom:92px}.tico-message input{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.tico-dog{animation:none!important}}

@@ -76,6 +76,7 @@ if (checkout) {
 
 const cancel=document.querySelector('[data-pos-cancel]')
 const historyLink=document.querySelector('[data-pos-history]')
+const drawerLink=document.querySelector('[data-pos-drawer]')
 const focusSearch=()=>{ scanner.focus(); scanner.select() }
 const focusCheckout=()=>checkout?.querySelector('[name=tender]').focus()
 document.querySelector('[data-action-focus=search]')?.addEventListener('click',event=>{
@@ -104,6 +105,10 @@ if (scanner || checkout) document.addEventListener('keydown',event=>{
   if (event.key==='F8' && historyLink) {
     event.preventDefault()
     location.assign(historyLink.href)
+  }
+  if (event.key==='F7' && drawerLink) {
+    event.preventDefault()
+    location.assign(drawerLink.href)
   }
 })
 

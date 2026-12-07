@@ -1,3 +1,5 @@
+import { ticoAssets, ticoContext, ticoWidget } from './tico.js'
+
 const icons = {
   box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10M8 5l9 4"/>',
   cart: '<circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 4h3l3 12h11l2-8H6"/>',
@@ -65,17 +67,17 @@ export function billingControl(ctx,root,appointment) {
   return visible?link(label,root+'/pdv/carrinho/'+appointment.cart_id,'chevron'):chip(label,appointment.closed_at?'green':'amber')
 }
 
-export function layout(title, inside, { publicPage = false, styles = [], scripts = [] } = {}) {
+export function layout(title, inside, { publicPage = false, styles = [], scripts = [], assistant } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=2">
   ${styles.map(path=>`<link rel="stylesheet" href="${e(path)}">`).join('')}
   ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=2"></script>
-  ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}<title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
+  ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}${ticoAssets}<title>${e(title)} · Orlevet</title></head><body>${inside}${ticoWidget(assistant)}</body></html>`
 }
 
 const navItem = (label, symbol, href, ctx) => {
   const here=ctx.url.pathname===href
-  const nested=label!=='Central de operação' && ctx.url.pathname.startsWith(href+'/')
+  const nested=label!=='Central de operação' && ctx.url.pathname.startsWith(href+'/')&&!(label==='PDV'&&ctx.url.pathname.startsWith(href+'/caixa'))
   return `<a title="${e(label)}" ${here||nested?'class="active" aria-current="page"':''} href="${e(href)}">${icon(symbol)}<span>${e(label)}</span></a>`
 }
 
@@ -83,7 +85,7 @@ export function shell(ctx, title, content, assets) {
   const {base, company, user} = ctx
   const root = company ? `${base}/empresa/${company.slug}` : base
   const operational=company&&company.role!=='tutor'
-  const layoutAssets=operational?{...assets,styles:['/assets/operations.css',...(assets?.styles||[])]}:assets
+  const layoutAssets={...assets,assistant:ticoContext(ctx),styles:[...(operational?['/assets/operations.css']:[]),...(assets?.styles||[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const nav = company?.role === 'tutor'
     ? navItem('Meus animais','paw',root,ctx)
@@ -94,7 +96,8 @@ export function shell(ctx, title, content, assets) {
         ${navItem('Tutores','users',root+'/tutores',ctx)}
         ${navItem('Pacientes','paw',root+'/pacientes',ctx)}</div>
         <div class="nav-group"><span class="group-label">COMERCIAL</span>
-        ${navItem('PDV','cart',root+'/pdv',ctx)}${navItem('Vendas','wallet',root+'/vendas',ctx)}${navItem('Estoque e serviços','box',root+'/estoque',ctx)}
+        ${navItem('PDV','cart',root+'/pdv',ctx)}${navItem('Controle de caixa','shield',root+'/pdv/caixa',ctx)}
+        ${navItem('Vendas','wallet',root+'/vendas',ctx)}${navItem('Estoque e serviços','box',root+'/estoque',ctx)}
         ${company.role==='owner'||company.reviewer_id?navItem('Retaguarda','shield',root+'/retaguarda',ctx):''}
         </div><div class="nav-group"><span class="group-label">GESTÃO</span>
         ${navItem('Inteligência','spark',root+'/inteligencia',ctx)}
@@ -149,7 +152,9 @@ export function publicSite(ctx, profile, logo) {
     <header>${logo?`<img src="${e(logo)}" alt="">`:icon('paw')}<strong>${name}</strong>${link('Área do tutor','/login','users')}</header>
     <section class="public-hero"><div><span>${e(profile.kind)}</span><h1>${e(profile.headline || profile.name)}</h1><p>${e(profile.description)}</p>
       ${digits?link('Ligar para a empresa','tel:+'+(digits.length<=11?'55':'')+digits,'arrow','primary'):''}</div><div class="site-emblem">${logo?`<img src="${e(logo)}" alt="">`:icon('paw')}</div></section>
-    ${services.length?`<section class="public-section"><h2>Serviços</h2><div class="public-services">${services.map(s=>`<div class="card">${icon('check')}${e(s)}</div>`).join('')}</div></section>`:''}
-    ${profile.address||profile.phone?`<section class="public-section"><h2>Contato</h2><p>${e(profile.address)}</p><p>${e(profile.phone)}</p></section>`:''}
-    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true})
+    ${services.length?`<section class="public-section" id="servicos"><h2>Serviços</h2><div class="public-services">${services.map(s=>`<div class="card">${icon('check')}${e(s)}</div>`).join('')}</div></section>`:''}
+    ${profile.address||profile.phone?`<section class="public-section" id="contato"><h2>Contato</h2><p>${e(profile.address)}</p><p>${e(profile.phone)}</p></section>`:''}
+    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true,assistant:{
+      kind:'site',company:profile.name,services:Boolean(services.length),contact:Boolean(profile.address||profile.phone)
+    }})
 }

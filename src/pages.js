@@ -76,9 +76,11 @@ export function invitation(url) {
 }
 export async function team(ctx, invite = '', message = '') {
   const {company,db} = ctx
-  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,sr.user_id AS reviewer_id FROM members m JOIN users u ON u.id=m.user_id
+  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,sr.user_id AS reviewer_id,cp.open_allowed,cp.close_allowed
+    FROM members m JOIN users u ON u.id=m.user_id
     LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
     LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
+    LEFT JOIN cash_permissions cp ON cp.company_id=m.company_id AND cp.user_id=m.user_id
     WHERE m.company_id=? ORDER BY u.name`,company.id)
   return shell(ctx,'Equipe e acessos',headline('Equipe e acessos','Gerencie os perfis que podem acessar este espaço.') + flash(message) + (invite ? invitation(invite) : '') +
     `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Perfil','CRMV','Retaguarda'],members.map(m=>[
@@ -93,7 +95,14 @@ export async function team(ctx, invite = '', message = '') {
     ${field('E-mail','email',{required:true,type:'email',max:254})}
     ${field('Perfil','role',{required:true,choices:[['owner',labels.owner],['staff',labels.staff]]})}
     ${field('CRMV · UF e número (opcional)','crmv',{max:24,placeholder:'SP-12345'})}
-    ${button('Adicionar à equipe')}</form>`)}</div>`)
+    ${button('Adicionar à equipe')}</form>`)}</div>`+
+    card('Permissões de caixa',members.some(m=>m.role==='staff')?dataTable(['Operador','Autorizações'],members.filter(m=>m.role==='staff').map(m=>[
+      e(m.name),`<form method="post" class="inline" action="${companyPath(ctx)}/equipe/caixa">${csrf(ctx)}
+        <input type="hidden" name="member" value="${m.id}">
+        <label class="check-field"><input type="checkbox" name="open_allowed" value="1" ${m.open_allowed?'checked':''}> Abrir caixa</label>
+        <label class="check-field"><input type="checkbox" name="close_allowed" value="1" ${m.close_allowed?'checked':''}> Fechar caixa</label>
+        <button class="button secondary">Salvar permissões</button></form>`
+    ])):empty('users','Nenhum operador de equipe','Adicione um operador para conceder permissões individuais.')))
 }
 
 export async function clients(ctx, {invite='', message='', selected} = {}) {

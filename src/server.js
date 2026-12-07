@@ -17,6 +17,7 @@ import { dashboard, operationsLive, intelligencePage } from './operations.js'
 import { lookupProduct } from './product-lookup.js'
 import { lookupPublicProduct } from './public-product.js'
 import { isValidGtin } from './catalog-text.js'
+import { cashAction, cashPage, grantCashPermissions, requireCash } from './cash-register.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -32,6 +33,7 @@ const fixtureTypes = new Map([
   ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
+  ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/manifest.webmanifest','application/manifest+json'], ['/sw.js','text/javascript; charset=utf-8']
 ])
 const assets = new Map([...fixtureTypes].map(([path,type])=>[
@@ -319,7 +321,17 @@ async function companyRoutes(ctx,path) {
     return redirect(ctx,root+'/'+path+'?salvo')
   }
   if (method==='GET' && ['vendas','pdv','retaguarda'].includes(path)) return html(ctx,await salesPage(ctx,path,null,errors))
+  if (path==='pdv/caixa'&&method==='GET') return html(ctx,await cashPage(ctx))
+  const closeCash=path.match(/^pdv\/caixa\/(\d+)\/fechar$/)
+  if (method==='POST'&&(path==='pdv/caixa/abrir'||closeCash)) {
+    try { return redirect(ctx,await cashAction(ctx,closeCash?'close':'open',closeCash?numeric(closeCash[1]):null,errors)) }
+    catch (error) {
+      if (!(error instanceof RequestError)||![400,409].includes(error.status)) throw error
+      return reply(ctx,error.status,await cashPage(ctx,error.message))
+    }
+  }
   if (path==='pdv/produtos' && method==='GET') {
+    await requireCash(ctx,errors)
     const query=(url.searchParams.get('q')||'').trim()
     const kind=url.searchParams.get('tipo')||''
     if (query.length>90 || !['','goods','service'].includes(kind)) return reply(ctx,400,'[]','application/json')
@@ -338,10 +350,9 @@ async function companyRoutes(ctx,path) {
     }
   }
   const review=path.match(/^retaguarda\/(configurar|\d+)$/)
-  if (method==='POST' && path==='pdv/novo') return redirect(ctx,await salesAction(ctx,'novo',null,errors))
   const checkoutAppointment=path.match(/^pdv\/atendimento\/(\d+)$/)
-  if (method==='POST' && checkoutAppointment) {
-    try { return redirect(ctx,await salesAction(ctx,'novo',numeric(checkoutAppointment[1]),errors)) }
+  if (method==='POST' && (path==='pdv/novo'||checkoutAppointment)) {
+    try { return redirect(ctx,await salesAction(ctx,'novo',checkoutAppointment?numeric(checkoutAppointment[1]):null,errors)) }
     catch (error) {
       if (!(error instanceof RequestError) || error.status!==409) throw error
       return reply(ctx,409,await salesPage(ctx,'pdv',null,errors,error.message))
@@ -361,6 +372,10 @@ async function companyRoutes(ctx,path) {
       else await run(db,'DELETE FROM sales_reviewers WHERE company_id=? AND user_id=?',id,target)
       await audit(db,id,user.id,access==='grant'?'Acesso à retaguarda concedido':'Acesso à retaguarda revogado',target)
     })
+    return redirect(ctx,root+'/equipe?salvo')
+  }
+  if (path==='equipe/caixa'&&method==='POST') {
+    await grantCashPermissions(ctx,errors)
     return redirect(ctx,root+'/equipe?salvo')
   }
   const fiscal=path.match(/^fiscal(?:\/(configurar|sincronizar|consultar|produto|venda|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)

@@ -102,6 +102,8 @@ const b='/empresa/beta'
 test('the public landing page links to the private sign-in flow',async ()=>{
   const page=await get('/')
   assert.equal(page.status,200)
+  assert.match(page.text,/data-tico-context/)
+  assert.equal((await get('/assets/tico.webp')).response.headers.get('content-type'),'image/webp')
   assert.match(page.text,/Gestão em dia\./)
   assert.match(page.text,/<link rel="canonical" href="https:\/\/orlevet\.example\/">/)
   assert.match(page.text,/href="\/login"/)
@@ -239,6 +241,15 @@ test('PDV replays only once, debits inventory and credits cash atomically',async
   assert.equal((await submit(stock,{action:'entry',product,quantity:'3',operation:operation('a')},aSession)).status,303)
   assert.equal((await submit(stock,{action:'entry',product,quantity:'3',operation:operation('a')},aSession)).status,303)
   assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',product)).stock,3)
+  assert.match((await get(pos,staffSession)).text,/Abra o caixa para vender/)
+  assert.equal((await get(pos+'/produtos',staffSession)).status,409)
+  assert.equal((await submit(pos+'/novo',{},staffSession,pos+'/caixa')).status,409)
+  assert.equal((await submit(pos+'/caixa/abrir',{opening_cash:'0'},staffSession,pos+'/caixa')).status,403)
+  const staff=(await one(db,"SELECT id FROM users WHERE email='staff@example.test'")).id
+  assert.equal((await submit(a+'/equipe/caixa',{member:staff,open_allowed:'1'},aSession,a+'/equipe')).status,303)
+  assert.equal((await submit(pos+'/caixa/abrir',{opening_cash:'100,00'},staffSession,pos+'/caixa')).status,303)
+  assert.equal((await submit(pos+'/caixa/abrir',{opening_cash:'0'},aSession,pos+'/caixa')).status,303)
+  assert.equal((await submit(b+'/pdv/caixa/abrir',{opening_cash:'0'},bSession,b+'/pdv/caixa')).status,303)
   assert.equal((await submit(b+'/pdv',{product,quantity:'1',payment:'Pix',operation:operation('b')},bSession)).status,404)
   const sale={product,quantity:'2',payment:'Pix',operation:operation('b')}
   assert.equal((await submit(pos,sale,staffSession)).status,303)
@@ -527,4 +538,36 @@ test('tax lookup uses tenant product profiles, exact public barcodes and officia
   assert.match(editor.text,/<select name="icms_cst"/)
   assert.match(editor.text,/<select name="icms_csosn"[^>]*>.*?value="102" selected/)
   assert.match(editor.text,/name="ibs_cbs_classificacao_tributaria"/)
+})
+
+test('cash closing is separately authorized, reconciles cash and locks the operator terminal',async ()=>{
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const operator=(await one(db,"SELECT id FROM users WHERE email='staff@example.test'")).id
+  const drawer=await one(db,'SELECT * FROM cash_registers WHERE company_id=? AND operator_id=? AND closed_at IS NULL',company,operator)
+  const cash=a+'/pdv/caixa'
+  const close=cash+'/'+drawer.id+'/fechar'
+  const counted={counted_cash:'293,00'}
+  assert.equal((await submit(close,counted,staffSession,cash)).status,403)
+  assert.equal((await submit(b+'/pdv/caixa/'+drawer.id+'/fechar',counted,bSession,b+'/pdv/caixa')).status,404)
+  const pending=await submit(a+'/pdv/novo',{},staffSession,a+'/pdv')
+  assert.equal(pending.status,303)
+  assert.equal((await submit(close,counted,aSession,cash)).status,409)
+  const cart=pending.response.headers.get('location')
+  assert.equal((await submit(cart,{action:'cancel'},staffSession)).status,303)
+  assert.equal((await submit(a+'/equipe/caixa',{member:operator,close_allowed:'1'},aSession,a+'/equipe')).status,303)
+  assert.equal((await submit(close,counted,staffSession,cash)).status,303)
+  assert.equal((await submit(close,counted,staffSession,cash)).status,303)
+  const result=await one(db,'SELECT * FROM cash_registers WHERE id=?',drawer.id)
+  assert.equal(result.expected_cash,29290)
+  assert.equal(result.counted_cash,29300)
+  assert.equal(result.closed_by,operator)
+  assert.match((await get(cash,staffSession)).text,/0,10/)
+  assert.equal((await get(a+'/pdv/produtos',staffSession)).status,409)
+  assert.equal((await submit(a+'/pdv',{product:1,quantity:1,payment:'Dinheiro',operation:'k'.repeat(43)},staffSession,cash)).status,409)
+  assert.equal((await get(a+'/pdv/carrinho/'+cartForFiscal,staffSession)).status,200)
+  assert.equal((await submit(cash+'/abrir',{opening_cash:'20,00'},staffSession,cash)).status,403)
+  assert.equal((await submit(cash+'/abrir',{operator,opening_cash:'20,00'},aSession,cash)).status,303)
+  const opened=await one(db,'SELECT * FROM cash_registers WHERE company_id=? AND operator_id=? AND closed_at IS NULL',company,operator)
+  assert.equal(opened.opening_cash,2000)
+  assert.equal((await get(a+'/pdv/produtos',staffSession)).status,200)
 })
