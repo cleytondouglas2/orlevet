@@ -31,11 +31,19 @@ Em **Demonstração**, alterne entre **Ver superadmin** e **Ver painel da empres
 
 ## Vendas e retaguarda
 
-Em **Vendas**, consulte o faturamento líquido, a quantidade de vendas e os descontos do dia. No **PDV**, inicie ou retome uma venda. Leia o código de barras com um leitor que envia Enter, digite um SKU ou escolha o produto na busca por nome. Uma nova leitura soma uma unidade. Ajuste quantidades pelos botões da linha. **F2** volta à busca e **F4** vai às formas de pagamento. A identidade segue a marca da empresa e o nome do caixa pode ser definido em **Retaguarda**.
+Na **Central de operação**, acompanhe agenda, vendas e estoque. Os indicadores do dia se atualizam automaticamente com o painel aberto. O **Radar da operação** leva à fila de cobranças, à lista de estoque baixo ou à retaguarda, conforme seu perfil.
 
-Selecione a forma do pagamento já recebido para fechar a venda. Em dinheiro, preencha o valor recebido para calcular o troco. O PDV registra o pagamento e efetua a baixa de estoque na finalização.
+Cadastre mercadorias e serviços no mesmo catálogo em **Estoque e serviços**. Para faturar um atendimento, marque-o como concluído em **Agenda** e selecione **Cobrar no PDV**. O carrinho fica vinculado ao atendimento. Se um serviço tiver o mesmo nome no catálogo, o caixa oferece um botão para lançá-lo. A integração vale para conclusões feitas a partir desta versão. Consulte o histórico de vendas para os atendimentos anteriores.
+
+Em **Vendas**, consulte o faturamento líquido, a quantidade de vendas e os descontos do dia. No **PDV**, inicie ou retome uma venda. Leia o código de barras com um leitor que envia Enter, digite um SKU ou escolha o item na busca por nome. Uma nova leitura soma uma unidade. Ajuste quantidades pelos botões da linha. **F2** volta à busca, **F3** abre a confirmação de cancelamento antes do pagamento, **F4** vai às formas de pagamento e **F8** abre o histórico de vendas. A identidade segue a marca da empresa e o nome do caixa pode ser definido em **Retaguarda**.
+
+Selecione a forma do pagamento já recebido para fechar a venda. Em dinheiro, preencha o valor recebido para calcular o troco. O PDV registra o pagamento e efetua a baixa de estoque das mercadorias. Os serviços entram na venda e no caixa sem movimentar estoque. Para emitir NF-e ou NFC-e pela Orlevet, mantenha as mercadorias em uma venda separada dos serviços.
 
 Para conceder desconto, o operador informa o valor total a deduzir daquela linha e uma justificativa. O administrador e os profissionais com acesso à retaguarda podem autorizar ou recusar em **Retaguarda**. A venda só finaliza quando todos os pedidos pendentes forem decididos. Estoque, receita e histórico são registrados juntos. Em **Equipe e acessos**, o administrador pode conceder e revogar a permissão de retaguarda de um profissional.
+
+## Inteligência da operação
+
+Abra **Inteligência** para ver a previsão de vendas líquidas, disponível para administradores, ou de atendimentos concluídos, disponível para a equipe. A previsão é recalculada a partir dos totais diários e informa o erro médio obtido em um teste retrospectivo. Ela requer pelo menos 21 dias completos e cinco dias com movimento. A projeção de reposição estima a cobertura do estoque a partir do consumo registrado, sem emitir pedidos de compra.
 
 ## NF-e e NFC-e
 

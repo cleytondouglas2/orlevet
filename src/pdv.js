@@ -7,7 +7,7 @@ export const tenders={
 }
 export const approved=item=>item.decision==='approved'?item.discount_value:0
 export const lineTotal=item=>item.quantity*item.unit_price-approved(item)
-const assets={styles:['/assets/pdv.css'],scripts:['/assets/pdv.js']}
+const assets={styles:['/assets/pdv.css?v=2'],scripts:['/assets/pdv.js?v=2']}
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`
 const actionForm=(ctx,url,action,content,attrs='')=>`<form method="post" action="${e(url)}" ${attrs}>${csrf(ctx)}${hidden('action',action)}${content}</form>`
 
@@ -19,32 +19,33 @@ function salesFrame(ctx,pdvName,content,root,cart) {
         <span class="pos-mark">${company.logo?`<img src="${e(root)}/logo" alt="">`:icon('cart')}</span>
         <div><h1>${e(pdvName)}</h1><p>${e(company.name)}</p></div>
       </div><div class="pos-header-actions">
-        <span class="pos-operator">${e(user.name)}</span>
-        ${link('Painel de vendas',root+'/vendas','wallet')}
+        <div class="pos-operator"><span>${e(user.name)}</span><time data-pos-clock></time></div>
+        ${link('Central da empresa',root,'grid')}
       </div></header>
       <main id="pdv-main" class="pos-wrap">
         ${ctx.demo?'<div class="notice">Modo demonstração · dados fictícios</div>':''}
-        ${cart?`<div class="pos-status"><span>Venda #${cart.id}</span>${cart.closed_at?chip('Finalizada','green'):chip('Em andamento','purple')}</div>`:''}
+        ${cart?`<div class="pos-status"><span>Venda #${cart.id}</span>${cart.cancelled_at?chip('Cancelada','rose'):cart.closed_at?chip('Finalizada','green'):chip('Em andamento','purple')}</div>`:''}
         ${content}
       </main>
     </div>`,assets)
 }
 
-export function startPdv(ctx,root,pdvName,open) {
-  return salesFrame(ctx,pdvName,`<section class="pos-start">
+export function startPdv(ctx,root,pdvName,open,error) {
+  return salesFrame(ctx,pdvName,flash(error,'bad')+`<section class="pos-start">
     <span class="pos-empty-icon">${icon('cart')}</span>
     <h2>${open?'Venda em andamento':'Inicie uma venda'}</h2>
-    <p>${open?'Retome os itens já lançados neste caixa.':'Leia o código de barras ou busque um produto para começar.'}</p>
+    <p>${open?'Retome os itens já lançados neste caixa.':'Registre mercadorias e serviços no caixa da sua empresa.'}</p>
     ${open?link('Retomar venda',root+'/pdv/carrinho/'+open.id,'arrow','primary'):
       actionForm(ctx,root+'/pdv/novo','',`<button class="button primary">${icon('plus')} Iniciar venda</button>`)}
+    <div class="pos-start-links">${link('Consultar vendas',root+'/vendas','wallet')}${link('Cobrar atendimento',root+'/agenda?cobrancas=1','calendar')}</div>
   </section>`,root)
 }
 
 function catalogProduct(product) {
-  return `<button type="submit" form="pos-product" name="product" value="${product.id}" class="pos-product">
-    <span class="pos-product-icon">${icon('box')}</span>
+  return `<button type="submit" form="pos-product" name="product" value="${product.id}" class="pos-product${product.item_type==='service'?' pos-service':''}">
+    <span class="pos-product-icon">${icon(product.item_type==='service'?'activity':'box')}</span>
     <span class="pos-product-text"><strong data-product-name>${e(product.name)}</strong>
-    <small data-product-code>${e(product.sku)} · ${product.stock} em estoque</small></span>
+    <small data-product-code>${e(product.sku)} · ${product.item_type==='service'?'Serviço':product.stock+' em estoque'}</small></span>
     <span class="pos-product-end"><b data-product-price>${product.id?money(product.price):''}</b><span class="pos-add-icon">${icon('plus')}</span></span>
   </button>`
 }
@@ -53,7 +54,7 @@ function catalog(ctx,root,current,products,count) {
   const operation=token()
   const common=hidden('quantity',1)+hidden('operation',operation)
   return `<section class="pos-panel pos-catalog" aria-labelledby="pos-catalog-title">
-    <div class="pos-panel-title"><div><h2 id="pos-catalog-title">Produtos</h2><p>Busque por nome, SKU ou código de barras.</p></div>
+    <div class="pos-panel-title"><div><h2 id="pos-catalog-title">Catálogo</h2><p>Mercadorias e serviços disponíveis para venda.</p></div>
     <a href="#pos-payment" class="pos-cart-jump">${icon('cart')} Venda · ${count}</a></div>
     ${actionForm(ctx,current,'add',common+`
       <label class="pos-search"><span class="sr-only">Nome, SKU ou código de barras</span>${icon('barcode')}
@@ -61,9 +62,12 @@ function catalog(ctx,root,current,products,count) {
       <kbd>F2</kbd></label>
       <button class="button primary" type="submit">Lançar código</button>`,'class="pos-search-form"')}
     ${actionForm(ctx,current,'add',common,'id="pos-product"')}
-    <p class="pos-catalog-status" data-pos-results-status role="status">${products.length?'':'Nenhum produto com estoque disponível.'}</p>
+    <div class="pos-filters" aria-label="Filtrar catálogo" data-pos-filters hidden>
+      <button type="button" data-kind="" aria-pressed="true">Tudo</button><button type="button" data-kind="goods" aria-pressed="false">Mercadorias</button>
+      <button type="button" data-kind="service" aria-pressed="false">Serviços</button></div>
+    <p class="pos-catalog-status" data-pos-results-status role="status">${products.length?'':'Nenhum item disponível.'}</p>
     <div class="pos-products" data-pos-products data-url="${e(root)}/pdv/produtos">${products.map(catalogProduct).join('')}</div>
-    <template data-pos-template>${catalogProduct({id:0,name:'',sku:'',stock:0})}</template>
+    ${['goods','service'].map(kind=>`<template data-pos-template="${kind}">${catalogProduct({id:0,name:'',sku:'',stock:0,item_type:kind})}</template>`).join('')}
     ${!products.length?link('Abrir estoque',root+'/estoque','box'):''}
   </section>`
 }
@@ -77,7 +81,7 @@ function line(ctx,current,item,mutable) {
       ${locked||item.quantity<=1?'disabled':''}>${icon('minus')}</button>
     <span aria-label="Quantidade">${item.quantity}</span>
     <button type="submit" name="quantity" value="${item.quantity+1}" aria-label="Aumentar quantidade de ${e(item.label)}"
-      ${locked||item.quantity>=item.stock?'disabled':''}>${icon('plus')}</button>`,'class="pos-quantity"'):`<span>${item.quantity} un.</span>`
+      ${locked||item.quantity>=(item.item_type==='goods'?item.stock:100000)?'disabled':''}>${icon('plus')}</button>`,'class="pos-quantity"'):`<span>${item.quantity} un.</span>`
   const remove=mutable?actionForm(ctx,current,'remove',hidden('item',item.id)+
     `<button class="pos-remove" type="submit" aria-label="Remover ${e(item.label)}" title="Remover item">${icon('trash')}</button>`):''
   const discount=mutable&&!locked?`<details class="pos-discount"><summary>Solicitar desconto</summary>
@@ -86,7 +90,7 @@ function line(ctx,current,item,mutable) {
       <label class="field"><span>Motivo</span><input name="reason" maxlength="180" required></label>
       <button type="submit" class="button secondary">Enviar à retaguarda</button>`,'class="stack"')}</details>`:''
   return `<li class="pos-line"><div class="pos-line-name"><strong>${e(item.label)}</strong>
-    <span>${e(item.sku)} · ${money(item.unit_price)} / un.</span></div>
+    <span>${e(item.sku)} · ${item.item_type==='service'?'Serviço · ':''}${money(item.unit_price)} / un.</span></div>
     <div class="pos-line-value"><strong>${money(lineTotal(item))}</strong>${remove}</div>
     <div class="pos-line-options">${controls}${discount}${status}${approved(item)?`<span class="pos-line-discount">−${money(approved(item))}</span>`:''}</div>
   </li>`
@@ -106,30 +110,47 @@ function checkout(ctx,current,total,pending) {
   `,'class="pos-checkout" data-pos-total="'+total+'"')
 }
 
-export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,error}) {
+export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,error,appointment,suggested}) {
   const current=root+'/pdv/carrinho/'+cart.id
   const total=cart.closed_at?cart.amount:items.reduce((sum,item)=>sum+lineTotal(item),0)
   const gross=items.reduce((sum,item)=>sum+item.quantity*item.unit_price,0)
   const units=items.reduce((sum,item)=>sum+item.quantity,0)
   const pending=items.some(item=>item.discount_id&&!item.decision)
+  const mixed=items.some(item=>item.item_type==='service')&&items.some(item=>item.item_type==='goods')
   const receipt=cart.closed_at?`<dl class="pos-totals pos-receipt"><div><dt>Pagamento registrado</dt><dd>${e(tenders[cart.payment_code]||cart.payment)}</dd></div>
     ${cart.cash_received!==null?`<div><dt>Recebido</dt><dd>${money(cart.cash_received)}</dd></div>
     <div><dt>Troco</dt><dd>${money(cart.cash_received-cart.amount)}</dd></div>`:''}</dl>
     <div class="pos-receipt-actions">${actionForm(ctx,root+'/pdv/novo','',`<button class="pos-finish" type="submit">${icon('plus')} Nova venda</button>`)}
-    ${ctx.company.role==='owner'&&!ctx.demo?link('Emitir NF-e ou NFC-e',root+'/fiscal/venda/'+cart.id,'file'):''}</div>`:''
+    ${ctx.company.role==='owner'&&!ctx.demo?link(items.some(i=>i.item_type==='service')?'Documentos da venda':'Emitir NF-e ou NFC-e',root+'/fiscal/venda/'+cart.id,'file'):''}</div>`:
+    cart.cancelled_at?`<p class="pos-checkout-empty">Venda cancelada antes do pagamento.</p>
+      ${actionForm(ctx,root+'/pdv/novo','',`<button class="pos-finish" type="submit">${icon('plus')} Nova venda</button>`)}`:''
   const itemList=`<section class="pos-panel pos-items" aria-labelledby="pos-cart-title"><div class="pos-panel-title">
     <div><h2 id="pos-cart-title">Itens da venda</h2><p>${units} ${units===1?'unidade':'unidades'}</p></div></div>
     ${items.length?`<ul class="pos-lines">${items.map(item=>line(ctx,current,item,mutable)).join('')}</ul>`:
-      '<p class="pos-empty-items">Os produtos lançados aparecem aqui.</p>'}
+      '<p class="pos-empty-items">Os itens lançados aparecem aqui.</p>'}
   </section>`
-  return salesFrame(ctx,pdvName,flash(error,'bad')+notice+`<div class="pos-grid ${mutable?'':'pos-readonly'}">
+  const shortcuts=mutable?`<nav class="pos-shortcuts" aria-label="Atalhos do caixa">
+    <a class="pos-key pos-key-search" href="#pos-catalog-title" data-action-focus="search"><kbd>F2</kbd><span>Buscar item</span>${icon('search')}</a>
+    <details class="pos-key-cancel" data-pos-cancel><summary class="pos-key"><kbd>F3</kbd><span>Cancelar venda</span>${icon('x')}</summary>
+      <div class="pos-cancel-panel"><strong>Cancelar a venda #${cart.id}?</strong><p>A venda fica no histórico como cancelada.</p>
+      ${actionForm(ctx,current,'cancel','<button class="button pos-confirm-cancel" type="submit">Confirmar cancelamento</button>')}</div></details>
+    <a class="pos-key pos-key-pay" href="#pos-payment" data-action-focus="payment"><kbd>F4</kbd><span>Receber</span>${icon('credit')}</a>
+    <a class="pos-key pos-key-history" href="${root}/vendas" data-pos-history><kbd>F8</kbd><span>Vendas</span>${icon('wallet')}</a>
+    </nav>`:''
+  const charge=appointment?`<div class="pos-appointment"><span class="pos-product-icon">${icon('paw')}</span><div><strong>${e(appointment.pet)} · ${e(appointment.service)}</strong>
+    <p>Atendimento de ${e(appointment.starts_at.slice(0,10).split('-').reverse().join('/'))} às ${e(appointment.starts_at.slice(11,16))}</p></div>
+    ${suggested&&!items.some(item=>item.item_type==='service')?`<button type="submit" class="button secondary" form="pos-product" name="product" value="${suggested.id}">
+      ${icon('plus')} Lançar ${e(suggested.name)}</button>`:''}</div>`:''
+  return salesFrame(ctx,pdvName,shortcuts+flash(error,'bad')+notice+charge+`<div class="pos-grid ${mutable?'':'pos-readonly'}">
     <div class="pos-work">${mutable?catalog(ctx,root,current,products,units):''}${itemList}</div>
     <aside class="pos-payment" id="pos-payment" aria-labelledby="pos-total-title">
-      <div class="pos-total-price"><h2 id="pos-total-title">${cart.closed_at?'Total da venda':'Total a pagar'}</h2><strong>${money(total)}</strong></div>
+      <div class="pos-total-price"><h2 id="pos-total-title">${cart.cancelled_at?'Total cancelado':cart.closed_at?'Total da venda':'Total a pagar'}</h2><strong>${money(total)}</strong></div>
       <dl class="pos-totals"><div><dt>Subtotal</dt><dd>${money(gross)}</dd></div>
       <div><dt>Descontos autorizados</dt><dd>${money(gross-total)}</dd></div></dl>
-      ${pending&&mutable?`<p class="pos-pending">Aguardando a retaguarda. <a href="${e(current)}">Atualizar decisão</a></p>`:''}
-      ${receipt||(mutable&&items.length?checkout(ctx,current,total,pending):'<p class="pos-checkout-empty">Adicione um produto para registrar o pagamento.</p>')}
+      ${pending&&mutable?`<p class="pos-pending" data-pos-pending="${e(current)}/estado">Aguardando a retaguarda. <a href="${e(current)}">Atualizar decisão</a></p>`:''}
+      ${mixed&&mutable?'<p class="pos-pending">Para emitir NF-e ou NFC-e pela Orlevet, lance as mercadorias em uma venda separada.</p>':''}
+      ${mutable&&appointment&&!items.some(item=>item.item_type==='service')?'<p class="pos-pending">Lance o serviço prestado para cobrar o atendimento.</p>':''}
+      ${receipt||(mutable&&items.length?checkout(ctx,current,total,pending||(appointment&&!items.some(item=>item.item_type==='service'))):'<p class="pos-checkout-empty">Adicione um item para registrar o pagamento.</p>')}
     </aside>
   </div>`,root,cart)
 }

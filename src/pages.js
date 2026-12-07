@@ -1,5 +1,5 @@
 import { all, one } from './db.js'
-import { appointmentChip, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
+import { appointmentChip, billingControl, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 
 export const kinds = ['Clínica veterinária','Hospital veterinário','Pet shop','Banho e tosa','Hotel e creche','Atendimento domiciliar','Outro']
 export const species = ['Canina','Felina','Ave','Equina','Roedor','Réptil','Outra']
@@ -12,51 +12,6 @@ export const dayKey = (d = new Date()) => new Intl.DateTimeFormat('sv-SE', {time
 export function siteStatus(company) {
   if (company.published_at) return chip(company.submitted_at?'Publicado · revisão pendente':'Publicado','green')
   return company.submitted_at ? chip('Em análise','amber') : chip('Rascunho','gray')
-}
-
-export async function dashboard(ctx) {
-  const {company:{id,name},db,user} = ctx
-  const root = companyPath(ctx)
-  const today = dayKey()
-  const now = new Date()
-  const hour = Number(ptDate(now, {hour:'2-digit',hourCycle:'h23'}))
-  const greeting = hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite'
-  const appointments = await all(db, `SELECT a.*, p.name AS pet, c.name AS client FROM appointments a
-    JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
-    JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
-    WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? ORDER BY a.starts_at`, id, today+'T00:00', today+'T24:00')
-  const totals = await one(db,`SELECT (SELECT count(*) FROM clients WHERE company_id=?) AS clients,
-    (SELECT count(*) FROM pets WHERE company_id=?) AS pets`,id,id)
-  const metrics = [
-    ['Agendamentos do dia',appointments.length,'calendar','lilac','Agenda de hoje',root+'/agenda'],
-    ['Tutores cadastrados',totals.clients,'users','mint','Base de clientes',root+'/tutores'],
-    ['Pacientes registrados',totals.pets,'paw','peach','Cadastro de animais',root+'/pacientes'],
-    ['Atendimentos concluídos',appointments.filter(x=>x.status==='Concluído').length,'check','blue','Concluídos hoje',root+'/agenda']
-  ]
-  const days = Array.from({length:7},(_,i)=> {
-    const date = new Date(now.getTime() - (6-i)*86400000)
-    return {key:dayKey(date),label:ptDate(date,{weekday:'short'}).replace('.',''), total:0,done:0}
-  })
-  for (const row of await all(db,`SELECT substr(starts_at,1,10) AS day, count(*) AS total,
-    sum(CASE WHEN status='Concluído' THEN 1 ELSE 0 END) AS done FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<?
-    GROUP BY day`,id,days[0].key+'T00:00',today+'T24:00')) {
-    Object.assign(days.find(item=>item.key===row.day),row)
-  }
-  const max = Math.max(4, ...days.map(d=>d.total))
-  const bars = days.map(d=>`<div class="bar-group"><div class="bar-pair" title="${e(d.key)} · ${d.total} agendados, ${d.done} concluídos">
-    <div class="bar total" style="--bar:${d.total/max*100}%"></div><div class="bar completed" style="--bar:${d.done/max*100}%"></div></div><small>${e(d.label)}</small></div>`).join('')
-  const rows = appointments.slice(0,6).map(a=>`<a class="day-row" href="${root}/agenda?dia=${today}"><span class="time">${e(a.starts_at.slice(11,16))}</span><span class="row-avatar">${icon('paw')}</span><div><strong>${e(a.pet)}</strong><small>${e(a.service)} · ${e(a.client)}</small></div>${appointmentChip(a.status)}</a>`).join('')
-  return shell(ctx,'Visão geral',`
-  <div class="page-heading"><div><h1>Visão geral</h1><p>Acompanhe a operação da sua empresa em um só lugar.</p></div><span class="calendar-date">${icon('calendar')}${e(ptDate(now,{day:'numeric',month:'long',year:'numeric'}))}</span></div>
-  <section class="welcome"><div class="welcome-copy"><span class="welcome-label">${icon('spark')} ${e(name)}</span><h2>${greeting}, ${e(user.name.split(' ')[0])}!</h2><p>Veja como está a rotina da sua equipe e organize os próximos atendimentos.</p>
-    ${link('Abrir agenda',root+'/agenda','arrow','primary')}</div><div class="welcome-photo" role="img" aria-label="Cão olhando para a câmera"></div><div class="ripple"></div></section>
-  <section aria-label="Indicadores" class="metrics">${metrics.map(([label,value,symbol,color,note,path])=>`<a href="${path}" class="card metric"><div class="metric-top"><span class="tile ${color}">${icon(symbol)}</span>${icon('diagonal')}</div><p>${e(label)}</p><strong>${value}</strong><small>${e(note)}</small></a>`).join('')}</section>
-  <div class="dashboard-grid"><section class="card dashboard-card"><div class="card-heading"><div><h2>Atividade da agenda</h2><p>Volume de atendimentos por dia</p></div><span class="range">Últimos 7 dias</span></div>
-    <div class="legend"><span><i></i> Agendamentos</span><span><i></i> Concluídos</span></div>
-    <div class="chart" role="img" aria-label="${e(days.map(d=>d.key+': '+d.total+' agendados, '+d.done+' concluídos').join('; '))}"><div class="grid-lines"></div>${bars}</div></section>
-    <section class="card dashboard-card"><div class="card-heading"><div><h2>Agenda de hoje</h2><p>${appointments.length} registro(s) para hoje</p></div><a class="text-link" href="${root}/agenda">Ver agenda ${icon('arrow')}</a></div>
-    ${rows || empty('calendar','Agenda livre','Os agendamentos de hoje aparecem aqui.')}</section>
-  </div>`)
 }
 
 export async function admin(ctx) {
@@ -195,18 +150,27 @@ export const transitions = {
 export async function agenda(ctx, day, message='') {
   const {company,db} = ctx
   const root = companyPath(ctx)
-  const list = await all(db,`SELECT a.*,p.name AS pet FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
-    WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? ORDER BY a.starts_at`,company.id,day+'T00:00',day+'T24:00')
+  const billing=ctx.url.searchParams.has('cobrancas')
+  if (billing) day=dayKey()
+  const first=billing?dayKey(new Date(Date.parse(day+'T00:00:00-03:00')-6*86400000)):day
+  const list = await all(db,`SELECT a.*,p.name AS pet,c.id AS cart_id,c.closed_at,c.operator_id FROM appointments a
+    JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
+    LEFT JOIN appointment_sales l ON l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL
+    LEFT JOIN sales_carts c ON c.company_id=l.company_id AND c.id=l.cart_id
+    WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND (?=0 OR (a.billing_ready=1 AND a.status='Concluído' AND l.cart_id IS NULL))
+    ORDER BY a.starts_at`,company.id,first+'T00:00',day+'T24:00',billing?1:0)
   const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
-  return shell(ctx,'Agenda',headline('Agenda','Organize os atendimentos e acompanhe o status dos pacientes.') + flash(message) +
-    `<div class="form-grid">${card('Atendimentos',`<form class="date-filter" method="get">${field('Selecionar dia','dia',{type:'date',value:day,required:true})}<button class="button secondary">Consultar</button></form>` +
+  return shell(ctx,'Agenda',headline(billing?'Atendimentos para cobrar':'Agenda',billing?'Atendimentos concluídos nos últimos sete dias e disponíveis para o caixa.':
+    'Organize os atendimentos e acompanhe o status dos pacientes.',billing?link('Voltar à agenda',root+'/agenda','calendar'):'') + flash(message) +
+    `<div class="${billing?'':'form-grid'}">${card('Atendimentos',(billing?'':`<form class="date-filter" method="get">${field('Selecionar dia','dia',{type:'date',value:day,required:true})}<button class="button secondary">Consultar</button></form>`) +
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
-    `<strong>${e(a.starts_at.slice(11))}</strong>`,e(a.pet),e(a.service),e(a.professional),appointmentChip(a.status),
+    `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,e(a.pet),e(a.service),e(a.professional),appointmentChip(a.status),
     transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
-    <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:'—'
-    ])):empty('calendar','Nenhum atendimento no dia','Selecione outra data ou agende um novo atendimento.')))}
-    ${card('Novo agendamento',animals.length?`<form class="stack" method="post">${csrf(ctx)}
+    <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')
+    ])):billing?empty('wallet','Nenhum atendimento para cobrar','Os atendimentos disponíveis para o caixa aparecem aqui.'):
+      empty('calendar','Nenhum atendimento no dia','Selecione outra data ou agende um novo atendimento.')))}
+    ${billing?'':card('Novo agendamento',animals.length?`<form class="stack" method="post">${csrf(ctx)}
     ${field('Paciente','pet',{required:true,choices:animals.map(p=>[p.id,p.name])})}
     ${field('Serviço','service',{required:true,choices:choices(services)})}
     ${field('Profissional','professional',{required:true,max:90})}

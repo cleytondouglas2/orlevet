@@ -14,7 +14,7 @@ const cartLink = (ctx,id) => saleRoot(ctx)+'/pdv/carrinho/'+id
 export const canReviewSales = company => company.role==='owner' || Boolean(company.reviewer_id)
 
 async function cartItems(db, companyId, cartId) {
-  return all(db,`SELECT i.*, d.id AS discount_id,d.amount AS discount_value,d.decision,d.reason,p.stock
+  return all(db,`SELECT i.*, d.id AS discount_id,d.amount AS discount_value,d.decision,d.reason,p.stock,p.item_type
     FROM sales_cart_items i
     JOIN products p ON p.company_id=i.company_id AND p.id=i.product_id
     LEFT JOIN sales_discounts d ON d.id=(SELECT MAX(h.id) FROM sales_discounts h WHERE h.company_id=i.company_id AND h.item_id=i.id)
@@ -23,12 +23,21 @@ async function cartItems(db, companyId, cartId) {
 const post = (ctx, url, content, action) => `<form class="stack" method="post" action="${e(url)}">${csrf(ctx)}
   ${action?`<input type="hidden" name="action" value="${e(action)}">`:''}${content}</form>`
 
-export function pdvProducts(ctx,term='') {
+export function pdvProducts(ctx,term='',kind='') {
   const search='%'+term.toLowerCase().replace(/[!%_]/g,match=>'!'+match)+'%'
-  return all(ctx.db,`SELECT id,name,sku,gtin,stock,price FROM products WHERE company_id=? AND stock>0
+  return all(ctx.db,`SELECT id,name,sku,gtin,stock,price,item_type FROM products WHERE company_id=?
+    AND (stock>0 OR item_type='service') AND (?='' OR item_type=?)
     AND (LOWER(name) LIKE ? ESCAPE '!' OR LOWER(sku) LIKE ? ESCAPE '!' OR gtin LIKE ? ESCAPE '!'
       OR (gtin IS NOT NULL AND ltrim(gtin,'0')=?)) ORDER BY name,id LIMIT 36`,
-    ctx.company.id,search,search,search,term.replace(/^0+/,''))
+    ctx.company.id,kind,kind,search,search,search,term.replace(/^0+/,''))
+}
+
+export async function pendingDiscounts(ctx,cartId,{missing,forbidden}) {
+  const cart=await one(ctx.db,'SELECT operator_id,closed_at,cancelled_at FROM sales_carts WHERE company_id=? AND id=?',ctx.company.id,cartId)
+  if (!cart) missing()
+  if (cart.operator_id!==ctx.user.id&&!canReviewSales(ctx.company)) forbidden()
+  const items=cart.closed_at||cart.cancelled_at?[]:await cartItems(ctx.db,ctx.company.id,cartId)
+  return {pending:items.some(item=>item.discount_id&&!item.decision)}
 }
 
 export async function salesPage(ctx,path,cartId,errors,error='') {
@@ -65,7 +74,7 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
     const queue=await all(db,`SELECT d.id,d.amount,d.reason,d.requested_at,i.label,i.quantity,i.unit_price,c.id AS cart_id,u.name AS clerk
       FROM sales_discounts d JOIN sales_cart_items i ON i.company_id=d.company_id AND i.id=d.item_id
       JOIN sales_carts c ON c.company_id=i.company_id AND c.id=i.cart_id JOIN users u ON u.id=d.requested_by
-      WHERE d.company_id=? AND d.decision IS NULL AND i.removed_at IS NULL AND c.closed_at IS NULL ORDER BY d.requested_at`,company.id)
+      WHERE d.company_id=? AND d.decision IS NULL AND i.removed_at IS NULL AND c.closed_at IS NULL AND c.cancelled_at IS NULL ORDER BY d.requested_at`,company.id)
     const recent=await all(db,`SELECT d.*,i.label,u.name AS clerk
       FROM sales_discounts d JOIN sales_cart_items i ON i.company_id=d.company_id AND i.id=d.item_id JOIN users u ON u.id=d.reviewed_by
       WHERE d.company_id=? AND d.decision IS NOT NULL ORDER BY d.reviewed_at DESC LIMIT 30`,company.id)
@@ -83,14 +92,19 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
         field('Nome exibido no caixa','pdv_name',{required:true,max:70,value:pdvName})+button('Salvar nome','check'))):''))
   }
   if (!cartId) {
-    const open=await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL',company.id,user.id)
-    return startPdv(ctx,root,pdvName,open)
+    const open=await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL',company.id,user.id)
+    return startPdv(ctx,root,pdvName,open,error)
   }
   const cart=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=?',company.id,cartId)
   if (!cart) errors.missing()
   if (cart.operator_id!==user.id && !canReviewSales(company)) errors.forbidden()
-  const mutable=!cart.closed_at && cart.operator_id===user.id
-  return activePdv(ctx,{pdvName,root,cart,mutable,notice,error,
+  const mutable=!cart.closed_at && !cart.cancelled_at && cart.operator_id===user.id
+  const appointment=await one(db,`SELECT a.id,a.service,a.starts_at,p.name AS pet
+    FROM appointment_sales l JOIN appointments a ON a.company_id=l.company_id AND a.id=l.appointment_id
+    JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id WHERE l.company_id=? AND l.cart_id=?`,company.id,cart.id)
+  const suggested=mutable&&appointment?await one(db,`SELECT id,name FROM products WHERE company_id=? AND item_type='service'
+    AND LOWER(name)=LOWER(?) ORDER BY id LIMIT 1`,company.id,appointment.service):null
+  return activePdv(ctx,{pdvName,root,cart,mutable,notice,error,appointment,suggested,
     items:await cartItems(db,company.id,cart.id),products:mutable?await pdvProducts(ctx):[]})
 }
 
@@ -102,8 +116,29 @@ export async function salesAction(ctx,path,key,errors) {
   return transaction(db, async () => {
     const now=Date.now()
     if (path==='novo') {
-      const open=await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL',id,user.id)
+      const open=await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL',id,user.id)
+      if (key) {
+        const appointment=await one(db,'SELECT status,billing_ready FROM appointments WHERE company_id=? AND id=?',id,key)
+        if (!appointment) missing()
+        if (appointment.status!=='Concluído') conflict('Conclua o atendimento na agenda antes de cobrar.')
+        if (!appointment.billing_ready) conflict('Este atendimento foi concluído antes da integração com o caixa. Confira o histórico de vendas.')
+        const attached=await one(db,`SELECT c.id,c.operator_id,c.closed_at FROM appointment_sales l
+          JOIN sales_carts c ON c.company_id=l.company_id AND c.id=l.cart_id
+          WHERE l.company_id=? AND l.appointment_id=? AND l.released_at IS NULL`,id,key)
+        if (attached) {
+          if (attached.operator_id===user.id || (attached.closed_at&&canReviewSales(company))) return cartLink(ctx,attached.id)
+          conflict(attached.closed_at?'Este atendimento já foi cobrado.':'Este atendimento está no caixa de outro operador.')
+        }
+        if (open && (await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?',id,open.id) ||
+          await one(db,'SELECT 1 FROM sales_cart_items WHERE company_id=? AND cart_id=? AND removed_at IS NULL LIMIT 1',id,open.id))) {
+          conflict('Finalize ou cancele sua venda em andamento antes de cobrar outro atendimento.')
+        }
+      }
       const cartId=open?.id||await insertId(db,'INSERT INTO sales_carts(company_id,operator_id,created_at) VALUES (?,?,?)',id,user.id,now)
+      if (key) {
+        await run(db,'INSERT INTO appointment_sales(company_id,cart_id,appointment_id) VALUES (?,?,?)',id,cartId,key)
+        await audit(db,id,user.id,'Atendimento encaminhado ao caixa',key)
+      }
       return cartLink(ctx,cartId)
     }
     if (path==='review' || path==='preferences') {
@@ -114,11 +149,11 @@ export async function salesAction(ctx,path,key,errors) {
           id,value(form,'pdv_name',70,true))
         await audit(db,id,user.id,'Identidade do PDV atualizada',id)
       } else {
-        const requested=await one(db,`SELECT d.*,i.removed_at,c.closed_at FROM sales_discounts d
+        const requested=await one(db,`SELECT d.*,i.removed_at,c.closed_at,c.cancelled_at FROM sales_discounts d
           JOIN sales_cart_items i ON i.company_id=d.company_id AND i.id=d.item_id
           JOIN sales_carts c ON c.company_id=i.company_id AND c.id=i.cart_id WHERE d.company_id=? AND d.id=?`,id,key)
         if (!requested) missing()
-        if (requested.removed_at || requested.closed_at || requested.decision) conflict('Esta solicitação já foi encerrada.')
+        if (requested.removed_at || requested.closed_at || requested.cancelled_at || requested.decision) conflict('Esta solicitação já foi encerrada.')
         const decision=select(form,'decision',['approved','rejected'])
         await run(db,'UPDATE sales_discounts SET decision=?,reviewed_by=?,reviewed_at=? WHERE company_id=? AND id=?',decision,user.id,now,id,key)
         await audit(db,id,user.id,decision==='approved'?'Desconto de item autorizado':'Desconto de item recusado',key)
@@ -128,10 +163,20 @@ export async function salesAction(ctx,path,key,errors) {
     const cart=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=?',id,key)
     if (!cart) missing()
     if (cart.operator_id!==user.id) forbidden()
-    const action=select(form,'action',['add','quantity','remove','discount','close'])
+    const action=select(form,'action',['add','quantity','remove','discount','close','cancel'])
+    if (cart.cancelled_at) {
+      if (action==='cancel') return cartLink(ctx,cart.id)
+      conflict('Esta venda foi cancelada.')
+    }
     if (cart.closed_at) {
       if (action==='close') return cartLink(ctx,cart.id)
       conflict('Esta venda já foi finalizada.')
+    }
+    if (action==='cancel') {
+      await run(db,'UPDATE sales_carts SET cancelled_at=? WHERE company_id=? AND id=?',now,id,key)
+      await run(db,'UPDATE appointment_sales SET released_at=? WHERE company_id=? AND cart_id=?',now,id,key)
+      await audit(db,id,user.id,'Venda do PDV cancelada antes do pagamento',key)
+      return cartLink(ctx,key)
     }
     const items=await cartItems(db,id,key)
     if (action==='add') {
@@ -152,7 +197,7 @@ export async function salesAction(ctx,path,key,errors) {
       if (existing && !operation) conflict('Este produto já está no carrinho. Ajuste a quantidade no item.')
       if (existing?.discount_id && existing.decision!=='rejected') conflict('Este item tem desconto em análise ou autorizado. Remova-o para refazer o lançamento.')
       const quantity=numeric(form.get('quantity'))+(existing?.quantity||0)
-      if (quantity>100000 || quantity>product.stock) conflict('A quantidade excede o estoque disponível.')
+      if (quantity>100000 || (product.item_type==='goods'&&quantity>product.stock)) conflict('A quantidade excede o limite disponível.')
       if (existing) await run(db,'UPDATE sales_cart_items SET quantity=? WHERE company_id=? AND id=?',quantity,id,existing.id)
       else await run(db,`INSERT INTO sales_cart_items(company_id,cart_id,product_id,label,sku,quantity,unit_price) VALUES (?,?,?,?,?,?,?)`,
         id,key,product.id,product.name,product.sku,quantity,product.price)
@@ -162,7 +207,7 @@ export async function salesAction(ctx,path,key,errors) {
       if (!item) missing()
       if (item.discount_id && item.decision!=='rejected') conflict('Remova este item para refazer o lançamento e solicitar outro desconto.')
       const quantity=numeric(form.get('quantity'))
-      if (quantity>100000 || quantity>item.stock) conflict('A quantidade excede o estoque disponível.')
+      if (quantity>100000 || (item.item_type==='goods'&&quantity>item.stock)) conflict('A quantidade excede o limite disponível.')
       await run(db,'UPDATE sales_cart_items SET quantity=? WHERE company_id=? AND id=?',quantity,id,item.id)
     }
     if (action==='remove' || action==='discount') {
@@ -184,7 +229,10 @@ export async function salesAction(ctx,path,key,errors) {
       }
     }
     if (action==='close') {
-      if (!items.length) bad('Adicione pelo menos um produto antes de finalizar.')
+      if (!items.length) bad('Adicione pelo menos um item antes de finalizar.')
+      if (!items.some(i=>i.item_type==='service') && await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?',id,key)) {
+        conflict('Adicione o serviço prestado antes de finalizar a cobrança do atendimento.')
+      }
       if (items.some(i=>i.discount_id && !i.decision)) conflict('Aguarde a retaguarda analisar os descontos pendentes.')
       let payment, paymentCode
       if (form.has('tender')) {
@@ -204,12 +252,14 @@ export async function salesAction(ctx,path,key,errors) {
         if (received<total) bad('O valor recebido em dinheiro precisa cobrir o total da venda.')
       }
       for (const item of items) {
-        const changed=await run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',item.quantity,id,item.product_id,item.quantity)
-        if (!changed.changes) conflict('Saldo insuficiente para '+item.label+'.')
+        if (item.item_type==='goods') {
+          const changed=await run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',item.quantity,id,item.product_id,item.quantity)
+          if (!changed.changes) conflict('Saldo insuficiente para '+item.label+'.')
+        }
         const operation='carrinho:'+cart.id+':'+item.id
         const saleId=await insertId(db,`INSERT INTO sales(company_id,product_id,quantity,unit_price,payment,operation,created_at,cart_id,discount)
           VALUES (?,?,?,?,?,?,?,?,?)`,id,item.product_id,item.quantity,item.unit_price,payment,operation,now,cart.id,approved(item))
-        await run(db,`INSERT INTO stock_movements(company_id,product_id,sale_id,delta,description,created_at) VALUES (?,?,?,?,?,?)`,
+        if (item.item_type==='goods') await run(db,`INSERT INTO stock_movements(company_id,product_id,sale_id,delta,description,created_at) VALUES (?,?,?,?,?,?)`,
           id,item.product_id,saleId,-item.quantity,'Venda PDV #'+cart.id,now)
       }
       await run(db,`INSERT INTO cash_movements(company_id,description,amount,created_at,operation) VALUES (?,?,?,?,?)`,

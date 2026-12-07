@@ -104,3 +104,17 @@ if (xmlBox) {
     status.textContent='Dados preenchidos. Confira o código, o preço e a tributação antes de salvar.'
   })
 }
+
+const typeField=document.querySelector('.product-form select[name=item_type]')
+if (typeField) {
+  const goodsOnly=[...typeField.form.querySelectorAll('[data-goods-only]')]
+  const refresh=()=>{
+    const service=typeField.value==='service'
+    for (const group of goodsOnly) {
+      group.hidden=service
+      for (const control of group.querySelectorAll('input,select,textarea')) control.disabled=service
+    }
+  }
+  typeField.addEventListener('change',refresh)
+  refresh()
+}

@@ -3,16 +3,17 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { all, audit, one, openDatabase, openPostgres, run, transaction, insertId } from './db.js'
 import { attempt, bootstrapAdmin, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, verifyPassword } from './auth.js'
-import { admin, adminCompany, agenda, auditPage, brandSettings, clients, dashboard, dayKey, help, kinds, pets, services, spaces, species, team, transitions, tutorPortal } from './pages.js'
+import { admin, adminCompany, agenda, auditPage, brandSettings, clients, dayKey, help, kinds, pets, services, spaces, species, team, transitions, tutorPortal } from './pages.js'
 import { e, layout, link, login, publicSite, shell } from './view.js'
 import { seedDemo } from './seed.js'
 import { clinicalFields, recordsPage } from './records.js'
 import { commerceAction, commercePage, editProductPage } from './commerce.js'
-import { pdvProducts, salesAction, salesPage } from './sales.js'
+import { pdvProducts, pendingDiscounts, salesAction, salesPage } from './sales.js'
 import { fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
 import { landingPage } from './landing.js'
 import { findNcm } from './ncm.js'
+import { dashboard, operationsLive, intelligencePage } from './operations.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -26,6 +27,8 @@ const fixtureTypes = new Map([
   ['/assets/landing-display.woff2','font/woff2'], ['/assets/landing-body.woff2','font/woff2'],
   ['/assets/product-catalog.css','text/css; charset=utf-8'], ['/assets/product-catalog.js','text/javascript; charset=utf-8'],
   ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
+  ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
+  ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/manifest.webmanifest','application/manifest+json'], ['/sw.js','text/javascript; charset=utf-8']
 ])
 const assets = new Map([...fixtureTypes].map(([path,type])=>[
@@ -284,6 +287,8 @@ async function companyRoutes(ctx,path) {
     forbidden()
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric}
+  if (method==='GET' && path==='operacao/ao-vivo') return reply(ctx,200,JSON.stringify(await operationsLive(ctx)),'application/json')
+  if (method==='GET' && path==='inteligencia') return html(ctx,await intelligencePage(ctx))
   if (path==='estoque/ncm' && method==='GET') {
     if (role!=='owner'||ctx.demo) forbidden()
     const query=(url.searchParams.get('q')||'').trim()
@@ -301,9 +306,12 @@ async function companyRoutes(ctx,path) {
   if (method==='GET' && ['vendas','pdv','retaguarda'].includes(path)) return html(ctx,await salesPage(ctx,path,null,errors))
   if (path==='pdv/produtos' && method==='GET') {
     const query=(url.searchParams.get('q')||'').trim()
-    if (query.length>90) return reply(ctx,400,'[]','application/json')
-    return reply(ctx,200,JSON.stringify(await pdvProducts(ctx,query)),'application/json')
+    const kind=url.searchParams.get('tipo')||''
+    if (query.length>90 || !['','goods','service'].includes(kind)) return reply(ctx,400,'[]','application/json')
+    return reply(ctx,200,JSON.stringify(await pdvProducts(ctx,query,kind)),'application/json')
   }
+  const cartStatus=path.match(/^pdv\/carrinho\/(\d+)\/estado$/)
+  if (method==='GET'&&cartStatus) return reply(ctx,200,JSON.stringify(await pendingDiscounts(ctx,numeric(cartStatus[1]),errors)),'application/json')
   const cart=path.match(/^pdv\/carrinho\/(\d+)$/)
   if (cart) {
     const key=numeric(cart[1])
@@ -316,6 +324,14 @@ async function companyRoutes(ctx,path) {
   }
   const review=path.match(/^retaguarda\/(configurar|\d+)$/)
   if (method==='POST' && path==='pdv/novo') return redirect(ctx,await salesAction(ctx,'novo',null,errors))
+  const checkoutAppointment=path.match(/^pdv\/atendimento\/(\d+)$/)
+  if (method==='POST' && checkoutAppointment) {
+    try { return redirect(ctx,await salesAction(ctx,'novo',numeric(checkoutAppointment[1]),errors)) }
+    catch (error) {
+      if (!(error instanceof RequestError) || error.status!==409) throw error
+      return reply(ctx,409,await salesPage(ctx,'pdv',null,errors,error.message))
+    }
+  }
   if (method==='POST' && review) {
     const preferences=review[1]==='configurar'
     return redirect(ctx,await salesAction(ctx,preferences?'preferences':'review',preferences?null:numeric(review[1]),errors))
@@ -518,7 +534,7 @@ async function companyRoutes(ctx,path) {
       const appointment=await one(db,'SELECT status,starts_at FROM appointments WHERE company_id=? AND id=?',id,target)
       if (!appointment) missing()
       const status=select(form,'status',transitions[appointment.status])
-      await run(db,'UPDATE appointments SET status=? WHERE company_id=? AND id=?',status,id,target)
+      await run(db,'UPDATE appointments SET status=?,billing_ready=? WHERE company_id=? AND id=?',status,Number(status==='Concluído'),id,target)
       await audit(db,id,user.id,'Atendimento: '+status,target)
       return appointment.starts_at.slice(0,10)
     })

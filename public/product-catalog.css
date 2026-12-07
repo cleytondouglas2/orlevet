@@ -18,3 +18,4 @@
 .stock-grid { grid-template-columns:minmax(0,1fr) minmax(360px,.9fr) }
 @media (max-width:1040px) { .stock-grid { grid-template-columns:minmax(0,1fr) } }
 @media (max-width:560px) { .product-fiscal .form-grid,.fiscal-lookup { grid-template-columns:minmax(0,1fr) } }
+.catalog-links{gap:5px;margin-bottom:8px}

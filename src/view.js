@@ -24,6 +24,10 @@ const icons = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   menu: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   spark: '<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/>',
+  activity: '<path d="M2 13h5l3-8 4 14 3-6h5"/>',
+  alert: '<path d="M12 3 2 20h20L12 3Zm0 6v4m0 3h.01"/>',
+  trend: '<path d="m3 17 6-6 4 4 7-8m-6 0h6v6"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
   building: '<path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16M2 21h20M9 21v-5h6v5M8 7h1m6 0h1m-8 4h1m6 0h1"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
@@ -52,6 +56,15 @@ export const card = (title, inside, subtitle='') => `<section class="card sectio
 export const dataTable = (heads, rows) => `<div class="table-scroll"><table><thead><tr>${heads.map(h=>`<th scope="col">${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
 export const flash = (message, cls='good') => message ? `<div class="notice ${cls}" role="status">${e(message)}</div>` : ''
 
+export function billingControl(ctx,root,appointment) {
+  if (appointment.status!=='Concluído'||!appointment.billing_ready) return ''
+  if (!appointment.cart_id) return `<form method="post" action="${e(root)}/pdv/atendimento/${appointment.id}">${csrf(ctx)}
+    <button type="submit" class="button secondary">${icon('wallet')} Cobrar no PDV</button></form>`
+  const visible=appointment.operator_id===ctx.user.id || (appointment.closed_at && (ctx.company.role==='owner'||ctx.company.reviewer_id))
+  const label=appointment.closed_at?'Recebido':'Em cobrança'
+  return visible?link(label,root+'/pdv/carrinho/'+appointment.cart_id,'chevron'):chip(label,appointment.closed_at?'green':'amber')
+}
+
 export function layout(title, inside, { publicPage = false, styles = [], scripts = [] } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=2">
@@ -60,33 +73,41 @@ export function layout(title, inside, { publicPage = false, styles = [], scripts
   ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}<title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
 }
 
-const navItem = (label, symbol, href, ctx) => `<a title="${e(label)}" ${ctx.url.pathname===href?'class="active" aria-current="page"':''} href="${href}">${icon(symbol)}<span>${e(label)}</span></a>`
+const navItem = (label, symbol, href, ctx) => {
+  const here=ctx.url.pathname===href
+  const nested=label!=='Central de operação' && ctx.url.pathname.startsWith(href+'/')
+  return `<a title="${e(label)}" ${here||nested?'class="active" aria-current="page"':''} href="${e(href)}">${icon(symbol)}<span>${e(label)}</span></a>`
+}
 
 export function shell(ctx, title, content, assets) {
   const {base, company, user} = ctx
   const root = company ? `${base}/empresa/${company.slug}` : base
+  const operational=company&&company.role!=='tutor'
+  const layoutAssets=operational?{...assets,styles:['/assets/operations.css',...(assets?.styles||[])]}:assets
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const nav = company?.role === 'tutor'
     ? navItem('Meus animais','paw',root,ctx)
     : company
       ? `<div class="nav-group"><span class="group-label">OPERAÇÃO</span>
-        ${navItem('Visão geral','grid',root,ctx)}
+        ${navItem('Central de operação','grid',root,ctx)}
         ${navItem('Agenda','calendar',root+'/agenda',ctx)}
         ${navItem('Tutores','users',root+'/tutores',ctx)}
         ${navItem('Pacientes','paw',root+'/pacientes',ctx)}</div>
         <div class="nav-group"><span class="group-label">COMERCIAL</span>
-        ${navItem('Vendas','wallet',root+'/vendas',ctx)}${navItem('Estoque','box',root+'/estoque',ctx)}${navItem('PDV','cart',root+'/pdv',ctx)}
+        ${navItem('PDV','cart',root+'/pdv',ctx)}${navItem('Vendas','wallet',root+'/vendas',ctx)}${navItem('Estoque e serviços','box',root+'/estoque',ctx)}
         ${company.role==='owner'||company.reviewer_id?navItem('Retaguarda','shield',root+'/retaguarda',ctx):''}
-        ${company.role==='owner'&&!ctx.demo?navItem('NF-e e NFC-e','settings',root+'/fiscal',ctx):''}
-        ${company.role==='owner'?navItem('Financeiro','wallet',root+'/financeiro',ctx):''}</div>
-        ${settings?`<div class="nav-group"><span class="group-label">EMPRESA</span>
+        </div><div class="nav-group"><span class="group-label">GESTÃO</span>
+        ${navItem('Inteligência','spark',root+'/inteligencia',ctx)}
+        ${company.role==='owner'?navItem('Financeiro','wallet',root+'/financeiro',ctx):''}
+        ${company.role==='owner'&&!ctx.demo?navItem('NF-e e NFC-e','file',root+'/fiscal',ctx):''}
+        ${settings?`
         ${navItem('Site e identidade','globe',settings,ctx)}
-        ${navItem('Equipe e acessos','settings',root+'/equipe',ctx)}</div>`:''}`
+        ${navItem('Equipe e acessos','settings',root+'/equipe',ctx)}`:''}</div>`
       : user.superadmin
         ? `<div class="nav-group"><span class="group-label">PLATAFORMA</span>${navItem('Empresas','building',base+'/admin',ctx)}${navItem('Auditoria','shield',base+'/auditoria',ctx)}</div>`
         : navItem('Meus espaços','building',base+'/espacos',ctx)
-  return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace" ${company?`style="--tenant:${e(company.color)}"`:''}>
-    <aside class="sidebar" id="sidebar"><a class="brand" href="${base || '/'}">${brand}</a>
+  return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace${operational?' tenant-workspace':''}" ${company?`style="--tenant:${e(company.color)}"`:''}>
+    <aside class="sidebar" id="sidebar"><a class="brand" href="${operational?e(root):base||'/'}">${brand}</a>
     <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(company?.kind || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
     <nav aria-label="Menu principal">${nav}</nav>
     <div class="sidebar-bottom">${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
@@ -98,7 +119,7 @@ export function shell(ctx, title, content, assets) {
     <div class="toolbar"><button class="search-trigger" type="button" data-search>${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
     <main id="main" class="content">${ctx.demo?`<div class="demo-label"><span><i></i> Modo demonstração · dados fictícios</span><div class="demo-actions"><a href="${ctx.base+(user.superadmin?'/como-empresa':'/como-admin')}">${user.superadmin?'Ver painel da empresa':'Ver superadmin'} ${icon('diagonal')}</a><a href="/">Acessar minha conta ${icon('diagonal')}</a></div></div>`:''}${content}<footer>Orlevet <span>Gestão veterinária e pet shop</span></footer></main></div>
     <dialog id="quick-search"><form method="dialog"><button class="icon-button" aria-label="Fechar busca">×</button></form><label class="field"><span>Buscar páginas</span><input type="search" placeholder="Ex.: agenda, tutores…" id="quick-input"></label><div id="quick-results"></div></dialog>
-  </div>`,assets)
+  </div>`,layoutAssets)
 }
 
 export function login(ctx, { activation = false, error = '', invalid = false, email = '' } = {}) {

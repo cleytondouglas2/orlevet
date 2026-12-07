@@ -126,7 +126,7 @@ export async function fiscalPage(ctx, path, id, errors) {
   const message=flash(ctx.url.searchParams.has('salvo')?'Operação registrada.':'')
   if (path==='produto') {
     const product=await one(db,`SELECT p.*,f.profile FROM products p LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id
-      WHERE p.company_id=? AND p.id=?`,company.id,id)
+      WHERE p.company_id=? AND p.id=? AND p.item_type='goods'`,company.id,id)
     if (!product) errors.missing()
     const profile=JSON.parse(product.profile||'{}')
     return shell(ctx,'Fiscal',headline('Cadastro fiscal do produto',product.name,link('Voltar ao fiscal',root,'chevron'))+message+
@@ -137,9 +137,11 @@ export async function fiscalPage(ctx, path, id, errors) {
   if (path==='venda') {
     const sale=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=? AND closed_at IS NOT NULL',company.id,id)
     if (!sale) errors.missing()
+    const includesService=await one(db,`SELECT 1 FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
+      WHERE s.company_id=? AND s.cart_id=? AND p.item_type='service' LIMIT 1`,company.id,id)
     const settings=await loadSettings(ctx)
     const docs=await all(db,'SELECT * FROM fiscal_documents WHERE company_id=? AND cart_id=? ORDER BY id DESC',company.id,id)
-    const form=settings?.synced_at?formOf(ctx,root+'/venda/'+id,
+    const form=includesService?'<p>Esta venda contém serviços. Emita a NFS-e no emissor aplicável à empresa. A emissão de NF-e ou NFC-e pela Orlevet exige uma venda composta apenas por mercadorias.</p>':settings?.synced_at?formOf(ctx,root+'/venda/'+id,
       field('Documento','model',{required:true,choices:models.map(x=>[x,names[x]])})+
       field('Ambiente','environment',{required:true,value:'homologacao',choices:environments.map(x=>[x,names[x]])})+
       `<fieldset class="stack"><legend>Destinatário</legend><p>Identificação opcional na NFC-e. Preencha identificação e endereço para NF-e.</p>
@@ -157,7 +159,7 @@ export async function fiscalPage(ctx, path, id, errors) {
   }
   const settings=await loadSettings(ctx)
   const products=await all(db,`SELECT p.id,p.name,p.sku,f.profile FROM products p
-    LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=? ORDER BY p.name`,company.id)
+    LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=? AND p.item_type='goods' ORDER BY p.name`,company.id)
   const docs=await all(db,'SELECT * FROM fiscal_documents WHERE company_id=? ORDER BY id DESC LIMIT 30',company.id)
   return shell(ctx,'Fiscal',headline('NF-e e NFC-e','Configure o emitente e os tributos antes de transmitir notas das vendas.')+message+
     `<div class="form-grid"><div>${card('Documentos transmitidos',documentTable(ctx,root,docs))}
@@ -243,7 +245,7 @@ export async function fiscalAction(ctx,path,id,errors) {
   if (path==='produto') {
     const profile=productProfile(form,errors)
     await transaction(db,async()=>{
-      if (!await one(db,'SELECT 1 FROM products WHERE company_id=? AND id=?',company.id,id)) missing()
+      if (!await one(db,"SELECT 1 FROM products WHERE company_id=? AND id=? AND item_type='goods'",company.id,id)) missing()
       await saveProductProfile(db,company.id,id,profile)
       await audit(db,company.id,user.id,'Tributação de produto configurada',id)
     })
@@ -360,10 +362,12 @@ export async function fiscalAction(ctx,path,id,errors) {
     const existing=await one(db,'SELECT * FROM fiscal_documents WHERE company_id=? AND cart_id=? AND environment=?',company.id,id,environment)
     if (existing && (!retryable(existing.status) || existing.model!==model || existing.issuer!==settings.profile.cnpj))
       conflict('A venda já tem documento neste ambiente. Consulte a referência existente antes de tentar emitir novamente.')
-    const items=await all(db,`SELECT s.quantity,s.unit_price,s.discount,p.label,p.sku,f.profile AS tax
+    const items=await all(db,`SELECT s.quantity,s.unit_price,s.discount,p.label,p.sku,f.profile AS tax,g.item_type
       FROM sales s JOIN sales_cart_items p ON p.company_id=s.company_id AND p.cart_id=s.cart_id AND p.product_id=s.product_id AND p.removed_at IS NULL
+      JOIN products g ON g.company_id=s.company_id AND g.id=s.product_id
       LEFT JOIN fiscal_products f ON f.company_id=s.company_id AND f.product_id=s.product_id
       WHERE s.company_id=? AND s.cart_id=? ORDER BY s.id`,company.id,id)
+    if (items.some(i=>i.item_type==='service')) conflict('Use o emissor de NFS-e aplicável para esta venda com serviços.')
     if (!items.length || items.some(i=>!i.tax || !fiscalReady(JSON.parse(i.tax)))) conflict('Complete os dados fiscais de todos os produtos da venda no estoque.')
     const {profile}=settings
     const series=existing?.series ?? profile['serie_'+model+'_'+environment]
