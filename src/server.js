@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { all, audit, one, openDatabase, run, transaction } from './db.js'
-import { attempt, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, verifyPassword } from './auth.js'
+import { attempt, bootstrapAdmin, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, verifyPassword } from './auth.js'
 import { admin, adminCompany, agenda, auditPage, brandSettings, clients, dashboard, dayKey, help, kinds, pets, services, spaces, species, team, transitions, tutorPortal } from './pages.js'
 import { e, layout, link, login, publicSite, shell } from './view.js'
 import { seedDemo } from './seed.js'
@@ -502,7 +502,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false }) {
     const cookieName=wantsDemo?'orlevet_demo':'orlevet_session'
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,
-      allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
+      demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
       cookieName,session, user:validToken.test(session||'')?findSession(database,session):null }
     try {
       if (!['GET','POST'].includes(req.method)) throw new RequestError(405,'Método inválido.')
@@ -529,8 +529,9 @@ export function createApp({ db, demoDb, origin, allowLoopback=false }) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.umask(0o077)
   const port=Number(process.env.PORT||3000)
-  const origin=new URL(process.env.APP_ORIGIN||'http://localhost:'+port).origin
+  const origin=new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:'+port).origin
   const db=openDatabase(process.env.DATABASE_PATH||'data/orlevet.sqlite')
+  bootstrapAdmin(db,process.env.BOOTSTRAP_ADMIN_INVITE)
   const demoDb=process.env.ENABLE_DEMO==='1'?openDatabase(process.env.DEMO_DATABASE_PATH||'data/demo.sqlite'):null
   if (demoDb) seedDemo(demoDb)
   createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1'}).listen(port,'0.0.0.0',()=>console.log('Orlevet disponível na porta '+port))

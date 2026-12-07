@@ -8,7 +8,7 @@ if (!isEmail(email) || !name?.trim() || !output) {
   console.error('Uso: npm run provision -- email "Nome" caminho-do-convite')
   process.exit(1)
 }
-const origin = new URL(process.env.APP_ORIGIN || 'http://localhost:3000').origin
+const origin = new URL(process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000').origin
 const db = openDatabase(process.env.DATABASE_PATH || 'data/orlevet.sqlite')
 transaction(db, () => {
   if (!one(db, 'SELECT id FROM users WHERE email = ?', email)) {

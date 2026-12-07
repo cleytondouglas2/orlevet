@@ -25,6 +25,21 @@ export function issueClaim(db, userId) {
   run(db, 'INSERT INTO claims VALUES (?,?,?)', digest(value), userId, Date.now() + 48 * hour)
   return value
 }
+export function bootstrapAdmin(db, configuration = '') {
+  if (!configuration) return
+  const separator = configuration.lastIndexOf(':')
+  const email = normalizeEmail(configuration.slice(0, separator))
+  const claimHash = configuration.slice(separator + 1)
+  if (separator < 1 || !isEmail(email) || !/^[0-9a-f]{64}$/.test(claimHash)) {
+    throw new Error('Configuração inicial de superadministrador inválida.')
+  }
+  transaction(db, () => {
+    if (one(db, 'SELECT 1 FROM users WHERE superadmin=1 OR email=?', email)) return
+    const id = run(db, 'INSERT INTO users(name,email,superadmin) VALUES (?,?,1)', 'Administrador', email).lastInsertRowid
+    run(db, 'INSERT INTO claims VALUES (?,?,?)', claimHash, id, Date.now() + 48 * hour)
+  })
+}
+
 export function redeemClaim(db, hash, passwordHash) {
   return transaction(db, () => {
     const claim = one(db, 'SELECT user_id FROM claims WHERE hash = ? AND expires_at > ?', hash, Date.now())

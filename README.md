@@ -22,5 +22,6 @@ Os testes levantam um servidor temporário e usam bancos isolados em memória. A
 
 - [Guia de uso](docs/uso.md)
 - [Arquitetura e operação](docs/arquitetura.md)
+- [Implantação no Render](docs/render.md)
 - [Situação das fases e dependências](docs/entrega.md)
 - [Identidade visual e consulta do nome](docs/marca.md)

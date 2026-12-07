@@ -105,7 +105,7 @@ export function login(ctx, { activation = false, error = '', invalid = false, em
       ${activation?field('Confirme a senha','confirmation',{type:'password',required:true,max:128,autocomplete:'new-password'}):''}
       ${button(activation?'Ativar conta':'Entrar','arrow')}
     </form>`}
-    ${activation?'':`<a class="demo-link" href="/demo">Explorar demonstração ${icon('diagonal')}</a>`}
+    ${activation||!ctx.demoEnabled?'':`<a class="demo-link" href="/demo">Explorar demonstração ${icon('diagonal')}</a>`}
     </div><div class="login-foot">© ${new Date().getFullYear()} Orlevet</div></section>
     <aside class="login-art"><div class="login-art-label"><span class="mark">${icon('paw')}</span><span>Gestão veterinária<br>e pet shop</span></div><div><strong>Mais tempo para<br>cuidar de quem importa.</strong></div></aside>
   </div>`)
