@@ -48,3 +48,24 @@
 .vet-current{margin-bottom:18px;border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:11px 15px}
 .vet-current p{margin:0;font-size:.83rem;color:var(--muted)}
 .vet-current .vet-readings{margin:8px 0 0}
+.vet-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:13px}
+.vet-tabs a{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;color:var(--muted);border-radius:9px;font-weight:720}
+.vet-tabs a[aria-current=page]{background:var(--soft);color:var(--brand)}
+.vet-tabs a:hover{color:var(--ink);background:var(--background)}
+.vet-tabs svg,.vet-bed>span svg{width:16px;height:16px;flex:none}
+.vet-agenda-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.vet-visit{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:14px;align-items:start;border:1px solid var(--line);padding:13px;border-radius:14px;margin:8px 0;background:var(--surface)}
+.vet-visit-time{display:grid;justify-items:center;align-content:center;gap:3px;background:var(--soft);color:var(--brand);border-radius:11px;padding:8px}
+.vet-visit-time strong{font:750 1.25rem Orlevet Display,system-ui,sans-serif}
+.vet-visit-time svg{width:17px;height:17px}
+.vet-visit-info h3{margin:0;font-size:1.12rem}
+.vet-visit-info p,.vet-bed p{margin:3px 0;color:var(--muted)}
+.vet-visit-end{display:grid;justify-items:end;gap:6px}
+.vet-visit-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.vet-visit-options{margin-top:8px}
+.vet-visit-options summary{cursor:pointer;color:var(--brand);font-weight:710;margin-bottom:6px}
+.vet-visit-options form+form{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}
+.vet-violet .vet-icon{background:#efe4ff;color:#583a85}
+.vet-bed>span{display:flex;align-items:center;gap:7px;color:var(--brand);font-weight:710}
+.vet-bed>h3{margin:0}
+@media(max-width:590px){.vet-tabs a{padding:7px;font-size:.81rem}.vet-visit{grid-template-columns:53px minmax(0,1fr);gap:8px}.vet-visit-end{grid-column:2;display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap}.vet-visit-time strong{font-size:1rem}}

@@ -73,3 +73,37 @@ if (alertPanel) {
   window.setInterval(countAlerts,45000)
   document.addEventListener('visibilitychange',countAlerts)
 }
+
+const certificateInput=document.querySelector('[data-vaccine-certificate]')
+if (certificateInput) {
+  const form=certificateInput.form
+  const encoded=form.querySelector('[data-vaccine-b64]')
+  const status=form.querySelector('[data-vaccine-status]')
+  const submit=form.querySelector('[data-vaccine-sign]')
+  let version=0
+  certificateInput.addEventListener('change',()=>{
+    const current=++version
+    const file=certificateInput.files[0]
+    encoded.value=''
+    submit.disabled=true
+    if (!file) {
+      status.textContent=''
+      return
+    }
+    if (file.size>256*1024||!/\.(pfx|p12)$/i.test(file.name)) {
+      status.textContent='Selecione um PFX ou P12 de até 256 KB.'
+      return
+    }
+    const reader=new FileReader()
+    reader.onload=()=>{
+      if (current!==version) return
+      encoded.value=String(reader.result).split(',')[1]||''
+      submit.disabled=!encoded.value
+      status.textContent=encoded.value?'Certificado selecionado.':'Não foi possível ler o certificado.'
+    }
+    reader.onerror=()=>{
+      if (current===version) status.textContent='Não foi possível ler o certificado.'
+    }
+    reader.readAsDataURL(file)
+  })
+}

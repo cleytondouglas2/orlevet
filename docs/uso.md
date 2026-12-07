@@ -35,12 +35,23 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 ## Central veterinária e horários de medicação
 
 - O administrador habilita o acesso clínico em **Equipe e acessos → Acesso veterinário** com o CRMV do profissional. Uma suspensão preserva a autoria e os registros já feitos.
-- Em **Central veterinária**, pesquise pelo nome do paciente ou do tutor. As listas de consultas do dia e internações ativas abrem a ficha no contexto do atendimento. Os novos prontuários abertos desse contexto conservam o vínculo.
+- A **Central veterinária** abre em **Agenda do dia → Minha agenda**. Use o seletor de data ou **Agenda da equipe** para ver outros atendimentos. Vincule o veterinário ao agendar ou confirmar uma solicitação do portal. O veterinário também pode assumir um atendimento sem responsável na agenda da equipe.
+- No atendimento, use **Remarcar** para mudar a data e o horário. O portal do tutor recebe o novo horário e a ficha do paciente conserva o histórico da alteração. A agenda detecta conflito no mesmo horário para o profissional.
+- Use as abas **Internações**, **Horários de medicação**, **Prontuários** e **Vacinação** para acessar cada fila. Pesquise pelo nome do paciente ou do tutor. Ao iniciar o prontuário de uma consulta ou internação, o registro conserva o vínculo com o atendimento.
 - A ficha reúne prontuários, exames, vacinas, datas de reforço, peso, alergias, reações, condições crônicas e restrições. Em **Evolução e sinais vitais**, registre temperatura, frequências cardíaca e respiratória, pressão, saturação, escala de dor, peso e observações. A pesagem também aparece no histórico de acompanhamento.
 - Em **Programar medicação**, escolha a categoria, como medicamento, antitóxico, vermífugo ou antiparasitário. Informe o produto, a dose definida pelo veterinário, a via, o local e as orientações. Os horários aceitam dose única, intervalo fixo em horas ou datas e horários específicos, no horário de Brasília.
 - **Horários de medicação** mostra as doses atrasadas, as da próxima hora e as das próximas 24 horas. Os alertas se atualizam aproximadamente a cada 45 segundos com o painel aberto. O relógio no cabeçalho leva à fila. As notificações desta versão são internas ao sistema.
 - Abra uma dose e documente se foi administrada ou omitida, com horário real. Para uma dose em casa, descreva como o tutor informou a administração. A omissão exige um motivo. Se o plano mudar, suspenda os horários pendentes e registre a nova programação. As administrações já registradas ficam no histórico.
 - Antes da alta ou do cancelamento de uma internação, encerre as doses hospitalares pendentes. Para cuidados em casa após a alta, abra **Ficha geral** e programe o plano domiciliar.
+
+## Carteira de vacinação assinada
+
+1. Em **Equipe e acessos → Acesso veterinário**, o administrador vincula o CPF do titular ao CRMV. O sistema grava uma prova criptográfica do vínculo.
+2. Em **Central veterinária → Vacinação**, abra a ficha do paciente e selecione **Carteira digital**. Confira as aplicações vinculadas ao responsável atual.
+3. Envie o e-CPF A1 pessoal com chave RSA e a cadeia intermediária em `.pfx` ou `.p12`. Informe a senha e selecione **Assinar e liberar no portal**. A chave e a senha são usadas durante a assinatura e descartadas após a operação.
+4. O tutor acessa **Meus animais → Carteira digital assinada** e baixa o PDF pela conta vinculada ao paciente. A equipe autorizada pode retirar o documento do portal com justificativa e manter o registro de emissão.
+
+O PDF pode ser conferido em um leitor compatível ou no VALIDAR do ITI. A emissão verifica a cadeia ICP-Brasil e a validade temporal do certificado. A consulta de revogação em tempo real e o carimbo de tempo de autoridade ainda estão pendentes. [Raízes da ICP-Brasil](https://www.gov.br/iti/pt-br/assuntos/repositorio/repositorio-ac-raiz) · [VALIDAR](https://validar.iti.gov.br/)
 
 ## Interface e demonstração
 

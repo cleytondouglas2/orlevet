@@ -148,6 +148,6 @@ export async function patientCarePage(ctx,petId,errors) {
   return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),`<div class="ext-heading-actions">${actions}</div>`)+saved(ctx)+
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
     <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div></div>`+
-    `<div class="ext-split"><div>${card('Carteira de vacinação',doseTable)}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
+    `<div class="ext-split"><div>${card('Carteira de vacinação',doseTable+(tutor?link('Carteira digital assinada',base+'/carteira','shield','primary'):''))}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
     <div>${weightForm}${vaccineForm}</div></div>`,extensionAssets)
 }

@@ -1,4 +1,5 @@
 import { all, one } from './db.js'
+import { veterinaryMembers } from './veterinary-agenda.js'
 import { appointmentChip, billingControl, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 
 export const kinds = ['Clínica veterinária','Hospital veterinário','Pet shop','Banho e tosa','Hotel e creche','Atendimento domiciliar','Outro']
@@ -76,7 +77,8 @@ export function invitation(url) {
 }
 export async function team(ctx, invite = '', message = '') {
   const {company,db} = ctx
-  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,v.enabled AS clinical_enabled,sr.user_id AS reviewer_id,cp.open_allowed,cp.close_allowed
+  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,v.enabled AS clinical_enabled,
+    v.certificate_cpf_proof IS NOT NULL AS signature_ready,sr.user_id AS reviewer_id,cp.open_allowed,cp.close_allowed
     FROM members m JOIN users u ON u.id=m.user_id
     LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
     LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
@@ -109,6 +111,7 @@ export async function team(ctx, invite = '', message = '') {
         <input type="hidden" name="member" value="${m.id}">
         ${field('CRMV · UF e número','crmv',{max:24,value:m.crmv||'',placeholder:'SP-12345'})}
         ${field('Permissão clínica','enabled',{required:true,value:m.clinical_enabled?'1':'0',choices:[['1','Habilitada'],['0','Suspensa']]})}
+        ${field('CPF do titular do e-CPF (para assinar carteiras)','certificate_cpf',{max:14,inputmode:'numeric',placeholder:m.signature_ready?'CPF já vinculado':'Somente se usar assinatura digital'})}
         ${button('Salvar acesso veterinário','shield')}</form></details>`
     ]))))
 }
@@ -221,6 +224,7 @@ export async function agenda(ctx, day, message='') {
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND (?=0 OR (a.billing_ready=1 AND a.status='Concluído' AND l.cart_id IS NULL))
     ORDER BY a.starts_at`,company.id,first+'T00:00',day+'T24:00',billing?1:0)
   const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
+  const veterinarians=billing?[]:await veterinaryMembers(ctx)
   return shell(ctx,'Agenda',headline(billing?'Atendimentos para cobrar':'Agenda',billing?'Atendimentos concluídos nos últimos sete dias e disponíveis para o caixa.':
     'Organize os atendimentos e acompanhe o status dos pacientes.',billing?link('Voltar à agenda',root+'/agenda','calendar'):link('Solicitações do portal',root+'/solicitacoes','clock')) + flash(message) +
     (billing?'':calendarMode(root,'dia',day))+
@@ -237,7 +241,8 @@ export async function agenda(ctx, day, message='') {
     ${billing?'':card('Novo agendamento',animals.length?`<form class="stack" method="post">${csrf(ctx)}
     ${field('Paciente','pet',{required:true,choices:animals.map(p=>[p.id,p.name])})}
     ${field('Serviço','service',{required:true,choices:choices(services)})}
-    ${field('Profissional','professional',{required:true,max:90})}
+    ${veterinarians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:veterinarians.map(v=>[v.id,v.name])}):''}
+    ${field('Profissional (se não vinculado)','professional',{required:!veterinarians.length,max:90})}
     ${field('Data e horário de Brasília','starts_at',{type:'datetime-local',required:true,value:day+'T09:00'})}
     ${button('Agendar atendimento','calendar')}</form>`:link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`,{styles:['/assets/extension.css?v=1']})
 }

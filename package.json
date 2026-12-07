@@ -12,6 +12,11 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@signpdf/placeholder-pdf-lib": "4.1.0",
+    "@signpdf/signer-p12": "4.1.0",
+    "@signpdf/signpdf": "4.1.0",
+    "node-forge": "1.4.4",
+    "pdf-lib": "1.17.1",
     "pg": "8.23.1"
   }
 }

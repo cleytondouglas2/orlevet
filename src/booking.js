@@ -2,6 +2,7 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, dateKey, once } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
 import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, link, shell } from './view.js'
+import { assignedProfessional, veterinaryMembers } from './veterinary-agenda.js'
 
 const requestStatus={pending:['Aguardando confirmação','amber'],accepted:['Confirmado','green'],declined:['Recusado','rose'],cancelled:['Cancelado','gray']}
 const statusChip=status=>chip(...requestStatus[status])
@@ -41,13 +42,17 @@ export async function bookingPage(ctx,services,errors) {
     return shell(ctx,'Solicitar atendimento',headline('Solicitar atendimento','O horário só entra na agenda depois de confirmado pela equipe.')+message(ctx)+
       `<div class="ext-split"><div>${card('Minhas solicitações',table)}</div>${card('Novo pedido de horário',form)}</div>`,extensionAssets)
   }
-  const recent=await all(db,baseQuery+` WHERE r.company_id=? ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 70`,company.id)
+  const [recent,veterinarians]=await Promise.all([
+    all(db,baseQuery+` WHERE r.company_id=? ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 70`,company.id),
+    veterinaryMembers(ctx)
+  ])
   const cards=recent.map(item=>{
     const enabled=item.status==='pending'&&item.client_id===item.current_client
     const details=item.status==='pending'?`<details><summary>${enabled?'Responder solicitação':'Solicitação de responsável anterior'}</summary>
       ${enabled?startForm(ctx,root+'/'+item.id+'/confirmar',
         dateField('Horário confirmado (Brasília)',item.preferred_at)+
-        field('Profissional','professional',{max:90,required:true})+
+        (veterinarians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:veterinarians.map(v=>[v.id,v.name])}):'')+
+        field('Profissional (se não vinculado)','professional',{max:90,required:!veterinarians.length})+
         field('Orientação ao tutor','decision_note',{max:500,multiline:true})+button('Confirmar na agenda','calendar')):''}
       ${startForm(ctx,root+'/'+item.id+'/recusar',field('Motivo para o tutor','decision_note',{max:500,multiline:true,required:true})+button('Recusar solicitação','x'))}</details>`:
       `<p>${e(item.decision_note)}${item.scheduled_at?' · '+e(dateTime(item.scheduled_at)):''}</p>`
@@ -94,9 +99,9 @@ export async function bookingAction(ctx,services,action,id,errors) {
       if (request.client_id!==request.current_client) conflict('O responsável pelo animal mudou. Solicite um novo pedido pelo portal.')
       const starts=startsAt(form)
       if (+new Date(starts+'-03:00')<=now) bad('Escolha um horário futuro.')
-      const professional=value(form,'professional',90,true).replace(/\s+/g,' ')
-      appointment=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at) VALUES (?,?,?,?,?)`,
-        company.id,request.pet_id,request.service,professional,starts)
+      const professional=await assignedProfessional(ctx,errors)
+      appointment=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)`,
+        company.id,request.pet_id,request.service,professional.name,starts,professional.id)
     }
     const decision=action==='cancel'?'':value(form,'decision_note',500,action==='decline')
     await run(db,`UPDATE booking_requests SET status=?,appointment_id=?,decision_note=?,decided_at=?,reviewed_by=? WHERE company_id=? AND id=?`,

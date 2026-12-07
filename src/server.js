@@ -25,6 +25,9 @@ import { billAction, billsPage } from './bills.js'
 import { hasCatalog, publicCatalog, storeAction, storePage } from './storefront.js'
 import { medicationCounts, veterinaryAction, veterinaryRoot, visitContext } from './veterinary.js'
 import { veterinaryAlerts, veterinaryPage, veterinaryPatientPage, veterinaryPlanPage } from './veterinary-pages.js'
+import { assignedProfessional, veterinaryAgendaAction } from './veterinary-agenda.js'
+import { clinicVaccineCardPage, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vetCardPath } from './vaccine-cards.js'
+import { validCpf } from './vaccine-signature.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -340,18 +343,34 @@ async function companyRoutes(ctx,path) {
     if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors))
     if (method==='GET'&&path==='veterinaria/alertas') return html(ctx,await veterinaryAlerts(ctx))
     if (method==='GET'&&path==='veterinaria/contagem') return reply(ctx,200,JSON.stringify(await medicationCounts(ctx)),'application/json')
+    const appointment=path.match(/^veterinaria\/agenda\/(\d+)\/(atribuir|remarcar|iniciar|concluir|faltar|cancelar)$/)
+    if (appointment&&method==='POST') return redirect(ctx,await veterinaryAgendaAction(ctx,numeric(appointment[1]),appointment[2],errors))
     const match=path.match(/^veterinaria\/paciente\/(\d+)(?:\/(.*))?$/)
     if (!match) missing()
     const pet=numeric(match[1])
     const tail=match[2]||''
     const base=veterinaryRoot(ctx)+'/paciente/'+pet
+    const document=tail.match(/^carteira\/(\d+)\/(pdf|retirar)$/)
     const plan=tail.match(/^medicacao\/(\d+)(?:\/(suspender|dose\/(\d+)))?$/)
     const flag=tail.match(/^alerta\/(\d+)\/encerrar$/)
     if (method==='GET') {
       if (!tail) return html(ctx,await veterinaryPatientPage(ctx,pet,errors))
+      if (tail==='carteira') return html(ctx,await clinicVaccineCardPage(ctx,pet,errors))
+      if (document?.[2]==='pdf') {
+        const id=numeric(document[1])
+        return serveVaccineCard(ctx,pet,id,errors)
+      }
       if (plan&&!plan[2]) return html(ctx,await veterinaryPlanPage(ctx,pet,numeric(plan[1]),errors))
     }
     if (method==='POST') {
+      if (tail==='carteira/assinar') {
+        await signCard(ctx,pet,errors)
+        return redirect(ctx,vetCardPath(ctx,pet)+'?assinada')
+      }
+      if (document?.[2]==='retirar') {
+        await revokeCard(ctx,pet,numeric(document[1]),errors)
+        return redirect(ctx,vetCardPath(ctx,pet)+'?retirada')
+      }
       const entries={evolucao:['observe','evolucao'],prescricao:['plan','medicacoes'],alerta:['flag','alertas']}
       if (Object.hasOwn(entries,tail)) {
         const [action,anchor]=entries[tail]
@@ -396,8 +415,13 @@ async function companyRoutes(ctx,path) {
   }
   if (role==='tutor') {
     if (!path && method==='GET') return html(ctx,await tutorPortal(ctx))
-    const animal=path.match(/^meus-animais\/(\d+)$/)
-    if (animal&&method==='GET') return html(ctx,await patientCarePage(ctx,numeric(animal[1]),errors))
+    const animal=path.match(/^meus-animais\/(\d+)(?:\/(carteira)(?:\/(\d+)\/pdf)?)?$/)
+    if (animal&&method==='GET') {
+      const pet=numeric(animal[1])
+      if (animal[3]) return serveVaccineCard(ctx,pet,numeric(animal[3]),errors)
+      if (animal[2]) return html(ctx,await tutorVaccineCardPage(ctx,pet,errors))
+      return html(ctx,await patientCarePage(ctx,pet,errors))
+    }
     forbidden()
   }
   const billing=path.match(/^financeiro\/contas(?:\/(\d+)\/(liquidar|cancelar))?$/)
@@ -522,11 +546,15 @@ async function companyRoutes(ctx,path) {
     const enabled=select(form,'enabled',['1','0'])==='1'
     const crmv=value(form,'crmv',24,enabled).toUpperCase()
     if (enabled&&!/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
+    const cpf=value(form,'certificate_cpf',14)
+    if (cpf&&!validCpf(cpf)) bad('Informe um CPF válido para vincular a assinatura digital.')
+    const proof=enabled&&cpf?await hashPassword(cpf.replace(/[.-]/g,'')):null
     await transaction(db,async()=>{
       if (!await one(db,`SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role IN ('owner','staff')`,id,target)) missing()
       if (enabled) {
-        await run(db,`INSERT INTO veterinarians(company_id,user_id,crmv,enabled) VALUES (?,?,?,1)
-          ON CONFLICT(company_id,user_id) DO UPDATE SET crmv=excluded.crmv,enabled=1`,id,target,crmv)
+        await run(db,`INSERT INTO veterinarians(company_id,user_id,crmv,enabled,certificate_cpf_proof) VALUES (?,?,?,1,?)
+          ON CONFLICT(company_id,user_id) DO UPDATE SET crmv=excluded.crmv,enabled=1,
+          certificate_cpf_proof=COALESCE(excluded.certificate_cpf_proof,veterinarians.certificate_cpf_proof)`,id,target,crmv,proof)
       } else await run(db,'UPDATE veterinarians SET enabled=0 WHERE company_id=? AND user_id=?',id,target)
       await audit(db,id,user.id,enabled?'Acesso veterinário habilitado':'Acesso veterinário suspenso',target)
     })
@@ -707,8 +735,9 @@ async function companyRoutes(ctx,path) {
     const date=startsAt(form)
     await transaction(db,async ()=>{
       if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',id,pet)) missing()
-      const appointmentId=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at) VALUES (?,?,?,?,?)',
-        id,pet,select(form,'service',services),value(form,'professional',90,true).replace(/\s+/g,' '),date)
+      const professional=await assignedProfessional(ctx,errors)
+      const appointmentId=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)',
+        id,pet,select(form,'service',services),professional.name,date,professional.id)
       await audit(db,id,user.id,'Atendimento agendado',appointmentId)
     })
     return redirect(ctx,root+'/agenda?dia='+date.slice(0,10)+'&salvo')
@@ -776,7 +805,13 @@ async function clinicalRoutes(ctx,match) {
   return redirect(ctx,root+'/'+target)
 }
 
-export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct }) {
+async function serveVaccineCard(ctx,pet,id,errors) {
+  const file=await vaccineCardFile(ctx,pet,id,errors)
+  return reply(ctx,200,file,'application/pdf',{'Content-Disposition':`attachment; filename="carteira-vacinacao-${id}.pdf"`})
+}
+
+export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,
+  cardSigner=standardCardSigner }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -791,7 +826,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const database=wantsDemo?demoDb:db
     const cookieName=wantsDemo?'orlevet_demo':'orlevet_session'
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
-    const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,
+    const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
       cookieName,session,fiscalProvider,publicProductLookup,user:null }
     try {
@@ -802,7 +837,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
       if (res.headersSent) return res.end()
       let status=error.status||500
       let message=error.status?error.message:'Não foi possível concluir a solicitação.'
-      if (error.constraint==='appointments_slot' || error.message?.includes('UNIQUE constraint failed: appointments.')) {
+      if (['appointments_slot','appointments_veterinarian_slot'].includes(error.constraint) || error.message?.includes('UNIQUE constraint failed: appointments.')) {
         status=409; message='Já existe um atendimento ativo para este profissional nesse horário.'
       } else if (error.constraint==='clients_document' || error.message?.includes('UNIQUE constraint failed: clients.')) {
         status=409; message='Já existe um tutor com este CPF ou CNPJ na empresa.'

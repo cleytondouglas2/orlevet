@@ -87,8 +87,8 @@ export function shell(ctx, title, content, assets) {
   const operational=company&&company.role!=='tutor'
   const clinical=operational&&company.crmv
   const layoutAssets={...assets,assistant:ticoContext(ctx),
-    styles:[...(operational?['/assets/operations.css']:[]),...(clinical?['/assets/veterinary.css?v=1']:[]),...(assets?.styles||[])],
-    scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=1']:[])]}
+    styles:[...(operational?['/assets/operations.css']:[]),...(clinical?['/assets/veterinary.css?v=2']:[]),...(assets?.styles||[])],
+    scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=2']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const nav = company?.role === 'tutor'
     ? `<div class="nav-group"><span class="group-label">MEU PORTAL</span>
@@ -129,7 +129,7 @@ export function shell(ctx, title, content, assets) {
       <form action="${base}/sair" method="post">${csrf(ctx)}<button class="icon-button logout" aria-label="Sair" title="Sair">${icon('logout')}</button></form></div>
     </div></aside>
     <div class="workspace-main"><header class="topbar"><div class="toolbar"><button class="icon-button nav-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Alternar menu">${icon('menu')}</button><span class="crumb">${e(company?.name || 'Orlevet')} ${icon('chevron')} <strong>${e(title)}</strong></span></div>
-    <div class="toolbar">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria#medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search>${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
+    <div class="toolbar">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria?aba=medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search>${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
     <main id="main" class="content">${ctx.demo?`<div class="demo-label"><span><i></i> Modo demonstração · dados fictícios</span><div class="demo-actions"><a href="${ctx.base+(user.superadmin?'/como-empresa':'/como-admin')}">${user.superadmin?'Ver painel da empresa':'Ver superadmin'} ${icon('diagonal')}</a><a href="/">Acessar minha conta ${icon('diagonal')}</a></div></div>`:''}${content}<footer>Orlevet <span>Gestão veterinária e pet shop</span></footer></main></div>
     <dialog id="quick-search"><form method="dialog"><button class="icon-button" aria-label="Fechar busca">×</button></form><label class="field"><span>Buscar páginas</span><input type="search" placeholder="Ex.: agenda, tutores…" id="quick-input"></label><div id="quick-results"></div></dialog>
   </div>`,layoutAssets)

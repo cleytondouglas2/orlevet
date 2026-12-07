@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -11,6 +11,14 @@ import { FiscalProviderError } from '../src/fiscal-provider.js'
 import { all, one, openDatabase, openPostgres, run, insertId } from '../src/db.js'
 import { hashPassword, issueClaim } from '../src/auth.js'
 import { seedDemo } from '../src/seed.js'
+import forge from 'node-forge'
+import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
+
+let signatureFixture
+const testCardSigner=async input=>{
+  const holder=await inspectA1(input.buffer,input.password,input.cpfProof,input.now,[signatureFixture.root])
+  return {holder,pdf:await signVaccinationPdf({...input,holder})}
+}
 
 let server, origin, adminSession, aSession, bSession, staffSession, tutorSession, petId, clientId
 const testDatabaseUrl = process.env.ORLEVET_TEST_DATABASE_URL
@@ -59,7 +67,7 @@ before(async () => {
   const id=await insertId(db,"INSERT INTO users(name,email,superadmin) VALUES ('Administrador','admin@example.test',1)")
   adminToken=await issueClaim(db,id)
   await seedDemo(demoDb)
-  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,
+  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,cardSigner:testCardSigner,
     publicProductLookup:mockProductLookup}).listen(0,'localhost')
   await once(server,'listening')
   origin='http://localhost:'+server.address().port
@@ -875,4 +883,135 @@ test('company owners can enable or suspend an existing veterinary credential wit
   assert.equal((await submit(team+'/crmv',{member:userId,enabled:'1',crmv:'SP-12345'},aSession,team)).status,303)
   assert.equal((await get(a+'/veterinaria/paciente/'+carePet,vet)).status,200)
   assert.ok((await one(db,'SELECT COUNT(*) AS total FROM medication_plans WHERE company_id=? AND author_id=?',company,userId)).total>=2)
+})
+
+test('veterinary agenda starts on the day, assigns clinicians and reschedules without replacing the consultation',async ()=>{
+  const vetLogin=await post('/login',{email:'vet@example.test',password:pass})
+  assert.equal(vetLogin.status,303)
+  const vet=cookieOf(vetLogin)
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const clinician=(await one(db,"SELECT id FROM users WHERE email='vet@example.test'")).id
+  const day=futureDay(42)
+  const root=a+'/veterinaria'
+  assert.match((await get(root,vet)).text,/Meus agendamentos/)
+  for (const tab of ['internacoes','medicacoes','prontuarios','vacinas']) {
+    assert.equal((await get(root+'?aba='+tab,vet)).status,200)
+  }
+  const params={pet:carePet,service:'Consulta',starts_at:day+'T09:00',veterinarian:clinician}
+  assert.equal((await submit(a+'/agenda',params,staffSession)).status,303)
+  const appointment=await one(db,'SELECT id,professional,booked_client_id FROM appointments WHERE company_id=? AND veterinarian_id=? AND starts_at=?',
+    company,clinician,params.starts_at)
+  assert.ok(appointment.id)
+  assert.equal(appointment.professional,'Dra. Joana')
+  const calendar=root+'?aba=agenda&dia='+day
+  assert.match((await get(calendar,vet)).text,/Avelã/)
+  assert.equal((await submit(a+'/agenda',{...params,starts_at:day+'T10:00'},staffSession)).status,303)
+  const target=root+'/agenda/'+appointment.id
+  assert.equal((await act(target+'/remarcar',{starts_at:day+'T10:00',reason:'Teste de conflito'},vet,calendar)).status,409)
+  assert.equal((await act(target+'/remarcar',{starts_at:day+'T10:30',reason:'Horário ajustado com o responsável'},vet,calendar)).status,303)
+  const updated=await one(db,'SELECT starts_at,booked_client_id FROM appointments WHERE company_id=? AND id=?',company,appointment.id)
+  assert.equal(updated.starts_at,day+'T10:30')
+  assert.equal(updated.booked_client_id,appointment.booked_client_id)
+  const change=await one(db,'SELECT * FROM veterinary_appointment_events WHERE company_id=? AND appointment_id=?',company,appointment.id)
+  assert.equal(change.previous_at,params.starts_at)
+  assert.equal(change.kind,'rescheduled')
+  assert.match((await get(a,tutorSession)).text,/10:30/)
+  assert.equal((await act(target+'/iniciar',{},vet,calendar)).status,303)
+  assert.equal((await act(target+'/concluir',{},vet,calendar)).status,303)
+  assert.equal((await one(db,'SELECT billing_ready FROM appointments WHERE id=?',appointment.id)).billing_ready,1)
+})
+
+function makeSigningFixture(cpf,password) {
+  const {pki,asn1}=forge
+  const rootKey=pki.rsa.generateKeyPair(2048)
+  const leafKey=pki.rsa.generateKeyPair(2048)
+  const root=pki.createCertificate()
+  root.publicKey=rootKey.publicKey
+  root.serialNumber='01'
+  root.validity.notBefore=new Date(Date.now()-3600000)
+  root.validity.notAfter=new Date(Date.now()+7*86400000)
+  root.setSubject([{name:'commonName',value:'Raiz fictícia da suíte Orlevet'}])
+  root.setIssuer(root.subject.attributes)
+  root.setExtensions([{name:'basicConstraints',cA:true,critical:true},{name:'keyUsage',keyCertSign:true,cRLSign:true}])
+  root.sign(rootKey.privateKey,forge.md.sha256.create())
+  const leaf=pki.createCertificate()
+  leaf.publicKey=leafKey.publicKey
+  leaf.serialNumber='02'
+  leaf.validity.notBefore=root.validity.notBefore
+  leaf.validity.notAfter=root.validity.notAfter
+  leaf.setSubject([{name:'commonName',value:'Joana Veterinária Teste:'+cpf}])
+  leaf.setIssuer(root.subject.attributes)
+  const node=(t,constructed,value,tag=asn1.Class.UNIVERSAL)=>asn1.create(tag,t,constructed,value)
+  const sequence=value=>node(asn1.Type.SEQUENCE,true,value)
+  const oid=value=>node(asn1.Type.OID,false,asn1.oidToDer(value).getBytes())
+  const der=value=>asn1.toDer(value).getBytes()
+  const individual=node(0,true,[oid('2.16.76.1.3.1'),
+    node(0,true,[node(asn1.Type.OCTETSTRING,false,'01011990'+cpf+'00000000000')],asn1.Class.CONTEXT_SPECIFIC)],asn1.Class.CONTEXT_SPECIFIC)
+  leaf.setExtensions([{name:'basicConstraints',cA:false},{name:'keyUsage',digitalSignature:true},
+    {id:'2.5.29.17',value:der(sequence([individual]))},
+    {id:'2.5.29.32',value:der(sequence([sequence([oid('2.16.76.1.2.1.99')])]))}])
+  leaf.sign(rootKey.privateKey,forge.md.sha256.create())
+  const certificate=forge.pkcs12.toPkcs12Asn1(leafKey.privateKey,[leaf,root],password,{algorithm:'3des'})
+  return {root:pki.certificateFromPem(pki.certificateToPem(root)),base64:Buffer.from(der(certificate),'binary').toString('base64')}
+}
+
+function verifyPdf(bytes,root) {
+  const range=bytes.toString('latin1').match(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/)
+  assert.ok(range)
+  const [start,left,right,last]=range.slice(1).map(Number)
+  assert.equal(start,0)
+  assert.equal(right+last,bytes.length)
+  const encoded=bytes.subarray(left+1,right-1).toString('ascii')
+  const raw=Buffer.from(encoded,'hex')
+  assert.equal(raw[0],0x30)
+  const n=raw[1]&0x7f
+  const length=raw[1]<128?2+raw[1]:2+n+raw.readUIntBE(2,n)
+  const tmp=mkdtempSync(join(tmpdir(),'orlevet-doc-signature-'))
+  try {
+    const cms=join(tmp,'signature.der'), payload=join(tmp,'document.bin'), ca=join(tmp,'root.pem')
+    writeFileSync(cms,raw.subarray(0,length))
+    writeFileSync(payload,Buffer.concat([bytes.subarray(0,left),bytes.subarray(right,right+last)]))
+    writeFileSync(ca,forge.pki.certificateToPem(root))
+    execFileSync('openssl',['cms','-verify','-binary','-inform','DER','-in',cms,'-content',payload,'-CAfile',ca,'-purpose','any','-out',join(tmp,'verified.bin')],{stdio:'pipe'})
+  } finally {
+    rmSync(tmp,{recursive:true,force:true})
+  }
+}
+
+test('signed vaccine card verifies as a detached PDF signature and is available only to the current linked tutor',async ()=>{
+  const cpf='52998224725'
+  const password='Senha fictícia do e-CPF'
+  signatureFixture=makeSigningFixture(cpf,password)
+  const vet=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const clinician=(await one(db,"SELECT id FROM users WHERE email='vet@example.test'")).id
+  const path=a+'/veterinaria/paciente/'+carePet+'/carteira'
+  const portal=a+'/meus-animais/'+carePet+'/carteira'
+  const pfx={certificate:signatureFixture.base64,certificate_password:password}
+  assert.match((await get(path,vet)).text,/Antirrábica/)
+  assert.equal((await act(path+'/assinar',pfx,vet,path)).status,400)
+  assert.equal((await submit(a+'/equipe/crmv',{member:clinician,enabled:'1',crmv:'SP-12345',certificate_cpf:'111.111.111-11'},aSession,a+'/equipe')).status,400)
+  assert.equal((await submit(a+'/equipe/crmv',{member:clinician,enabled:'1',crmv:'SP-12345',certificate_cpf:'529.982.247-25'},aSession,a+'/equipe')).status,303)
+  assert.doesNotMatch((await get(a+'/equipe',aSession)).text,/529[.\s]*982/)
+  const signingPage=await get(path,vet)
+  assert.equal(signingPage.status,200)
+  assert.match(signingPage.text,/data-vaccine-certificate/)
+  const proof=(await one(db,'SELECT certificate_cpf_proof FROM veterinarians WHERE company_id=? AND user_id=?',company,clinician)).certificate_cpf_proof
+  await assert.rejects(inspectA1(Buffer.from(signatureFixture.base64,'base64'),password,proof,Date.now()),/cadeia do certificado/i)
+  assert.equal((await act(path+'/assinar',{...pfx,certificate_password:'Senha incorreta'},vet,path)).status,400)
+  const signed=await act(path+'/assinar',pfx,vet,path)
+  assert.equal(signed.status,303,signed.text.match(/<h1>([^<]*)<\/h1>/)?.[1])
+  const issue=await one(db,'SELECT id,entry_count,certificate_holder,pdf FROM signed_vaccination_cards WHERE company_id=? AND pet_id=?',company,carePet)
+  assert.equal(issue.entry_count,2)
+  assert.equal(issue.certificate_holder,'Joana Veterinária Teste')
+  verifyPdf(Buffer.from(issue.pdf),signatureFixture.root)
+  assert.match((await get(portal,tutorSession)).text,/Baixar PDF assinado/)
+  const pdf=portal+'/'+issue.id+'/pdf'
+  assert.equal((await get(pdf,tutorSession)).response.headers.get('content-type'),'application/pdf')
+  assert.equal((await get(pdf)).status,303)
+  assert.equal((await get(a+'/meus-animais/'+petId+'/carteira/'+issue.id+'/pdf',tutorSession)).status,404)
+  assert.equal((await get(path+'/'+issue.id+'/pdf',staffSession)).status,403)
+  assert.equal((await act(path+'/'+issue.id+'/retirar',{reason:'Conferência do lote'},vet,path)).status,303)
+  assert.equal((await get(pdf,tutorSession)).status,404)
+  assert.equal((await get(path+'/'+issue.id+'/pdf',vet)).status,200)
 })
