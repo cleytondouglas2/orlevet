@@ -8,7 +8,7 @@
 | 4. Relacionamento | Portal do tutor com pacientes e agenda, site por empresa com logomarca e aprovação administrativa | Domínios e subdomínios, portal ampliado, loja virtual, marcação pública, CRM de campanhas, WhatsApp e push |
 | 5. IA | Arquitetura de dados e escopo de acesso para evolução | Copiloto, agentes, transcrição, automações, RAG, voz, análise de imagens, previsões, custos e aprovação humana |
 | 6. Expansão | Cadastro e configuração administrativa de empresas | Telemedicina, delivery, táxi pet, planos, assinaturas, franquias, white label, API pública e webhooks |
-| 7. Validação | Testes automatizados, verificação responsiva da prévia, contêiner e saúde | Teste da imagem de implantação, CI remota, hospedagem comercial, backups automatizados, restauração testada, carga, revisão de acessibilidade, observabilidade, segurança e adequação CFMV/CRMV e LGPD |
+| 7. Validação | Nove testes automatizados, verificação responsiva da prévia e teste local de login e saúde da imagem Docker | CI remota, hospedagem comercial, backups automatizados, restauração testada, carga, revisão de acessibilidade, observabilidade, segurança e adequação CFMV/CRMV e LGPD |
 
 ## Integrações
 
