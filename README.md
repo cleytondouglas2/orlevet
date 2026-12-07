@@ -25,3 +25,12 @@ Os testes levantam um servidor temporário e usam bancos isolados em memória. A
 - [Implantação no Render](docs/render.md)
 - [Situação das fases e dependências](docs/entrega.md)
 - [Identidade visual e consulta do nome](docs/marca.md)
+
+## Áudio do Tico
+
+A voz do personagem foi sintetizada em português brasileiro com Piper. [Modelo pt_BR jeff](https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/jeff/medium)
+
+Os efeitos sonoros usam trechos editados de gravações sob licença CC0.
+
+- Latidos gravados por yunjish. [Pomeranian Small Dog Barking](https://freesound.org/people/yunjish/sounds/608732/)
+- Ofegadas gravadas por qubodup. [Dog Panting Loop](https://freesound.org/people/qubodup/sounds/827433/)

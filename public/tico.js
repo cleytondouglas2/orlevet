@@ -111,7 +111,7 @@
     function speak(clip) {
       const request=++audioRequest
       audioStatus.hidden=true
-      const src='/assets/tico-audio/'+clip+'.mp3'
+      const src='/assets/tico-audio/'+clip+'.mp3?v=2'
       if (audio.getAttribute('src')!==src||audio.error) audio.src=src
       else audio.currentTime=0
       audio.play().catch(()=>{
@@ -138,8 +138,8 @@
       message(question,false)
       const normalized=question.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       const trick=!selected&&[
-        [/\b(lat[ea]|latido|latir|au au)\b/,'bark','Au! Au-au! Latido nanico, presença gigante.'],
-        [/\b(pul[ae]|pular|pulinho|truque)\b/,'jump','Um, dois... au! Viu meu pulinho?'],
+        [/\b(lat[ea]|latido|latir|au[- ]au)\b/,'bark','Au-au! Latido nanico, presença gigante!'],
+        [/\b(pul[ae]|pular|pulinho|truque)\b/,'jump','Au! Ufa... viu meu pulinho? Tô até cansadinho!'],
         [/\b(sent[ae]|sentar|sentado)\b/,'sit','Sentei! Sou pequeno, mas levo o plantão a sério.'],
         [/\b(coc[ae]|cocar|coceira)\b/,'scratch','Peraí... essa orelha merece uma coçadinha.'],
         [/\b(rabinho|balanca|abana)\b/,'idle','Rabinho em serviço!']
