@@ -34,6 +34,8 @@ const fixtureTypes = new Map([
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
+  ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
+  ['/assets/tico-scratch.webp','image/webp'], ['/assets/tico-bark.webp','image/webp'],
   ['/manifest.webmanifest','application/manifest+json'], ['/sw.js','text/javascript; charset=utf-8']
 ])
 const assets = new Map([...fixtureTypes].map(([path,type])=>[

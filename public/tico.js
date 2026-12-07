@@ -12,6 +12,9 @@
     const topicsBox=widget.querySelector('[data-tico-topics]')
     const motion=matchMedia('(prefers-reduced-motion: reduce)')
     const synth=window.speechSynthesis
+    const staticFrame='/assets/tico.webp?v=2'
+    const frames={idle:'/assets/tico-idle.webp',sit:'/assets/tico-sit.webp',jump:'/assets/tico-jump.webp',
+      scratch:'/assets/tico-scratch.webp',bark:'/assets/tico-bark.webp'}
     const root=context.root||''
     let intro='Au-au! Sou o Tico. Tô aqui pra farejar o que você procura na Orlevet!'
     let voice=false, poseTimer, introTimer, lastReply=intro
@@ -47,20 +50,53 @@
       topics=[account,topic('Conhecer a Orlevet',/recurs|orlevet|pet|agend|venda|sistem|funcion/,'Au-au! Temos agenda, prontuários, controle de estoque, vendas e emissão fiscal. Vem espiar os recursos!','/divulgacao#recursos')]
     }
 
-    function gesture(pose,next='idle',duration=1000) {
+    let visibleFrame=dog.querySelector('.tico-frame'), frameRequest=0
+    function poseFrame(pose,next,duration=1300) {
       clearTimeout(poseTimer)
-      dog.dataset.ticoPose=motion.matches?'sit':pose
-      if (!motion.matches) poseTimer=setTimeout(()=>{dog.dataset.ticoPose=next},duration)
+      const still=motion.matches||document.hidden
+      const path=still?staticFrame:frames[pose]
+      dog.dataset.ticoPose=still?'idle':pose
+      const request=++frameRequest
+      const restore=()=>{
+        if (!still&&next) poseTimer=setTimeout(()=>poseFrame(next),duration)
+      }
+      if (visibleFrame.getAttribute('src')===path) {
+        restore()
+        return
+      }
+      const frame=new Image(168,168)
+      frame.className='tico-frame'
+      frame.alt=''
+      frame.decoding='async'
+      frame.onload=()=>{
+        if (request!==frameRequest) return
+        const prior=visibleFrame
+        visibleFrame=frame
+        if (still) {
+          prior.replaceWith(frame)
+          frame.classList.add('is-visible')
+        } else {
+          dog.append(frame)
+          // Paint the new image at zero opacity before crossing between poses.
+          frame.getBoundingClientRect()
+          frame.classList.add('is-visible')
+          prior.classList.remove('is-visible')
+          setTimeout(()=>prior.remove(),200)
+        }
+        restore()
+      }
+      frame.src=path
     }
     const speak=message=>{
       if (!synth||!window.SpeechSynthesisUtterance) return
       synth.cancel()
       const speech=new SpeechSynthesisUtterance(message)
       speech.lang='pt-BR'
-      const pt=synth.getVoices().find(item=>item.lang.toLowerCase().replace('_','-')==='pt-br')
+      const brazilian=synth.getVoices().filter(item=>item.lang.toLowerCase().replace('_','-')==='pt-br')
+      const pt=brazilian.find(item=>/natural|premium|enhanced|luciana|francisca/i.test(item.name))||brazilian[0]
       if (pt) speech.voice=pt
-      speech.pitch=1.4
-      speech.rate=1.07
+      speech.pitch=1.13
+      speech.rate=0.97
       synth.speak(speech)
     }
     function message(text,agent=true,route,title) {
@@ -94,7 +130,8 @@
       const answer=trick?.[2]||match?.answer||(/\b(oi|ola|au|bom dia)\b/.test(normalized)?intro:
         'Inclinei a orelhinha aqui. Tente um dos assuntos abaixo que eu mostro o caminho.')
       message(answer,true,trick?undefined:match?.route,match?.label)
-      gesture(trick?.[1]||(match?'bark':'scratch'),'sit',1250)
+      if (trick) poseFrame(trick[1],'sit',trick[1]==='scratch'?1560:1280)
+      else poseFrame('sit')
       if (voice) speak(answer)
     }
     function openChat() {
@@ -104,7 +141,7 @@
       launcher.setAttribute('aria-expanded','true')
       launcher.setAttribute('aria-label','Fechar conversa com Tico')
       if (!log.childNodes.length) message(intro)
-      gesture('jump','sit',750)
+      poseFrame('sit')
       input.focus({preventScroll:true})
     }
     function closeChat() {
@@ -112,7 +149,7 @@
       launcher.setAttribute('aria-expanded','false')
       launcher.setAttribute('aria-label','Abrir conversa com Tico')
       synth?.cancel()
-      gesture('idle')
+      poseFrame('idle')
       launcher.focus({preventScroll:true})
     }
     for (const item of topics) {
@@ -128,13 +165,13 @@
     launcher.addEventListener('click',()=>chat.hidden?openChat():closeChat())
     widget.querySelector('[data-tico-close]').addEventListener('click',closeChat)
     widget.querySelector('[data-tico-welcome-dismiss]').addEventListener('click',()=>{welcome.hidden=true})
-    widget.querySelector('[data-tico-intro-talk]').addEventListener('click',()=>{gesture('bark','sit',1250);speak(intro)})
+    widget.querySelector('[data-tico-intro-talk]').addEventListener('click',()=>{poseFrame('sit','idle',3800);speak(intro)})
     chat.addEventListener('keydown',event=>{if (event.key==='Escape'){event.stopPropagation();closeChat()}})
     voiceControl.addEventListener('click',()=>{
       voice=!voice
       voiceControl.setAttribute('aria-pressed',String(voice))
       voiceControl.setAttribute('aria-label',voice?'Desativar voz do Tico':'Ativar voz do Tico')
-      if (voice) {gesture('bark','sit',1250);speak(lastReply)}
+      if (voice) {poseFrame('sit');speak(lastReply)}
       else synth.cancel()
     })
     widget.querySelector('[data-tico-form]').addEventListener('submit',event=>{
@@ -155,16 +192,13 @@
       if (first) {
         widget.querySelector('[data-tico-intro]').textContent=intro
         welcome.hidden=false
-        gesture('jump','sit',950)
+        poseFrame('sit','idle',3600)
         introTimer=setTimeout(()=>{if (!welcome.matches(':focus-within')) welcome.hidden=true},12500)
       }
     }
-    let frame=0
-    setInterval(()=>{
-      if (document.hidden||motion.matches||!chat.hidden) return
-      const poses=['sit','scratch','idle','jump']
-      gesture(poses[frame++%poses.length],'idle',1150)
-    },5200)
-    if (motion.matches) gesture('sit')
+    if (welcome.hidden) poseFrame('idle')
+    const refreshPose=()=>poseFrame(chat.hidden?'idle':'sit')
+    document.addEventListener('visibilitychange',refreshPose)
+    motion.addEventListener('change',refreshPose)
   }
 }

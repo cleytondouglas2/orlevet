@@ -1,4 +1,4 @@
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css"><script defer src="/assets/tico.js"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=2"><script defer src="/assets/tico.js?v=2"></script>`
 
 export function ticoContext(ctx) {
   if (ctx.company) {
@@ -28,7 +28,9 @@ export function ticoWidget(context={kind:'public'}) {
         <button type="submit">Enviar</button></form>
     </section>
     <button class="tico-launcher" type="button" data-tico-open aria-label="Abrir conversa com Tico" aria-controls="tico-chat" aria-expanded="false">
-      <span class="tico-dog" data-tico-pose="idle" aria-hidden="true"></span><span class="tico-name">Tico <span aria-hidden="true">✦</span></span>
+      <span class="tico-dog" data-tico-pose="idle" aria-hidden="true">
+        <img class="tico-frame is-visible" src="/assets/tico.webp?v=2" width="168" height="168" alt="" decoding="async">
+      </span><span class="tico-name">Tico <span aria-hidden="true">✦</span></span>
     </button>
   </div>`
 }
