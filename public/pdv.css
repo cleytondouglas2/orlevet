@@ -1,0 +1,104 @@
+.pos {min-height:100dvh; --pos-radius:18px; --pos-primary:#5a3bd2; --pos-night:#24203c; --pos-night-line:#49435e; --pos-on-night:#f5f2ff}
+.pos-header {display:flex; align-items:center; justify-content:space-between; gap:1rem; min-height:82px;
+  padding:14px max(20px,calc((100% - 1320px)/2)); background:var(--surface); border-bottom:1px solid var(--line)}
+.pos-identity,.pos-header-actions {display:flex; align-items:center; gap:12px}
+.pos-mark,.pos-empty-icon {display:grid; place-items:center; flex:none; width:44px; height:44px;
+  background:color-mix(in srgb,var(--pos-brand,#674ad6) 22%,var(--surface)); color:var(--ink); border-radius:13px; overflow:hidden}
+.pos-mark img {width:100%; height:100%; object-fit:contain}
+.pos-mark svg,.pos-empty-icon svg {width:24px; height:24px}
+.pos-header h1 {font-size:1.35rem}
+.pos-header p,.pos-operator,.pos-panel-title p {color:var(--muted); font-size:.83rem}
+.pos-wrap {max-width:1360px; padding:22px 20px 32px; margin:auto}
+.pos-wrap > .notice {margin-bottom:10px}
+.pos-status {display:flex; gap:10px; align-items:center; color:var(--muted); font-weight:700; padding:0 0 12px}
+.pos-grid {display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,365px); gap:16px; align-items:start}
+.pos-readonly {max-width:1030px; margin-inline:auto}
+.pos-work {display:grid; min-width:0; gap:13px}
+.pos-panel {padding:18px; background:var(--surface); border:1px solid var(--line); border-radius:var(--pos-radius)}
+.pos-panel-title {display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px}
+.pos-panel-title h2 {font-size:1.25rem}
+.pos-panel-title p {margin-top:3px}
+.pos-search-form {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px}
+.pos-search {display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:11px; padding:0 10px; background:var(--background)}
+.pos-search:focus-within {border-color:#8f78e4; outline:2px solid #8f78e435}
+.pos-search > svg {color:var(--brand)}
+.pos-search input {color:var(--ink); background:transparent; width:100%; min-width:0; height:45px; padding:0 2px; border:0; outline:none}
+.pos-search kbd {padding:2px 5px; font-size:.75rem; border:1px solid var(--line); border-radius:5px; color:var(--muted)}
+.pos .button.primary {background:var(--pos-primary); border-color:var(--pos-primary); color:white}
+.pos-products {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; max-height:265px; overflow:auto; padding:2px; margin:8px -2px 0}
+.pos-catalog-status {color:var(--muted); font-size:.85rem; margin-top:9px}
+.pos-catalog-status:empty {display:none}
+.pos-product {appearance:none; display:flex; align-items:center; gap:9px; min-height:58px; color:var(--ink); text-align:left;
+  background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:7px 9px}
+.pos-product:hover {border-color:var(--brand); background:var(--background)}
+.pos-product-icon,.pos-add-icon {display:grid; place-items:center; border-radius:7px; width:29px; height:29px; flex:none;
+  background:var(--soft); color:var(--brand)}
+.pos-add-icon {width:23px; height:23px}
+.pos-product :is(.pos-product-icon,.pos-add-icon) svg {width:15px; height:15px}
+.pos-product-text {display:grid; min-width:0; overflow-wrap:anywhere; line-height:1.25}
+.pos-product-text small {margin-top:3px; color:var(--muted); font-size:.75rem}
+.pos-product-end {display:flex; align-items:center; gap:6px; margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums}
+.pos-lines {padding:0; margin:0; list-style:none}
+.pos-line {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 10px; border-top:1px solid var(--line); padding:10px 0}
+.pos-line-name {display:grid; gap:1px; overflow-wrap:anywhere}
+.pos-line-name span,.pos-empty-items {color:var(--muted); font-size:.83rem}
+.pos-line-value {display:flex; align-items:center; gap:8px; font-variant-numeric:tabular-nums}
+.pos-remove,.pos-quantity button {display:grid; place-items:center; background:var(--background); color:var(--ink); padding:0;
+  border:1px solid var(--line); border-radius:7px; width:30px; height:30px}
+.pos-remove:hover,.pos-quantity button:hover:not(:disabled) {border-color:var(--brand)}
+.pos-remove svg,.pos-quantity button svg {width:15px; height:15px}
+.pos-line-options {grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.pos-line-options .pos-line-discount {color:var(--muted); font-size:.78rem}
+.pos-quantity {display:flex; align-items:center; gap:8px; font-weight:750; font-variant-numeric:tabular-nums}
+.pos-quantity button:disabled {cursor:default; opacity:.4}
+.pos-discount {font-size:.8rem}
+.pos-discount summary {cursor:pointer; color:var(--brand); font-weight:650}
+.pos-discount .stack {padding:8px 0 0}
+.pos-payment {position:sticky; top:12px; border-radius:var(--pos-radius); background:var(--pos-night); color:var(--pos-on-night); padding:19px; min-width:0}
+.pos-total-price {padding:15px 13px; border-radius:12px; background:#332b50; margin-bottom:12px}
+.pos-total-price h2 {font-size:.9rem; letter-spacing:0; color:#d6ccee}
+.pos-total-price strong {display:block; font-size:clamp(1.65rem,3.6vw,2.35rem); line-height:1.25; margin-top:2px;
+  letter-spacing:-.05em; overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+.pos-totals {margin:0 0 13px; display:grid; gap:3px; font-size:.87rem}
+.pos-totals div {display:flex; justify-content:space-between; gap:8px}
+.pos-totals dt {color:#ddd5ed}
+.pos-totals dd {font-weight:750; margin:0; text-align:right}
+.pos-tenders {margin:0 0 10px; padding:0; border:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px}
+.pos-tenders legend {font-weight:750; margin:0 0 7px; padding:0}
+.pos-tenders label {position:relative; min-width:0}
+.pos-tenders input {position:absolute; inline-size:1px; block-size:1px; opacity:0}
+.pos-tenders label span {display:flex; height:100%; align-items:center; gap:5px; padding:6px 7px; min-height:38px;
+  border:1px solid var(--pos-night-line); background:#30294a; border-radius:8px; color:var(--pos-on-night); font-size:.76rem; cursor:pointer}
+.pos-tenders label svg {width:15px; height:15px}
+.pos-tenders input:checked + span {border-color:#b39aff; background:#554382}
+.pos-tenders input:focus-visible + span {outline:2px solid #d1bfff; outline-offset:1px}
+.pos-cash {margin-bottom:10px}
+.pos-cash[hidden] {display:none}
+.pos-cash .field span {color:var(--pos-on-night)}
+.pos-cash input {background:#30294a; border-color:var(--pos-night-line); color:var(--pos-on-night)}
+.pos-cash p {color:#e9e1ff; font-weight:650; margin-top:4px}
+.pos-finish {display:flex; justify-content:center; align-items:center; gap:8px; width:100%; padding:11px 8px; font-weight:800;
+  background:#ddcef9; color:#231735; border:0; border-radius:9px; min-height:44px}
+.pos-finish:hover:not(:disabled) {background:#ede2ff}
+.pos-finish:disabled {opacity:.5; cursor:not-allowed}
+.pos-pending,.pos-checkout-empty {color:#ddd5ed; font-size:.85rem; margin:0 0 10px}
+.pos-pending a {text-decoration:underline; color:#f5e9ff}
+.pos-receipt {border-top:1px solid var(--pos-night-line); padding-top:10px}
+.pos-receipt-actions {display:grid; gap:7px}
+.pos-receipt-actions .button {justify-content:center; background:#30294a; border-color:var(--pos-night-line); color:var(--pos-on-night)}
+.pos-start {min-height:360px; display:grid; place-content:center; justify-items:center; gap:10px; text-align:center;
+  border:1px solid var(--line); border-radius:var(--pos-radius); background:var(--surface); padding:20px}
+.pos-start p {color:var(--muted)}
+.pos-cart-jump {display:none; white-space:nowrap}
+@media (max-width:1050px) { .pos-products {grid-template-columns:1fr} }
+@media (max-width:760px) {
+  .pos-header {min-height:68px; padding:10px 12px} .pos-operator {display:none}
+  .pos-wrap {padding:12px} .pos-grid {grid-template-columns:minmax(0,1fr)} .pos-products {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pos-payment {position:static} .pos-cart-jump {display:inline-flex; gap:4px; align-items:center; font-weight:700; font-size:.8rem; color:var(--brand)}
+}
+@media (max-width:540px) {
+  .pos-products {grid-template-columns:1fr; max-height:209px} .pos-panel,.pos-payment {padding:12px}
+  .pos-search kbd {display:none} .pos-search-form {grid-template-columns:minmax(0,1fr) auto}
+  .pos-search-form .button {padding:7px; font-size:.75rem} .pos-header-actions .button {font-size:.73rem; padding:6px}
+  .pos-header h1 {font-size:1.04rem} .pos-mark {width:35px; height:35px}
+}

@@ -1,6 +1,7 @@
 import { token } from './auth.js'
 import { all, one, run, transaction, audit, insertId } from './db.js'
-import { button, card, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
+import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
+import { barcodeValue, fiscalReady, productFiscalFields, productProfile, saveProductProfile } from './product-fiscal.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const datetime = date => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(date)
 const paths = { estoque:'Estoque', financeiro:'Financeiro' }
@@ -9,33 +10,66 @@ const entryTypes = ['Receita','Despesa']
 const options = list => list.map(item=>[item,item])
 const amountField = label => field(label,'amount',{required:true,max:12,placeholder:'0,00'})
 const idempotency = () => `<input type="hidden" name="operation" value="${token()}">`
+const catalogAssets={styles:['/assets/product-catalog.css'],scripts:['/assets/product-catalog.js']}
+const productData=`SELECT p.id,p.name,p.sku,p.price,p.stock,p.gtin,f.profile FROM products p
+  LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=?`
+
+function productForm(ctx,root,product) {
+  const fiscal=ctx.company.role==='owner'&&!ctx.demo
+  const price=product?(product.price/100).toFixed(2).replace('.',','):''
+  return `<form id="cadastro-produto" method="post" class="stack product-form" action="${e(root+'/estoque'+(product?'/produto/'+product.id:''))}">${csrf(ctx)}
+    <input type="hidden" name="action" value="product">
+    ${fiscal?`<details class="product-xml" data-product-xml hidden><summary>Preencher com XML de NF-e do fornecedor</summary>
+      <p>Selecione um item da nota para copiar nome, código de barras, NCM, CEST e unidade. O XML fica no seu dispositivo.</p>
+      <label class="field"><span>Arquivo XML de NF-e</span><input type="file" accept=".xml,application/xml,text/xml" data-xml-file></label>
+      <label class="field" data-xml-choice hidden><span>Item da nota</span><select data-xml-item></select></label>
+      <button type="button" class="button secondary" data-xml-use hidden>Usar dados do item</button>
+      <p class="catalog-status" role="status" data-xml-status></p></details>`:''}
+    <fieldset class="stack"><legend>Identificação e venda</legend>
+      ${field('Nome','name',{required:true,max:90,value:product?.name})}
+      <div class="form-grid">${field('Código interno (SKU)','sku',{required:true,max:32,value:product?.sku})}
+      ${field('Código de barras (GTIN)','gtin',{max:14,value:product?.gtin,placeholder:'EAN, UPC ou GTIN'})}</div>
+      ${field('Preço de venda (R$)','amount',{required:true,max:12,placeholder:'0,00',value:price})}
+    </fieldset>
+    ${fiscal?productFiscalFields(JSON.parse(product?.profile||'{}'),root+'/estoque/ncm'):''}
+    ${button(product?'Salvar produto':'Cadastrar produto',product?'check':'plus')}
+  </form>`
+}
+
+export async function editProductPage(ctx,id,{missing}) {
+  const {db,company,url}=ctx
+  const root=ctx.base+'/empresa/'+company.slug
+  const product=await one(db,productData+' AND p.id=?',company.id,id)
+  if (!product) missing()
+  return shell(ctx,'Editar produto',headline('Editar produto',product.name,link('Voltar ao estoque',root+'/estoque','box'))+
+    flash(url.searchParams.has('salvo')?'Produto atualizado.':'')+card('Cadastro do produto',productForm(ctx,root,product)),catalogAssets)
+}
 
 export async function commercePage(ctx, path) {
   const {db, company, url}=ctx
   const id=company.id
   const root=ctx.base+'/empresa/'+company.slug
   let description, primary, secondary
-  const products=await all(db,'SELECT id,name,sku,price,stock FROM products WHERE company_id=? ORDER BY name',id)
-  const productField = list => field('Produto','product',{required:true,choices:list.map(p=>[p.id,`${p.name} · ${p.stock} disponível(is)`])})
-  const quantityField = label => field(label,'quantity',{type:'number',required:true})
   if (path==='estoque') {
+    const products=await all(db,productData+' ORDER BY p.name',id)
+    const fiscal=company.role==='owner'&&!ctx.demo
     const movements=await all(db,`SELECT m.*,p.name FROM stock_movements m JOIN products p ON p.company_id=m.company_id AND p.id=m.product_id
       WHERE m.company_id=? ORDER BY m.id DESC LIMIT 25`,id)
     description='Cadastre produtos, acompanhe quantidades e registre entradas.'
-    primary=card('Produtos cadastrados',products.length?dataTable(['Código','Produto','Preço','Quantidade'],products.map(p=>[
-      e(p.sku),e(p.name),e(currency(p.price)),p.stock
+    primary=card('Produtos cadastrados',products.length?dataTable(['Código','Produto','Preço','Saldo',...(fiscal?['Fiscal','']:[])],products.map(p=>[
+      `${e(p.sku)}${p.gtin?`<small>${e(p.gtin)}</small>`:''}`,e(p.name),e(currency(p.price)),p.stock,
+      ...(fiscal?[fiscalReady(JSON.parse(p.profile||'{}'))?chip('Completo','green'):chip('Pendente','amber'),
+        link('Editar',root+'/estoque/produto/'+p.id,'chevron')]:[])
     ])):empty('building','Nenhum produto','Cadastre o primeiro item para começar.'))+
       card('Movimentações recentes',movements.length?dataTable(['Produto','Quantidade','Origem','Data'],movements.map(m=>[
         e(m.name),m.delta>0?'+'+m.delta:m.delta,e(m.description),e(datetime(m.created_at))
       ])):empty('clock','Sem movimentações','As entradas e vendas aparecem aqui.'))
-    secondary=card('Cadastrar produto',`<form method="post" class="stack">${csrf(ctx)}
-      <input type="hidden" name="action" value="product">
-      ${field('Nome','name',{required:true,max:90})}${field('Código interno','sku',{required:true,max:32})}
-      ${amountField('Preço de venda (R$)')}${button('Cadastrar produto')}</form>`)
+    secondary=card('Cadastrar produto',productForm(ctx,root))
     if (products.length) {
       secondary+=card('Dar entrada no estoque',`<form method="post" class="stack">${csrf(ctx)}${idempotency()}
         <input type="hidden" name="action" value="entry">
-        ${productField(products)}${quantityField('Quantidade')}${button('Registrar entrada','check')}</form>`)
+        ${field('Produto','product',{required:true,choices:products.map(p=>[p.id,`${p.name} · ${p.stock} no estoque`])})}
+        ${field('Quantidade','quantity',{type:'number',required:true})}${button('Registrar entrada','check')}</form>`)
     }
   }
   if(path==='financeiro') {
@@ -52,8 +86,10 @@ export async function commercePage(ctx, path) {
       ${field('Descrição','description',{required:true,max:120})}${amountField('Valor (R$)')}
       ${field('Tipo','type',{required:true,choices:options(entryTypes)})}${button('Registrar lançamento')}</form>`)
   }
-  return shell(ctx,paths[path],headline(paths[path],description)+flash(url.searchParams.has('salvo')?'Operação registrada.':'')+
-    `<div class="form-grid"><div>${primary}</div><div>${secondary}</div></div>`)
+  return shell(ctx,paths[path],headline(paths[path],description,path==='estoque'?link('Cadastrar produto','#cadastro-produto','plus','primary'):'')+
+    flash(url.searchParams.has('salvo')?'Operação registrada.':'')+
+    `<div class="form-grid ${path==='estoque'?'stock-grid':''}"><div>${primary}</div><div>${secondary}</div></div>`,
+    path==='estoque'?catalogAssets:undefined)
 }
 
 function amount(value,error) {
@@ -67,19 +103,36 @@ function integer(value, error) {
   if (!/^\d{1,10}$/.test(value||'') || Number(value)<1) error('Informe uma quantidade inteira positiva ou selecione um produto.')
   return Number(value)
 }
-export async function commerceAction(ctx,path,{ value, select, bad, missing, conflict }) {
+export async function commerceAction(ctx,path,errors,productId=null) {
+  const {value,select,bad,missing,conflict,forbidden}=errors
   const {db,company,user,form}=ctx
   const id=company.id
   const now=Date.now()
   await transaction(db,async ()=>{
     const operation=form.get('operation')
-    const action=path==='estoque'?select(form,'action',['product','entry']):path
+    const action=productId?'product':path==='estoque'?select(form,'action',['product','entry']):path
     if (action==='product') {
+      const editing=Boolean(productId)
+      if (productId && company.role!=='owner') forbidden()
       const sku=value(form,'sku',32,true).toUpperCase()
-      if (await one(db,'SELECT 1 FROM products WHERE company_id=? AND sku=?',id,sku)) conflict('Este código interno já está em uso.')
-      const movementId=await insertId(db,'INSERT INTO products(company_id,name,sku,price,created_at) VALUES (?,?,?,?,?)',id,
-        value(form,'name',90,true),sku,amount(value(form,'amount',12,true),bad),now)
-      await audit(db,id,user.id,'Produto cadastrado',movementId)
+      const gtin=barcodeValue(form,errors)
+      const fiscal=productProfile(form,errors)
+      if (Object.keys(fiscal).length && (company.role!=='owner'||ctx.demo)) forbidden()
+      if (await one(db,`SELECT 1 FROM products WHERE company_id=? AND id<>? AND
+        (sku=? OR (gtin IS NOT NULL AND ltrim(gtin,'0') IN (?,?)) OR (?<>'' AND ltrim(sku,'0')=?))`,
+        id,productId||0,sku,sku.replace(/^0+/,''),gtin?.replace(/^0+/,'')||'',gtin||'',gtin?.replace(/^0+/,'')||'')) {
+        conflict('Este SKU ou código de barras já está em uso.')
+      }
+      const name=value(form,'name',90,true), price=amount(value(form,'amount',12,true),bad)
+      if (productId) {
+        if (!(await run(db,'UPDATE products SET name=?,sku=?,price=?,gtin=? WHERE company_id=? AND id=?',
+          name,sku,price,gtin,id,productId)).changes) missing()
+      } else {
+        productId=await insertId(db,'INSERT INTO products(company_id,name,sku,price,created_at,gtin) VALUES (?,?,?,?,?,?)',
+          id,name,sku,price,now,gtin)
+      }
+      if (company.role==='owner'&&!ctx.demo) await saveProductProfile(db,id,productId,fiscal)
+      await audit(db,id,user.id,editing?'Produto atualizado':'Produto cadastrado',productId)
       return
     }
     if (!/^[\w-]{43}$/.test(operation||'')) bad('Recarregue o formulário e tente novamente.')

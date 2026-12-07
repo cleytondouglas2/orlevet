@@ -1,6 +1,10 @@
 const icons = {
   box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10M8 5l9 4"/>',
   cart: '<circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 4h3l3 12h11l2-8H6"/>',
+  barcode: '<path d="M3 9V5h4m10 0h4v4m0 6v4h-4m-10 0H3v-4M7 9v6m3-6v6m4-6v6m3-6v6"/>',
+  minus: '<path d="M5 12h14"/>',
+  trash: '<path d="M4 7h16m-10 0V4h4v3m4 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+  credit: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h3"/>',
   wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 8h16m2 4h-5a2 2 0 1 0 0 4h5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15h2m4 0h2"/>',
@@ -48,15 +52,17 @@ export const card = (title, inside, subtitle='') => `<section class="card sectio
 export const dataTable = (heads, rows) => `<div class="table-scroll"><table><thead><tr>${heads.map(h=>`<th scope="col">${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
 export const flash = (message, cls='good') => message ? `<div class="notice ${cls}" role="status">${e(message)}</div>` : ''
 
-export function layout(title, inside, { publicPage = false } = {}) {
+export function layout(title, inside, { publicPage = false, styles = [], scripts = [] } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=2">
-  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=2"></script><title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
+  ${styles.map(path=>`<link rel="stylesheet" href="${e(path)}">`).join('')}
+  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=2"></script>
+  ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}<title>${e(title)} · Orlevet</title></head><body>${inside}</body></html>`
 }
 
 const navItem = (label, symbol, href, ctx) => `<a title="${e(label)}" ${ctx.url.pathname===href?'class="active" aria-current="page"':''} href="${href}">${icon(symbol)}<span>${e(label)}</span></a>`
 
-export function shell(ctx, title, content) {
+export function shell(ctx, title, content, assets) {
   const {base, company, user} = ctx
   const root = company ? `${base}/empresa/${company.slug}` : base
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
@@ -92,7 +98,7 @@ export function shell(ctx, title, content) {
     <div class="toolbar"><button class="search-trigger" type="button" data-search>${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
     <main id="main" class="content">${ctx.demo?`<div class="demo-label"><span><i></i> Modo demonstração · dados fictícios</span><div class="demo-actions"><a href="${ctx.base+(user.superadmin?'/como-empresa':'/como-admin')}">${user.superadmin?'Ver painel da empresa':'Ver superadmin'} ${icon('diagonal')}</a><a href="/">Acessar minha conta ${icon('diagonal')}</a></div></div>`:''}${content}<footer>Orlevet <span>Gestão veterinária e pet shop</span></footer></main></div>
     <dialog id="quick-search"><form method="dialog"><button class="icon-button" aria-label="Fechar busca">×</button></form><label class="field"><span>Buscar páginas</span><input type="search" placeholder="Ex.: agenda, tutores…" id="quick-input"></label><div id="quick-results"></div></dialog>
-  </div>`)
+  </div>`,assets)
 }
 
 export function login(ctx, { activation = false, error = '', invalid = false, email = '' } = {}) {

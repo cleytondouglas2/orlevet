@@ -21,7 +21,7 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 
 - Em **Agenda**, escolha a data e registre paciente, serviço, profissional e horário de Brasília. A navegação é diária. O sistema bloqueia agendamentos ativos simultâneos para o mesmo texto de profissional e horário. Atualize o andamento na lista.
 - Em **Pacientes**, o profissional autorizado com CRMV pode abrir **Prontuário**, salvar um rascunho e finalizar o registro. A versão final fica protegida. Registre novas informações em **Complementação**. O portal do tutor, nesta versão, exibe seus animais e os atendimentos vinculados.
-- Em **Estoque**, cadastre um produto e registre entradas. Em **PDV**, registre um pagamento recebido por fora do sistema para efetuar baixa de quantidade e lançar a receita em caixa. A venda atual contempla uma linha de produto. O administrador da empresa consulta o caixa e lança receitas e despesas manuais em **Financeiro**.
+- Em **Estoque**, cadastre produtos e registre entradas. O administrador da empresa consulta o caixa e lança receitas e despesas manuais em **Financeiro**.
 
 ## Interface e demonstração
 
@@ -31,7 +31,9 @@ Em **Demonstração**, alterne entre **Ver superadmin** e **Ver painel da empres
 
 ## Vendas e retaguarda
 
-Em **Vendas**, consulte o faturamento líquido, a quantidade de vendas e os descontos do dia. No **PDV**, inicie ou retome um carrinho, adicione os produtos por lista ou código interno e informe a quantidade. Cada item traz seu preço, desconto autorizado e total. A identidade segue a marca da empresa e o nome do caixa pode ser definido em **Retaguarda**.
+Em **Vendas**, consulte o faturamento líquido, a quantidade de vendas e os descontos do dia. No **PDV**, inicie ou retome uma venda. Leia o código de barras com um leitor que envia Enter, digite um SKU ou escolha o produto na busca por nome. Uma nova leitura soma uma unidade. Ajuste quantidades pelos botões da linha. **F2** volta à busca e **F4** vai às formas de pagamento. A identidade segue a marca da empresa e o nome do caixa pode ser definido em **Retaguarda**.
+
+Selecione a forma do pagamento já recebido para fechar a venda. Em dinheiro, preencha o valor recebido para calcular o troco. O PDV registra o pagamento e efetua a baixa de estoque na finalização.
 
 Para conceder desconto, o operador informa o valor total a deduzir daquela linha e uma justificativa. O administrador e os profissionais com acesso à retaguarda podem autorizar ou recusar em **Retaguarda**. A venda só finaliza quando todos os pedidos pendentes forem decididos. Estoque, receita e histórico são registrados juntos. Em **Equipe e acessos**, o administrador pode conceder e revogar a permissão de retaguarda de um profissional.
 
@@ -39,6 +41,8 @@ Para conceder desconto, o operador informa o valor total a deduzir daquela linha
 
 O administrador da empresa configura o emitente em **NF-e e NFC-e**. Informe os dados cadastrais e fiscais, o ID da empresa e o token de gestão de uma conta ativa na Focus NFe, o certificado A1 em PFX/P12 e sua senha. Cadastre o CSC e seu identificador em cada ambiente para NFC-e, e escolha a série e o número inicial por modelo e ambiente. Grave e use **Sincronizar certificado e CSC** para enviar a configuração ao provedor. O envio fica restrito ao CNPJ conferido na conta do provedor.
 
-Configure a classificação de cada produto com seu responsável fiscal. A tela permite NCM, CFOP interno, CEST, unidade, origem, CST ou CSOSN e parâmetros de ICMS, PIS e COFINS. O fluxo atende vendas presenciais internas de mercadorias, sem frete e sem ICMS-ST destacado que aumente o total. Para NF-e, informe a identificação e o endereço do destinatário. Use uma série e numeração compatíveis com as notas já emitidas pela empresa.
+O administrador pode preencher a classificação e os tributos no próprio cadastro do produto em **Estoque**. Consulte por código ou descrição na tabela gratuita do [Classif/Siscomex](https://portalunico.siscomex.gov.br/classif/) ou escolha um item do XML da NF-e do fornecedor para preencher identificação, GTIN, NCM, CEST e unidade quando constarem na nota. O XML é lido no navegador e a consulta NCM usa uma cópia datada da tabela oficial com atualização automática em segundo plano.
 
-Em uma venda finalizada, abra **Emitir documento fiscal**, escolha o modelo e o ambiente. Valide as operações em homologação antes de confirmar emissões de produção. A emissão reserva uma referência própria para evitar envio duplicado. Se o retorno for incerto, use **Consultar SEFAZ** no módulo fiscal para verificar a referência. Após uma rejeição confirmada, corrija os dados e transmita novamente para reaproveitar a mesma referência e número. XML e DANFE ficam disponíveis após confirmação do provedor. A integração depende de conta ativa e credenciamento fiscal por empresa.
+Revise a classificação e configure CFOP interno, CEST quando aplicável, origem, CST ou CSOSN e os parâmetros de ICMS, PIS e COFINS com o responsável fiscal. A tabela NCM fornece classificação e descrição. O [CONFAZ](https://www.confaz.fazenda.gov.br/legislacao/convenios/2018/CV142_18) publica anexos de CEST por segmento. Para emitir, complete o cadastro fiscal de cada produto da venda. O fluxo atual atende vendas presenciais internas de mercadorias, sem frete e sem ICMS-ST destacado que aumente o total. Para NF-e, informe a identificação e o endereço do destinatário. Use uma série e numeração compatíveis com as notas já emitidas pela empresa.
+
+Em uma venda finalizada, abra **Emitir NF-e ou NFC-e**, escolha o modelo e o ambiente. Valide as operações em homologação antes de confirmar emissões de produção. A emissão reserva uma referência própria para evitar envio duplicado. Se o retorno for incerto, use **Consultar SEFAZ** no módulo fiscal para verificar a referência. Após uma rejeição confirmada, corrija os dados e transmita novamente para reaproveitar a mesma referência e número. XML e DANFE ficam disponíveis após confirmação do provedor. A integração depende de conta ativa e credenciamento fiscal por empresa.

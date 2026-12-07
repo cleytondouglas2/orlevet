@@ -1,0 +1,20 @@
+.product-form fieldset { margin:0; padding:14px; min-width:0; border:1px solid var(--line); border-radius:12px }
+.product-form legend,.product-fiscal legend { font-weight:750; padding:0 6px }
+.product-fiscal p,.product-xml p { margin:0; color:var(--muted); font-size:13px; line-height:1.5 }
+.product-fiscal .form-grid { gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.product-fiscal details summary,.product-xml summary { cursor:pointer; font-weight:650; color:var(--brand) }
+.product-xml { padding:11px 14px; border-radius:10px; background:var(--soft) }
+.product-xml:not([hidden]) { display:block }
+.product-xml[open] > :not(summary) { margin-top:9px }
+.product-xml [hidden],.fiscal-lookup[hidden] { display:none }
+.product-xml input[type=file] { max-width:100% }
+.fiscal-lookup { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px }
+.fiscal-lookup .catalog-status,.ncm-results { grid-column:1 / -1 }
+.ncm-results { display:grid; gap:5px; max-height:16rem; overflow:auto }
+.ncm-results button { display:block; width:100%; background:var(--surface); border:1px solid var(--line); padding:8px; border-radius:8px; color:var(--ink); text-align:left; cursor:pointer }
+.ncm-results button:hover { border-color:var(--brand) }
+.ncm-results strong { margin-right:6px; color:var(--brand); font-variant-numeric:tabular-nums }
+.fiscal-source a { color:var(--brand); text-decoration:underline }
+.stock-grid { grid-template-columns:minmax(0,1fr) minmax(360px,.9fr) }
+@media (max-width:1040px) { .stock-grid { grid-template-columns:minmax(0,1fr) } }
+@media (max-width:560px) { .product-fiscal .form-grid,.fiscal-lookup { grid-template-columns:minmax(0,1fr) } }

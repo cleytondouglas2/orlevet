@@ -7,11 +7,12 @@ import { admin, adminCompany, agenda, auditPage, brandSettings, clients, dashboa
 import { e, layout, link, login, publicSite, shell } from './view.js'
 import { seedDemo } from './seed.js'
 import { clinicalFields, recordsPage } from './records.js'
-import { commerceAction, commercePage } from './commerce.js'
-import { salesAction, salesPage } from './sales.js'
+import { commerceAction, commercePage, editProductPage } from './commerce.js'
+import { pdvProducts, salesAction, salesPage } from './sales.js'
 import { fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
 import { landingPage } from './landing.js'
+import { findNcm } from './ncm.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -23,6 +24,8 @@ const fixtureTypes = new Map([
   ['/assets/icon-192.png','image/png'], ['/assets/icon-512.png','image/png'],
   ['/assets/landing.css','text/css; charset=utf-8'], ['/assets/orlevet-veterinaria.webp','image/webp'],
   ['/assets/landing-display.woff2','font/woff2'], ['/assets/landing-body.woff2','font/woff2'],
+  ['/assets/product-catalog.css','text/css; charset=utf-8'], ['/assets/product-catalog.js','text/javascript; charset=utf-8'],
+  ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
   ['/manifest.webmanifest','application/manifest+json'], ['/sw.js','text/javascript; charset=utf-8']
 ])
 const assets = new Map([...fixtureTypes].map(([path,type])=>[
@@ -281,12 +284,35 @@ async function companyRoutes(ctx,path) {
     forbidden()
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric}
+  if (path==='estoque/ncm' && method==='GET') {
+    if (role!=='owner'||ctx.demo) forbidden()
+    const query=(url.searchParams.get('q')||'').trim()
+    if (query.length<2 || query.length>100) return reply(ctx,400,'{}','application/json')
+    return reply(ctx,200,JSON.stringify(findNcm(query)),'application/json')
+  }
+  const productEdit=path.match(/^estoque\/produto\/(\d+)$/)
+  if (productEdit) {
+    if (role!=='owner') forbidden()
+    const key=numeric(productEdit[1])
+    if (method==='GET') return html(ctx,await editProductPage(ctx,key,errors))
+    await commerceAction(ctx,'estoque',errors,key)
+    return redirect(ctx,root+'/'+path+'?salvo')
+  }
   if (method==='GET' && ['vendas','pdv','retaguarda'].includes(path)) return html(ctx,await salesPage(ctx,path,null,errors))
+  if (path==='pdv/produtos' && method==='GET') {
+    const query=(url.searchParams.get('q')||'').trim()
+    if (query.length>90) return reply(ctx,400,'[]','application/json')
+    return reply(ctx,200,JSON.stringify(await pdvProducts(ctx,query)),'application/json')
+  }
   const cart=path.match(/^pdv\/carrinho\/(\d+)$/)
   if (cart) {
     const key=numeric(cart[1])
     if (method==='GET') return html(ctx,await salesPage(ctx,'pdv',key,errors))
-    return redirect(ctx,await salesAction(ctx,'cart',key,errors))
+    try { return redirect(ctx,await salesAction(ctx,'cart',key,errors)) }
+    catch (error) {
+      if (!(error instanceof RequestError) || ![400,409].includes(error.status)) throw error
+      return reply(ctx,error.status,await salesPage(ctx,'pdv',key,errors,error.message))
+    }
   }
   const review=path.match(/^retaguarda\/(configurar|\d+)$/)
   if (method==='POST' && path==='pdv/novo') return redirect(ctx,await salesAction(ctx,'novo',null,errors))
@@ -327,7 +353,7 @@ async function companyRoutes(ctx,path) {
   if (['estoque','pdv','financeiro'].includes(path)) {
     if (path==='financeiro' && role!=='owner') forbidden()
     if (method==='GET') return html(ctx,await commercePage(ctx,path))
-    await commerceAction(ctx,path,{value,select,bad,missing,conflict})
+    await commerceAction(ctx,path,errors)
     return redirect(ctx,root+'/'+path+'?salvo')
   }
   const clinical=path.match(/^prontuario\/(\d+)(?:\/(\d+)(\/complementar)?)?$/)

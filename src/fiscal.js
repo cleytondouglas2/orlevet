@@ -4,6 +4,7 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 import { FiscalProviderError } from './fiscal-provider.js'
 import { money } from './sales.js'
+import { fiscalReady, productFiscalFields, productProfile, saveProductProfile } from './product-fiscal.js'
 
 const environments=['homologacao','producao']
 const models=['nfce','nfe']
@@ -15,19 +16,6 @@ const issuerFields=[
   ['logradouro','Logradouro',60],['numero','Número',10],['bairro','Bairro',60],
   ['municipio','Município',60],['cep','CEP',9]
 ]
-const productFields=[
-  ['codigo_ncm','NCM',8],['cfop','CFOP de venda interna',4],['codigo_cest','CEST (quando aplicável)',7],
-  ['unidade_comercial','Unidade comercial',6],['icms_origem','Origem do ICMS',1],
-  ['icms_situacao_tributaria','CST ou CSOSN do ICMS',3],
-  ['pis_situacao_tributaria','CST do PIS',2],['cofins_situacao_tributaria','CST da COFINS',2]
-]
-const taxAmountFields=new Set([
-  'icms_base_calculo','icms_aliquota','icms_valor','icms_modalidade_base_calculo','icms_reducao_base_calculo',
-  'icms_margem_valor_adicionado_st','icms_modalidade_base_calculo_st','icms_reducao_base_calculo_st',
-  'icms_base_calculo_st','icms_aliquota_st','icms_valor_st','icms_aliquota_credito_simples','icms_valor_credito_simples',
-  'pis_base_calculo','pis_aliquota_porcentual','pis_valor','cofins_base_calculo','cofins_aliquota_porcentual',
-  'cofins_valor','valor_total_tributos'
-])
 const statuses={
   transmitindo:'Em transmissão',processando_autorizacao:'Em processamento',autorizado:'Autorizada',
   erro_autorizacao:'Rejeitada pela SEFAZ',cancelado:'Cancelada',rejeitado:'Rejeitada pela API',indeterminado:'Aguardando consulta'
@@ -133,6 +121,7 @@ function documentTable(ctx,root,docs) {
 
 export async function fiscalPage(ctx, path, id, errors) {
   const root=rootFor(ctx)
+  const stock=ctx.base+'/empresa/'+ctx.company.slug+'/estoque'
   const {db,company}=ctx
   const message=flash(ctx.url.searchParams.has('salvo')?'Operação registrada.':'')
   if (path==='produto') {
@@ -141,11 +130,9 @@ export async function fiscalPage(ctx, path, id, errors) {
     if (!product) errors.missing()
     const profile=JSON.parse(product.profile||'{}')
     return shell(ctx,'Fiscal',headline('Cadastro fiscal do produto',product.name,link('Voltar ao fiscal',root,'chevron'))+message+
-      card('Dados tributários',formOf(ctx,root+'/produto/'+id,productFields.map(([key,label,max])=>field(label,key,{
-        max,required:key!=='codigo_cest',value:profile[key]
-      })).join('')+field('Parâmetros adicionais de ICMS, PIS e COFINS (JSON)','extras',{multiline:true,max:2600,
-        value:profile.extras?JSON.stringify(profile.extras,null,2):'',
-        placeholder:'Campos da Focus NFe, por exemplo icms_aliquota e icms_base_calculo'})+button('Salvar dados fiscais','check'))))
+      card('Dados tributários',formOf(ctx,root+'/produto/'+id,productFiscalFields(profile,stock+'/ncm')+
+        button('Salvar dados fiscais','check'))),
+      {styles:['/assets/product-catalog.css'],scripts:['/assets/product-catalog.js']})
   }
   if (path==='venda') {
     const sale=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=? AND closed_at IS NOT NULL',company.id,id)
@@ -169,37 +156,20 @@ export async function fiscalPage(ctx, path, id, errors) {
       card('Emitir NF-e ou NFC-e',form)+card('Documentos da venda',documentTable(ctx,root,docs)))
   }
   const settings=await loadSettings(ctx)
-  const products=await all(db,`SELECT p.id,p.name,p.sku,f.product_id AS configured FROM products p
+  const products=await all(db,`SELECT p.id,p.name,p.sku,f.profile FROM products p
     LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=? ORDER BY p.name`,company.id)
   const docs=await all(db,'SELECT * FROM fiscal_documents WHERE company_id=? ORDER BY id DESC LIMIT 30',company.id)
   return shell(ctx,'Fiscal',headline('NF-e e NFC-e','Configure o emitente e os tributos antes de transmitir notas das vendas.')+message+
     `<div class="form-grid"><div>${card('Documentos transmitidos',documentTable(ctx,root,docs))}
     ${card('Cadastro fiscal dos produtos',products.length?dataTable(['Produto','Código','Situação',''],products.map(p=>[
-      e(p.name),e(p.sku),p.configured?chip('Configurado','green'):chip('Pendente','amber'),link('Configurar',root+'/produto/'+p.id,'settings')
+      e(p.name),e(p.sku),fiscalReady(JSON.parse(p.profile||'{}'))?chip('Completo','green'):chip('Pendente','amber'),
+      link('Editar produto',stock+'/produto/'+p.id,'settings')
     ])):empty('box','Nenhum produto','Cadastre produtos no estoque e informe a classificação fiscal.'))}</div>
     <div>${card('Focus NFe',`<p>${settings?.synced_at?'Configuração sincronizada com a Focus NFe.':'Aguardando sincronização do emitente.'}</p>
     ${settings?actionOf(ctx,root+'/sincronizar','Sincronizar certificado e CSC'):''}`)}
     ${card('Configuração fiscal da empresa',setupForm(ctx,root,settings))}</div></div>`)
 }
 
-function productProfile(form,{value,bad}) {
-  const profile=Object.fromEntries(productFields.map(([name,label,max])=>[name,value(form,name,max,name!=='codigo_cest')]))
-  if (!/^\d{8}$/.test(profile.codigo_ncm) || !/^5\d{3}$/.test(profile.cfop) ||
-      (profile.codigo_cest && !/^\d{7}$/.test(profile.codigo_cest)) ||
-      !/^[0-8]$/.test(profile.icms_origem) || !/^\d{2,3}$/.test(profile.icms_situacao_tributaria) ||
-      !/^\d{2}$/.test(profile.pis_situacao_tributaria) || !/^\d{2}$/.test(profile.cofins_situacao_tributaria))
-    bad('Revise NCM, CFOP interno, CEST, origem e as situações tributárias.')
-  const extras=value(form,'extras',2600)
-  if (extras) {
-    let parsed
-    try { parsed=JSON.parse(extras) } catch { bad('Informe um JSON válido para os tributos adicionais.') }
-    if (!parsed || typeof parsed!=='object' || Array.isArray(parsed) ||
-        Object.entries(parsed).some(([key,item])=>!taxAmountFields.has(key)||typeof item!=='number'||!Number.isFinite(item)||item<0||item>999999999))
-      bad('Use somente os campos numéricos de tributos compatíveis com o módulo.')
-    profile.extras=parsed
-  }
-  return profile
-}
 function invoicePayload(form,sale,items,profile,model,environment,series,number,{value,select,bad}) {
   const cpfCnpj=documentValue(value(form,'buyer_id',18,model==='nfe'))
   if (cpfCnpj && !validCpf(cpfCnpj) && !validCnpj(cpfCnpj)) bad('Informe um CPF ou CNPJ válido para o destinatário.')
@@ -274,8 +244,7 @@ export async function fiscalAction(ctx,path,id,errors) {
     const profile=productProfile(form,errors)
     await transaction(db,async()=>{
       if (!await one(db,'SELECT 1 FROM products WHERE company_id=? AND id=?',company.id,id)) missing()
-      await run(db,`INSERT INTO fiscal_products VALUES (?,?,?) ON CONFLICT(company_id,product_id) DO UPDATE SET profile=excluded.profile`,
-        company.id,id,JSON.stringify(profile))
+      await saveProductProfile(db,company.id,id,profile)
       await audit(db,company.id,user.id,'Tributação de produto configurada',id)
     })
     return root+'/produto/'+id+'?salvo'
@@ -395,7 +364,7 @@ export async function fiscalAction(ctx,path,id,errors) {
       FROM sales s JOIN sales_cart_items p ON p.company_id=s.company_id AND p.cart_id=s.cart_id AND p.product_id=s.product_id AND p.removed_at IS NULL
       LEFT JOIN fiscal_products f ON f.company_id=s.company_id AND f.product_id=s.product_id
       WHERE s.company_id=? AND s.cart_id=? ORDER BY s.id`,company.id,id)
-    if (!items.length || items.some(i=>!i.tax)) conflict('Cadastre os dados fiscais de todos os produtos da venda.')
+    if (!items.length || items.some(i=>!i.tax || !fiscalReady(JSON.parse(i.tax)))) conflict('Complete os dados fiscais de todos os produtos da venda no estoque.')
     const {profile}=settings
     const series=existing?.series ?? profile['serie_'+model+'_'+environment]
     const seq=await one(db,`SELECT COALESCE(MAX(number),0) AS last FROM fiscal_documents WHERE issuer=? AND environment=? AND model=? AND series=?`,

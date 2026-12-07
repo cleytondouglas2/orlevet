@@ -364,3 +364,47 @@ test('fiscal configuration is scoped and encrypted and both models transmit with
   assert.equal(xml.status,200)
   assert.equal(xml.text,'<nfe/>')
 })
+
+test('stock captures fiscal fields and the redesigned PDV handles barcode scans and cash change',async ()=>{
+  const stock=b+'/estoque'
+  const catalog=await get(stock+'/ncm?q=2309.10.00',bSession)
+  assert.equal(catalog.status,200)
+  assert.equal(JSON.parse(catalog.text).results[0].code,'23091000')
+  assert.match(JSON.parse(catalog.text).results[0].description,/cães ou gatos/)
+  assert.equal((await get(a+'/estoque/ncm?q=23091000',staffSession)).status,403)
+  const barcode='7891234567895'
+  const draft={action:'product',name:'Ração de teste',sku:'BETA-PDV',amount:'20,00',gtin:barcode,codigo_ncm:'2309.10.00'}
+  assert.match((await get(stock,bSession)).text,/Consultar tabela oficial do Siscomex/)
+  assert.equal((await submit(stock,{...draft,gtin:'7891234567890'},bSession)).status,400)
+  assert.equal((await submit(stock,draft,bSession)).status,303)
+  const product=await one(db,"SELECT id,company_id FROM products WHERE sku='BETA-PDV'")
+  const edit=stock+'/produto/'+product.id
+  assert.equal((await get(a+'/estoque/produto/'+product.id,aSession)).status,404)
+  assert.match((await get(stock,bSession)).text,/Pendente/)
+  assert.equal((await submit(stock,{...draft,sku:'BETA-DUP',gtin:'0'+barcode},bSession)).status,409)
+  assert.equal((await submit(edit,{...draft,cfop:'5102',unidade_comercial:'UN',icms_origem:'0',
+    icms_situacao_tributaria:'102',pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'},bSession)).status,303)
+  const profile=JSON.parse((await one(db,'SELECT profile FROM fiscal_products WHERE product_id=?',product.id)).profile)
+  assert.equal(profile.codigo_ncm,'23091000')
+  assert.equal(profile.cfop,'5102')
+  assert.match((await get(stock,bSession)).text,/Completo/)
+  await submit(stock,{action:'entry',product:product.id,quantity:5,operation:'z'.repeat(43)},bSession)
+
+  const list=await get(b+'/pdv/produtos?q='+barcode,bSession)
+  assert.equal(JSON.parse(list.text)[0].id,product.id)
+  assert.deepEqual(JSON.parse((await get(a+'/pdv/produtos?q='+barcode,aSession)).text),[])
+  const opened=await submit(b+'/pdv/novo',{},bSession,b+'/pdv')
+  const cart=opened.response.headers.get('location')
+  assert.match((await get(cart,bSession)).text,/Lançar código/)
+  const scan={action:'add',sku:barcode,quantity:1,operation:'a'.repeat(43)}
+  assert.equal((await submit(cart,scan,bSession)).status,303)
+  assert.equal((await submit(cart,scan,bSession)).status,303)
+  assert.equal((await submit(cart,{...scan,sku:'0'+barcode,operation:'b'.repeat(43)},bSession)).status,303)
+  const item=await one(db,'SELECT id,quantity FROM sales_cart_items WHERE product_id=?',product.id)
+  assert.equal(item.quantity,2)
+  assert.equal((await submit(cart,{action:'quantity',item:item.id,quantity:3},bSession)).status,303)
+  assert.equal((await submit(cart,{action:'close',tender:'01',cash_received:'50,00'},bSession)).status,400)
+  assert.equal((await submit(cart,{action:'close',tender:'01',cash_received:'100,00'},bSession)).status,303)
+  assert.match((await get(cart,bSession)).text,/Troco<\/dt><dd>R\$\s40,00/)
+  assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',product.id)).stock,2)
+})
