@@ -89,7 +89,10 @@ export async function casePage(ctx,id,errors) {
     internal+(item.kind==='lab'&&!stages.includes(flow.stages.length-1)?'':publish)+button('Atualizar etapa','arrow')))+
     card('Registrar acompanhamento',startForm(ctx,base+'/anotar',internal+(item.kind==='lab'?'':publish)+button('Salvar acompanhamento','check'))+
       `<details class="ext-cancel"><summary>Cancelar atendimento</summary>${startForm(ctx,base+'/cancelar',field('Motivo do cancelamento','internal_note',{max:1600,multiline:true,required:true})+button('Confirmar cancelamento','x'))}</details>`)
-  return shell(ctx,flow.name,headline(item.title,item.pet+(item.space?' · '+item.space:''),link('Ficha do paciente',root+'/paciente/'+item.pet_id,'paw'))+
+  const patient=ctx.company.crmv&&item.kind==='hospital'?
+    link('Central veterinária',careRoot(ctx)+'/veterinaria/paciente/'+item.pet_id+'?internacao='+item.id,'activity','primary'):
+    link('Ficha do paciente',root+'/paciente/'+item.pet_id,'paw')
+  return shell(ctx,flow.name,headline(item.title,item.pet+(item.space?' · '+item.space:''),patient)+
     saved(ctx)+card('Etapas',state(item)+timeline)+`<div class="ext-split"><div>${log}</div><div>${actions}</div></div>`,extensionAssets)
 }
 
@@ -132,16 +135,16 @@ export async function patientCarePage(ctx,petId,errors) {
   const weightForm=tutor?'':card('Registrar pesagem',startForm(ctx,base+'/pesagem',
     field('Peso (kg)','weight',{required:true,max:10,inputmode:'decimal',placeholder:'4,250'})+
     field('Data da pesagem','measured_on',{type:'date',required:true,value:dateKey()})+button('Salvar pesagem','check')))
-  const vaccineForm=tutor||!ctx.company.crmv?'':card('Registrar vacina',startForm(ctx,base+'/vacina',
+  const vaccineForm=tutor||!ctx.company.crmv?'':'<div id="vacinas">'+card('Registrar vacina',startForm(ctx,base+'/vacina',
     field('Vacina','name',{required:true,max:100})+field('Fabricante','manufacturer',{required:true,max:90})+
     field('Lote','batch',{required:true,max:50})+field('Validade do lote','expires_on',{type:'date',required:true})+
     field('Aplicada em','applied_on',{type:'date',required:true,value:dateKey()})+
-    field('Próximo reforço','due_on',{type:'date'})+button('Registrar aplicação','shield')))
+    field('Próximo reforço','due_on',{type:'date'})+button('Registrar aplicação','shield')))+'</div>'
   const newest=weights[0]
   const older=weights[1]
   const variation=newest&&older?newest.grams-older.grams:null
   const actions=tutor?link('Meus animais',careRoot(ctx),'paw'):
-    `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Prontuário',careRoot(ctx)+'/prontuario/'+pet.id,'file'):''}`
+    `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+pet.id,'activity'):''}`
   return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),`<div class="ext-heading-actions">${actions}</div>`)+saved(ctx)+
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
     <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div></div>`+

@@ -745,3 +745,134 @@ test('public catalogue opt-in and pickup requests flow through the authorized PD
   assert.equal((await act(orders+'/'+order.id+'/entregar',{},staffSession,orders)).status,303)
   assert.match((await get(portal,tutorSession)).text,/Retirado/)
 })
+
+function veterinaryTime(offsetMinutes) {
+  return new Date(Date.now()+(offsetMinutes-180)*60000).toISOString().slice(0,16)
+}
+
+test('veterinary patient view links consultation, private alerts, vitals, vaccination and medication administration',async ()=>{
+  const vet=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const consult=(await one(db,'SELECT id FROM appointments WHERE company_id=? AND pet_id=? ORDER BY id DESC LIMIT 1',company,carePet)).id
+  const root=a+'/veterinaria'
+  const patient=root+'/paciente/'+carePet
+  const context=patient+'?consulta='+consult
+  assert.equal((await get(root,staffSession)).status,403)
+  assert.equal((await get(root,tutorSession)).status,403)
+  assert.equal((await get(root+'/contagem',aSession)).status,403)
+  assert.equal((await get(b+'/veterinaria/paciente/'+carePet,vet)).status,404)
+  const search=await get(root+'?q=Avel%C3%A3',vet)
+  assert.match(search.text,/Avelã/)
+  assert.match(search.text,/Horários de medicação/)
+  assert.match((await get(context,vet)).text,/Carteira de vacinação/)
+  assert.match((await get(context,vet)).text,/Antirrábica/)
+
+  const card=a+'/prontuario/'+carePet
+  const newRecord=await submit(card,{complaint:'Reavaliação vinculada à consulta',appointment:consult},vet,card+'?consulta='+consult)
+  assert.equal(newRecord.status,303)
+  const reference=(await one(db,'SELECT appointment_id FROM clinical_record_contexts WHERE company_id=? AND pet_id=?',company,carePet))
+  assert.equal(reference.appointment_id,consult)
+  assert.match((await get(newRecord.response.headers.get('location'),vet)).text,/Consulta · Retorno/)
+  const invalidConsult=(await one(db,'SELECT id FROM appointments WHERE company_id=? AND pet_id<>? LIMIT 1',company,carePet)).id
+  assert.equal((await get(patient+'?consulta='+invalidConsult,vet)).status,404)
+
+  const notes={kind:'allergy',title:'Reação a componente fictício',details:'Registro clínico interno da Avelã'}
+  assert.equal((await act(patient+'/alerta',notes,staffSession,a+'/cuidados')).status,403)
+  assert.equal((await act(patient+'/alerta',notes,vet,context)).status,303)
+  const alert=(await one(db,'SELECT id FROM clinical_flags WHERE company_id=? AND pet_id=?',company,carePet)).id
+  assert.match((await get(patient,vet)).text,/Reação a componente fictício/)
+  assert.doesNotMatch((await get(a+'/meus-animais/'+carePet,tutorSession)).text,/Registro clínico interno/)
+  assert.equal((await act(patient+'/alerta/'+alert+'/encerrar',{reason:'Registro revisto pelo veterinário.'},vet,patient)).status,303)
+  assert.match((await get(patient,vet)).text,/Alertas encerrados/)
+  const observation={observed_at:veterinaryTime(-1),appointment:consult,temperature:'38,4',heart_rate:'100',respiratory_rate:'20',
+    systolic:'123',diastolic:'76',oxygen:'99',pain:'2',weight:'4,5',notes:'Medições do dia na consulta.'}
+  assert.equal((await act(patient+'/evolucao',{...observation,diastolic:'150'},vet,context)).status,400)
+  assert.equal((await act(patient+'/evolucao',observation,vet,context)).status,303)
+  const measurement=await one(db,'SELECT * FROM clinical_observations WHERE company_id=? AND pet_id=?',company,carePet)
+  assert.equal(measurement.temp_tenths,384)
+  assert.equal(measurement.appointment_id,consult)
+  assert.equal(measurement.weight_grams,4500)
+  assert.match((await get(patient,vet)).text,/123\/76 mmHg/)
+  assert.match((await get(a+'/cuidados/paciente/'+carePet,staffSession)).text,/4,5 kg/)
+
+  const ordered={appointment:consult,setting:'clinic',category:'dewormer',name:'Produto fictício de teste',dose:'Dose preenchida para teste',
+    route:'oral',instructions:'Anotação fictícia do veterinário',schedule:'interval',first_at:veterinaryTime(-15),hours:'1',count:'2'}
+  assert.equal((await act(patient+'/prescricao',ordered,staffSession,a+'/cuidados')).status,403)
+  assert.equal((await act(patient+'/prescricao',{...ordered,appointment:invalidConsult},vet,context)).status,404)
+  const createToken=nextOp()
+  await Promise.all([act(patient+'/prescricao',ordered,vet,context,createToken),act(patient+'/prescricao',ordered,vet,context,createToken)])
+  const plans=await all(db,'SELECT * FROM medication_plans WHERE company_id=? AND pet_id=?',company,carePet)
+  assert.equal(plans.length,1)
+  const plan=plans[0]
+  assert.equal(plan.category,'dewormer')
+  const slots=await all(db,'SELECT id,scheduled_at FROM medication_slots WHERE company_id=? AND plan_id=? ORDER BY scheduled_at',company,plan.id)
+  assert.equal(slots.length,2)
+  assert.equal(slots[1].scheduled_at-slots[0].scheduled_at,3600000)
+
+  const summary=JSON.parse((await get(root+'/contagem',vet)).text)
+  assert.deepEqual(summary,{late:1,soon:1,upcoming:1})
+  assert.match((await get(root+'/alertas',vet)).text,/Produto fictício de teste/)
+  assert.match((await get(patient,vet)).text,/Vermífugo/)
+  const planPath=patient+'/medicacao/'+plan.id
+  const dosePath=planPath+'/dose/'+slots[0].id
+  assert.equal((await get(planPath+'?dose='+slots[0].id,vet)).status,200)
+  assert.equal((await act(dosePath,{outcome:'given',occurred_at:veterinaryTime(10)},vet,planPath)).status,400)
+  const given={outcome:'given',occurred_at:veterinaryTime(-3),notes:'Administração clínica registrada.'}
+  const results=await Promise.all([act(dosePath,given,vet,planPath),act(dosePath,given,vet,planPath)])
+  assert.deepEqual(results.map(r=>r.status).sort(),[303,409])
+  assert.equal((await one(db,'SELECT COUNT(*) AS total FROM medication_outcomes WHERE company_id=? AND slot_id=?',company,slots[0].id)).total,1)
+  const omitted=planPath+'/dose/'+slots[1].id
+  assert.equal((await act(omitted,{outcome:'omitted',occurred_at:veterinaryTime(-1)},vet,planPath)).status,400)
+  assert.equal((await act(omitted,{outcome:'omitted',occurred_at:veterinaryTime(-1),notes:'Horário encerrado por decisão do veterinário.'},vet,planPath)).status,303)
+  assert.deepEqual(JSON.parse((await get(root+'/contagem',vet)).text),{late:0,soon:0,upcoming:0})
+  assert.match((await get(planPath+'?dose='+slots[1].id,vet)).text,/Não administrada/)
+  assert.doesNotMatch((await get(a+'/meus-animais/'+carePet,tutorSession)).text,/Produto fictício/)
+})
+
+test('hospital doses stay scoped to the active stay and require a decision before discharge',async ()=>{
+  const vet=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const care=a+'/cuidados'
+  const patient=a+'/veterinaria/paciente/'+carePet
+  const space=(await one(db,"SELECT id FROM care_spaces WHERE name='Leito A' AND company_id=?",company)).id
+  assert.equal((await act(care+'/espacos/'+space,{},aSession,care+'?area=hospital')).status,303)
+  const admission=await act(care+'/abrir',{kind:'hospital',pet:carePet,space,title:'Internação para acompanhamento'},vet,care+'?area=hospital')
+  assert.equal(admission.status,303)
+  const casePath=admission.response.headers.get('location').split('?')[0]
+  const hospitalId=casePath.split('/').at(-1)
+  const context=patient+'?internacao='+hospitalId
+  assert.match((await get(casePath,vet)).text,/Central veterinária/)
+  assert.match((await get(context,vet)).text,/Internação ativa/)
+  const time=veterinaryTime(120)
+  const order={hospital:hospitalId,category:'antitoxic',setting:'hospital',name:'Antitóxico fictício de teste',dose:'Dose preenchida para teste',
+    route:'oral',schedule:'specific',times:time+'\n'+veterinaryTime(240)}
+  assert.equal((await act(patient+'/prescricao',{...order,times:time+'\n'+time},vet,context)).status,400)
+  assert.equal((await act(patient+'/prescricao',{...order,hospital:''},vet,context)).status,400)
+  assert.equal((await act(patient+'/prescricao',order,vet,context)).status,303)
+  const plan=await one(db,'SELECT id FROM medication_plans WHERE company_id=? AND hospital_id=?',company,Number(hospitalId))
+  const path=patient+'/medicacao/'+plan.id
+  assert.match((await get(context,vet)).text,/Antitóxico/)
+  assert.equal((await act(casePath+'/avancar',{stage:'1'},vet,casePath)).status,303)
+  assert.equal((await act(casePath+'/avancar',{stage:'2'},vet,casePath)).status,409)
+  assert.equal((await act(casePath+'/cancelar',{internal_note:'Motivo registrado'},vet,casePath)).status,409)
+  assert.equal((await act(path+'/suspender',{reason:'Programação conciliada antes da alta.'},vet,path)).status,303)
+  assert.match((await get(path,vet)).text,/Suspensa/)
+  assert.equal((await act(casePath+'/avancar',{stage:'2'},vet,casePath)).status,303)
+  assert.equal((await act(patient+'/prescricao',order,vet,context)).status,400)
+  assert.equal((await get(path,staffSession)).status,403)
+})
+
+test('company owners can enable or suspend an existing veterinary credential without losing clinical history',async ()=>{
+  const vet=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  const userId=(await one(db,"SELECT id FROM users WHERE email='vet@example.test'")).id
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const team=a+'/equipe'
+  assert.equal((await submit(team+'/crmv',{member:userId,enabled:'0'},vet,a+'/veterinaria')).status,403)
+  assert.equal((await submit(b+'/equipe/crmv',{member:userId,enabled:'0'},bSession,b+'/equipe')).status,404)
+  assert.equal((await submit(team+'/crmv',{member:userId,enabled:'0'},aSession,team)).status,303)
+  assert.equal((await get(a+'/veterinaria',vet)).status,403)
+  assert.equal((await get(a+'/prontuario/'+carePet,vet)).status,403)
+  assert.equal((await submit(team+'/crmv',{member:userId,enabled:'1',crmv:'SP-12345'},aSession,team)).status,303)
+  assert.equal((await get(a+'/veterinaria/paciente/'+carePet,vet)).status,200)
+  assert.ok((await one(db,'SELECT COUNT(*) AS total FROM medication_plans WHERE company_id=? AND author_id=?',company,userId)).total>=2)
+})

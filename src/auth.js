@@ -72,3 +72,9 @@ export async function attempt(db, key, limit, windowMs) {
       reset_at = CASE WHEN login_attempts.reset_at <= ? THEN excluded.reset_at ELSE login_attempts.reset_at END
     WHERE login_attempts.reset_at <= ? OR login_attempts.attempts < ?`, key, now + windowMs, now, now, now, limit)).changes === 1
 }
+
+export async function requireClinicalIdentity(ctx,{forbidden}) {
+  const credential=await one(ctx.db,`SELECT crmv FROM veterinarians WHERE company_id=? AND user_id=? AND enabled=1`,
+    ctx.company.id,ctx.user.id)
+  if (!credential||credential.crmv!==ctx.company.crmv||ctx.company.role==='tutor') forbidden()
+}

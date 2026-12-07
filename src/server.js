@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { all, audit, one, openDatabase, openPostgres, run, transaction, insertId } from './db.js'
-import { attempt, bootstrapAdmin, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, verifyPassword } from './auth.js'
+import { attempt, bootstrapAdmin, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, requireClinicalIdentity, verifyPassword } from './auth.js'
 import { admin, adminCompany, agenda, auditPage, brandSettings, clients, dayKey, help, kinds, pets, services, spaces, species, team, transitions, tutorPortal } from './pages.js'
 import { e, layout, link, login, publicSite, shell } from './view.js'
 import { seedDemo } from './seed.js'
@@ -23,6 +23,8 @@ import { carePage, casePage, patientCarePage } from './care-pages.js'
 import { bookingAction, bookingPage } from './booking.js'
 import { billAction, billsPage } from './bills.js'
 import { hasCatalog, publicCatalog, storeAction, storePage } from './storefront.js'
+import { medicationCounts, veterinaryAction, veterinaryRoot, visitContext } from './veterinary.js'
+import { veterinaryAlerts, veterinaryPage, veterinaryPatientPage, veterinaryPlanPage } from './veterinary-pages.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -40,6 +42,7 @@ const fixtureTypes = new Map([
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/extension.css','text/css; charset=utf-8'],
+  ['/assets/veterinary.css','text/css; charset=utf-8'], ['/assets/veterinary.js','text/javascript; charset=utf-8'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
   ['/assets/tico-scratch.webp','image/webp'], ['/assets/tico-bark.webp','image/webp'],
@@ -261,7 +264,7 @@ async function routes(ctx) {
   const match = route.match(/^\/empresa\/([a-z0-9-]+)(?:\/(.*))?$/)
   if (match) {
     ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id FROM companies c JOIN members m ON m.company_id=c.id
-      LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
+      LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id AND v.enabled=1
       LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
       WHERE c.slug=? AND m.user_id=?`,match[1],user.id)
     if (!ctx.company) missing()
@@ -332,6 +335,42 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  if (path==='veterinaria'||path.startsWith('veterinaria/')) {
+    if (!company.crmv||role==='tutor') forbidden()
+    if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors))
+    if (method==='GET'&&path==='veterinaria/alertas') return html(ctx,await veterinaryAlerts(ctx))
+    if (method==='GET'&&path==='veterinaria/contagem') return reply(ctx,200,JSON.stringify(await medicationCounts(ctx)),'application/json')
+    const match=path.match(/^veterinaria\/paciente\/(\d+)(?:\/(.*))?$/)
+    if (!match) missing()
+    const pet=numeric(match[1])
+    const tail=match[2]||''
+    const base=veterinaryRoot(ctx)+'/paciente/'+pet
+    const plan=tail.match(/^medicacao\/(\d+)(?:\/(suspender|dose\/(\d+)))?$/)
+    const flag=tail.match(/^alerta\/(\d+)\/encerrar$/)
+    if (method==='GET') {
+      if (!tail) return html(ctx,await veterinaryPatientPage(ctx,pet,errors))
+      if (plan&&!plan[2]) return html(ctx,await veterinaryPlanPage(ctx,pet,numeric(plan[1]),errors))
+    }
+    if (method==='POST') {
+      const entries={evolucao:['observe','evolucao'],prescricao:['plan','medicacoes'],alerta:['flag','alertas']}
+      if (Object.hasOwn(entries,tail)) {
+        const [action,anchor]=entries[tail]
+        const suffix=await veterinaryAction(ctx,pet,action,null,errors)
+        return redirect(ctx,base+(suffix?suffix+'&':'?')+'salvo#'+anchor)
+      }
+      if (flag) {
+        await veterinaryAction(ctx,pet,'resolve',numeric(flag[1]),errors)
+        return redirect(ctx,base+'?salvo#alertas')
+      }
+      if (plan?.[2]) {
+        const id=numeric(plan[1])
+        const slot=plan[3]?numeric(plan[3]):null
+        await veterinaryAction(ctx,pet,slot?'dose':'stop',slot||id,errors,id)
+        return redirect(ctx,base+'/medicacao/'+id+'?salvo'+(slot?'&dose='+slot+'#dose':''))
+      }
+    }
+    missing()
+  }
   const booking=path.match(/^solicitacoes(?:\/(\d+)\/(confirmar|recusar|cancelar))?$/)
   if (booking) {
     if (method==='GET'&&!booking[1]) return html(ctx,await bookingPage(ctx,services,errors))
@@ -477,6 +516,22 @@ async function companyRoutes(ctx,path) {
     await grantCashPermissions(ctx,errors)
     return redirect(ctx,root+'/equipe?salvo')
   }
+  if (path==='equipe/crmv'&&method==='POST') {
+    if (role!=='owner') forbidden()
+    const target=numeric(form.get('member'))
+    const enabled=select(form,'enabled',['1','0'])==='1'
+    const crmv=value(form,'crmv',24,enabled).toUpperCase()
+    if (enabled&&!/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
+    await transaction(db,async()=>{
+      if (!await one(db,`SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role IN ('owner','staff')`,id,target)) missing()
+      if (enabled) {
+        await run(db,`INSERT INTO veterinarians(company_id,user_id,crmv,enabled) VALUES (?,?,?,1)
+          ON CONFLICT(company_id,user_id) DO UPDATE SET crmv=excluded.crmv,enabled=1`,id,target,crmv)
+      } else await run(db,'UPDATE veterinarians SET enabled=0 WHERE company_id=? AND user_id=?',id,target)
+      await audit(db,id,user.id,enabled?'Acesso veterinário habilitado':'Acesso veterinário suspenso',target)
+    })
+    return redirect(ctx,root+'/equipe?salvo')
+  }
   const fiscal=path.match(/^fiscal(?:\/(configurar|sincronizar|consultar|produto|venda|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
   if (fiscal) {
     if (role!=='owner' || ctx.demo) forbidden()
@@ -569,7 +624,7 @@ async function companyRoutes(ctx,path) {
     if (crmv && !/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
     const access=await transaction(db,async ()=>{
       const result=await member(ctx,name,email,role)
-      if (crmv) await run(db,'INSERT INTO veterinarians VALUES (?,?,?)',id,result.id,crmv)
+      if (crmv) await run(db,'INSERT INTO veterinarians(company_id,user_id,crmv) VALUES (?,?,?)',id,result.id,crmv)
       await audit(db,id,user.id,'Acesso de equipe concedido',result.id)
       return result
     })
@@ -675,6 +730,7 @@ async function companyRoutes(ctx,path) {
 
 async function clinicalRoutes(ctx,match) {
   const {company,db,user,form,method}=ctx
+  const errors={numeric,missing,bad,forbidden}
   const pet=await one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',company.id,numeric(match[1]))
   if (!pet) missing()
   const record=match[2]?await one(db,`SELECT r.*,u.name AS author FROM records r JOIN users u ON u.id=r.author_id
@@ -682,11 +738,15 @@ async function clinicalRoutes(ctx,match) {
   if (match[2]&&!record) missing()
   const root=scope(ctx)+'/prontuario/'+pet.id
   if (method==='GET' && !match[3]) {
+    const linked=record?await one(db,`SELECT appointment_id,hospital_id FROM clinical_record_contexts WHERE company_id=? AND record_id=?`,company.id,record.id):null
+    const context=await visitContext(ctx,pet.id,{appointment:record?linked?.appointment_id:ctx.url.searchParams.get('consulta'),
+      hospital:record?linked?.hospital_id:ctx.url.searchParams.get('internacao')},errors)
     await audit(db,company.id,user.id,record?'Registro clínico consultado':'Histórico clínico consultado',record?.id||pet.id)
-    return html(ctx,await recordsPage(ctx,pet,record))
+    return html(ctx,await recordsPage(ctx,pet,record,context))
   }
   if (method!=='POST') missing()
   const target=await transaction(db,async ()=>{
+    await requireClinicalIdentity(ctx,errors)
     const now=Date.now()
     if (match[3]) {
       if (!record.finalized_at) conflict('A complementação exige um registro finalizado.')
@@ -697,8 +757,11 @@ async function clinicalRoutes(ctx,match) {
     }
     const fields=clinicalFields.map(([key],i)=>value(form,key,i===0?500:4500,i===0))
     if (!record) {
+      const context=await visitContext(ctx,pet.id,{appointment:form.get('appointment'),hospital:form.get('hospital')},errors)
       const id=await insertId(db,`INSERT INTO records(company_id,pet_id,author_id,crmv,complaint,history,examination,assessment,plan,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,user.id,company.crmv,...fields,now,now)
+      if (context.appointment||context.hospital) await run(db,`INSERT INTO clinical_record_contexts(company_id,pet_id,record_id,appointment_id,hospital_id)
+        VALUES (?,?,?,?,?)`,company.id,pet.id,id,context.appointment?.id||null,context.hospital?.id||null)
       await audit(db,company.id,user.id,'Rascunho clínico registrado',id)
       return id
     }

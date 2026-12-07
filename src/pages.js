@@ -76,7 +76,7 @@ export function invitation(url) {
 }
 export async function team(ctx, invite = '', message = '') {
   const {company,db} = ctx
-  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,sr.user_id AS reviewer_id,cp.open_allowed,cp.close_allowed
+  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,v.enabled AS clinical_enabled,sr.user_id AS reviewer_id,cp.open_allowed,cp.close_allowed
     FROM members m JOIN users u ON u.id=m.user_id
     LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
     LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
@@ -84,7 +84,7 @@ export async function team(ctx, invite = '', message = '') {
     WHERE m.company_id=? ORDER BY u.name`,company.id)
   return shell(ctx,'Equipe e acessos',headline('Equipe e acessos','Gerencie os perfis que podem acessar este espaço.') + flash(message) + (invite ? invitation(invite) : '') +
     `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Perfil','CRMV','Retaguarda'],members.map(m=>[
-      e(m.name),e(m.email),e(labels[m.role]),e(m.crmv||'—'),
+      e(m.name),e(m.email),e(labels[m.role]),m.crmv?e(m.crmv)+(m.clinical_enabled?'':' · suspenso'):'—',
       m.role==='staff'? `<form method="post" action="${companyPath(ctx)}/equipe/retaguarda">${csrf(ctx)}
         <input type="hidden" name="member" value="${m.id}">
         <button class="button secondary" name="access" value="${m.reviewer_id?'revoke':'grant'}">${m.reviewer_id?'Revogar acesso':'Autorizar acesso'}</button>
@@ -102,7 +102,15 @@ export async function team(ctx, invite = '', message = '') {
         <label class="check-field"><input type="checkbox" name="open_allowed" value="1" ${m.open_allowed?'checked':''}> Abrir caixa</label>
         <label class="check-field"><input type="checkbox" name="close_allowed" value="1" ${m.close_allowed?'checked':''}> Fechar caixa</label>
         <button class="button secondary">Salvar permissões</button></form>`
-    ])):empty('users','Nenhum operador de equipe','Adicione um operador para conceder permissões individuais.')))
+    ])):empty('users','Nenhum operador de equipe','Adicione um operador para conceder permissões individuais.'))+
+    card('Acesso veterinário',dataTable(['Profissional','CRMV e acesso clínico'],members.filter(m=>m.role!=='tutor').map(m=>[
+      e(m.name),`<details><summary>${m.clinical_enabled?'CRMV '+e(m.crmv):'Configurar acesso'}</summary>
+      <form method="post" class="stack" action="${companyPath(ctx)}/equipe/crmv">${csrf(ctx)}
+        <input type="hidden" name="member" value="${m.id}">
+        ${field('CRMV · UF e número','crmv',{max:24,value:m.crmv||'',placeholder:'SP-12345'})}
+        ${field('Permissão clínica','enabled',{required:true,value:m.clinical_enabled?'1':'0',choices:[['1','Habilitada'],['0','Suspensa']]})}
+        ${button('Salvar acesso veterinário','shield')}</form></details>`
+    ]))))
 }
 
 export async function clients(ctx, {invite='', message='', selected} = {}) {
@@ -137,7 +145,7 @@ export async function pets(ctx, message='', selected) {
   return shell(ctx,'Pacientes',headline('Pacientes','Cadastre os animais e identifique seus responsáveis.') + flash(message) +
     `<div class="form-grid">${card('Animais cadastrados',list.length?dataTable(['Paciente','Espécie','Raça','Tutor','Nasc.',''],list.map(p=>[
       `<strong>${e(p.name)}</strong>`,e(p.species),e(p.breed||'—'),e(p.client),e(p.birth_date?p.birth_date.split('-').reverse().join('/'):'—'),
-      `<a class="text-link" href="${root}/cuidados/paciente/${p.id}">Acompanhamento</a> · <a class="text-link" href="${root}/pacientes?editar=${p.id}">Editar</a>${company.crmv?` · <a class="text-link" href="${root}/prontuario/${p.id}">Prontuário</a>`:''}`
+      `<a class="text-link" href="${root}/cuidados/paciente/${p.id}">Acompanhamento</a> · <a class="text-link" href="${root}/pacientes?editar=${p.id}">Editar</a>${company.crmv?` · <a class="text-link" href="${root}/veterinaria/paciente/${p.id}">Ficha veterinária</a>`:''}`
     ])):empty('paw','Nenhum paciente','Os animais cadastrados aparecem aqui.'))}
     ${card(selected?'Editar paciente':'Cadastrar paciente',tutors.length?`<form class="stack" method="post" action="${root}/pacientes${selected?'/'+selected.id:''}">
       ${csrf(ctx)}${field('Nome','name',{required:true,max:90,value:selected?.name})}
@@ -218,7 +226,9 @@ export async function agenda(ctx, day, message='') {
     (billing?'':calendarMode(root,'dia',day))+
     `<div class="${billing?'':'form-grid'}">${card('Atendimentos',(billing?'':`<form class="date-filter" method="get">${field('Selecionar dia','dia',{type:'date',value:day,required:true})}<button class="button secondary">Consultar</button></form>`) +
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
-    `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,e(a.pet),e(a.service),e(a.professional),appointmentChip(a.status),
+    `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
+    company.crmv&&!billing?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
+    e(a.service),e(a.professional),appointmentChip(a.status),
     transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
     <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')

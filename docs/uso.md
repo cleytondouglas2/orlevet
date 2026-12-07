@@ -32,6 +32,16 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 - Em **Pedidos e loja**, selecione as mercadorias a publicar. A loja pública aparece em **Loja** no site liberado da empresa. O tutor solicita a quantidade e acompanha seu pedido pelo portal. Confira o saldo e use **Cobrar no PDV**. O estoque baixa ao finalizar o pagamento, e a equipe usa **Registrar retirada** na entrega.
 - Em **Contas a pagar e receber**, cadastre o título e o vencimento. Registre a liquidação quando o pagamento estiver confirmado. A baixa aparece no fluxo de caixa e o título conserva a referência ao lançamento.
 
+## Central veterinária e horários de medicação
+
+- O administrador habilita o acesso clínico em **Equipe e acessos → Acesso veterinário** com o CRMV do profissional. Uma suspensão preserva a autoria e os registros já feitos.
+- Em **Central veterinária**, pesquise pelo nome do paciente ou do tutor. As listas de consultas do dia e internações ativas abrem a ficha no contexto do atendimento. Os novos prontuários abertos desse contexto conservam o vínculo.
+- A ficha reúne prontuários, exames, vacinas, datas de reforço, peso, alergias, reações, condições crônicas e restrições. Em **Evolução e sinais vitais**, registre temperatura, frequências cardíaca e respiratória, pressão, saturação, escala de dor, peso e observações. A pesagem também aparece no histórico de acompanhamento.
+- Em **Programar medicação**, escolha a categoria, como medicamento, antitóxico, vermífugo ou antiparasitário. Informe o produto, a dose definida pelo veterinário, a via, o local e as orientações. Os horários aceitam dose única, intervalo fixo em horas ou datas e horários específicos, no horário de Brasília.
+- **Horários de medicação** mostra as doses atrasadas, as da próxima hora e as das próximas 24 horas. Os alertas se atualizam aproximadamente a cada 45 segundos com o painel aberto. O relógio no cabeçalho leva à fila. As notificações desta versão são internas ao sistema.
+- Abra uma dose e documente se foi administrada ou omitida, com horário real. Para uma dose em casa, descreva como o tutor informou a administração. A omissão exige um motivo. Se o plano mudar, suspenda os horários pendentes e registre a nova programação. As administrações já registradas ficam no histórico.
+- Antes da alta ou do cancelamento de uma internação, encerre as doses hospitalares pendentes. Para cuidados em casa após a alta, abra **Ficha geral** e programe o plano domiciliar.
+
 ## Interface e demonstração
 
 Use **Ctrl+K** ou **⌘+K** para buscar páginas do menu. O cabeçalho permite recolher a barra lateral ou trocar o tema. A instalação da PWA depende do suporte do navegador e de HTTPS. As informações privadas são carregadas via rede.

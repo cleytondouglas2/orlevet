@@ -1,4 +1,5 @@
 import { all, audit, insertId, one, run, transaction } from './db.js'
+import { requireClinicalIdentity } from './auth.js'
 
 export const workflows = {
   grooming: { name:'Banho e tosa', icon:'paw', stages:['Recebido','Em banho','Secagem','Tosa','Finalização','Pronto para retirada','Entregue'] },
@@ -54,6 +55,7 @@ async function changeCase(ctx,id,action,errors) {
   const current=await getCase(ctx,id,errors)
   if (current.finished_at) conflict('Este atendimento já foi encerrado.')
   const flow=workflows[current.kind]
+  if (flow.clinical) await requireClinicalIdentity(ctx,errors)
   const internal=value(form,'internal_note',1600)
   const shared=value(form,'shared_note',650)
   const noteRequired=action==='note'||action==='cancel'
@@ -65,6 +67,12 @@ async function changeCase(ctx,id,action,errors) {
     if (stage===flow.stages.length-1) outcome='completed'
   }
   if (action==='cancel') outcome='cancelled'
+  if (current.kind==='hospital'&&outcome&&await one(db,`SELECT s.id FROM medication_plans p
+    JOIN medication_slots s ON s.company_id=p.company_id AND s.plan_id=p.id
+    LEFT JOIN medication_outcomes o ON o.company_id=s.company_id AND o.slot_id=s.id
+    WHERE p.company_id=? AND p.hospital_id=? AND p.stopped_at IS NULL AND o.slot_id IS NULL LIMIT 1`,company.id,id)) {
+    conflict('Há doses pendentes nesta internação. Registre as administrações ou suspenda a programação antes de encerrar.')
+  }
   if (current.kind==='lab'&&shared&&outcome!=='completed'&&action!=='cancel') bad('Para compartilhar o resultado, avance até a etapa Liberado.')
   if (current.kind==='lab'&&outcome==='completed'&&!shared) bad('Informe o resultado ou a orientação que será compartilhada com o tutor.')
   const now=Date.now()
@@ -111,6 +119,7 @@ export async function careAction(ctx,action,id,errors) {
       const kind=select(form,'kind',Object.keys(workflows))
       if (!careKinds(company).includes(kind)) forbidden()
       const flow=workflows[kind]
+      if (flow.clinical) await requireClinicalIdentity(ctx,errors)
       const space=flow.space?numeric(form.get('space')):null
       if (space) {
         if (!await one(db,'SELECT id FROM care_spaces WHERE company_id=? AND id=? AND kind=? AND active=1',company.id,space,kind)) missing()
@@ -139,7 +148,7 @@ export async function careAction(ctx,action,id,errors) {
       await audit(db,company.id,user.id,'Pesagem registrada',saved)
     }
     if (action==='dose') {
-      if (!company.crmv) forbidden()
+      await requireClinicalIdentity(ctx,errors)
       const name=value(form,'name',100,true).replace(/\s+/g,' ')
       const applied=value(form,'applied_on',10,true)
       const due=value(form,'due_on',10)
