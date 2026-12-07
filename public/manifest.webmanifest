@@ -3,7 +3,7 @@
   "name": "Orlevet – Gestão veterinária",
   "short_name": "Orlevet",
   "lang": "pt-BR",
-  "start_url": "/",
+  "start_url": "/login",
   "display": "standalone",
   "background_color": "#f8f8fc",
   "theme_color": "#6448d6",

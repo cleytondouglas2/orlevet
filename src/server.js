@@ -11,6 +11,7 @@ import { commerceAction, commercePage } from './commerce.js'
 import { salesAction, salesPage } from './sales.js'
 import { fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
+import { landingPage } from './landing.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -20,6 +21,8 @@ const fixtureTypes = new Map([
   ['/assets/app.css','text/css; charset=utf-8'], ['/assets/app.js','text/javascript; charset=utf-8'],
   ['/assets/dog.jpg','image/jpeg'], ['/assets/icon.svg','image/svg+xml'],
   ['/assets/icon-192.png','image/png'], ['/assets/icon-512.png','image/png'],
+  ['/assets/landing.css','text/css; charset=utf-8'], ['/assets/orlevet-veterinaria.webp','image/webp'],
+  ['/assets/landing-display.woff2','font/woff2'], ['/assets/landing-body.woff2','font/woff2'],
   ['/manifest.webmanifest','application/manifest+json'], ['/sw.js','text/javascript; charset=utf-8']
 ])
 const assets = new Map([...fixtureTypes].map(([path,type])=>[
@@ -125,6 +128,7 @@ async function routes(ctx) {
     const account=await one(db,'SELECT id FROM users WHERE email=?',admin?'superadmin@example.test':'marina@example.test')
     return redirect(ctx,base+(admin?'/admin':'/empresa/patasecompanhia'),sessionCookie(ctx,await newSession(db,account.id,ctx.session)))
   }
+  if (!demo && method==='GET' && route==='/divulgacao') return html(ctx,landingPage(ctx.origin))
   if (route==='/' && method==='GET') {
     if (demo) {
       const target=base+'/empresa/patasecompanhia'
@@ -132,7 +136,7 @@ async function routes(ctx) {
       const id=(await one(db,"SELECT id FROM users WHERE email='marina@example.test'")).id
       return redirect(ctx,target,sessionCookie(ctx,await newSession(db,id,ctx.session)))
     }
-    return redirect(ctx,user ? (user.superadmin?base+'/admin':base+'/espacos') : '/login')
+    return user ? redirect(ctx,user.superadmin?'/admin':'/espacos') : html(ctx,landingPage(ctx.origin))
   }
   const publicMatch = route.match(/^\/site\/([a-z0-9-]+)(\/logo)?$/)
   if (publicMatch && method==='GET') {

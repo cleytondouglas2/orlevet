@@ -4,6 +4,7 @@ const icons = {
   wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 8h16m2 4h-5a2 2 0 1 0 0 4h5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15h2m4 0h2"/>',
+  file: '<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10Zm0 0v7h7M8 14h8m-8 3h5"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9"/><circle cx="9" cy="7" r="4"/><path d="M16 3.2a4 4 0 0 1 0 7.6"/>',
   paw: '<path d="M7.3 15.7c2-1 2.1-4 4.7-4s2.7 3 4.7 4c3 1.6 2.4 5.3-.2 5.3-1.5 0-2.5-1.2-4.5-1.2S9 21 7.5 21c-2.6 0-3.2-3.7-.2-5.3Z"/><ellipse cx="4.8" cy="10.5" rx="1.6" ry="2.2"/><ellipse cx="9" cy="5.8" rx="1.6" ry="2.2"/><ellipse cx="15" cy="5.8" rx="1.6" ry="2.2"/><ellipse cx="19.2" cy="10.5" rx="1.6" ry="2.2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9a14 14 0 0 1 0 18m0-18a14 14 0 0 0 0 18"/>',
@@ -26,7 +27,7 @@ const icons = {
 }
 export const e = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char])
 export const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`
-const brand = `<span class="mark">${icon('paw')}</span><span class="wordmark">orle<span>vet</span></span>`
+export const brand = `<span class="mark">${icon('paw')}</span><span class="wordmark">orle<span>vet</span></span>`
 const monogram = name => e(name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase())
 export const dateTime = date => `${date.slice(8,10)}/${date.slice(5,7)} · ${date.slice(11,16)}`
 export const csrf = ctx => `<input type="hidden" name="csrf" value="${e(ctx.user.csrf)}">`

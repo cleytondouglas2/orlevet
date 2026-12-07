@@ -91,9 +91,21 @@ async function activate(key) {
 const a='/empresa/alpha'
 const b='/empresa/beta'
 
+test('the public landing page links to the private sign-in flow',async ()=>{
+  const page=await get('/')
+  assert.equal(page.status,200)
+  assert.match(page.text,/Gestão em dia\./)
+  assert.match(page.text,/<link rel="canonical" href="https:\/\/orlevet\.example\/">/)
+  assert.match(page.text,/href="\/login"/)
+  assert.equal((await get('/divulgacao')).status,200)
+  assert.equal((await get('/assets/orlevet-veterinaria.webp')).response.headers.get('content-type'),'image/webp')
+  assert.equal((await get('/login')).status,200)
+})
+
 test('health, activation is single-use, then admin signs in',async ()=>{
   assert.equal((await get('/healthz')).status,200)
   adminSession=await activate(adminToken)
+  assert.equal((await get('/',adminSession)).response.headers.get('location'),'/admin')
   assert.equal((await get('/ativar/'+adminToken)).status,404)
   assert.match((await get('/admin',adminSession)).text,/Cadastro|Nova empresa/)
   assert.equal((await post('/login',{email:'admin@example.test',password:'wrong'})).status,401)
