@@ -46,6 +46,13 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 - Abra uma dose e documente se foi administrada ou omitida, com horário real. Para uma dose em casa, descreva como o tutor informou a administração. A omissão exige um motivo. Se o plano mudar, suspenda os horários pendentes e registre a nova programação. As administrações já registradas ficam no histórico.
 - Antes da alta ou do cancelamento de uma internação, encerre as doses hospitalares pendentes. Para cuidados em casa após a alta, abra **Ficha geral** e programe o plano domiciliar.
 
+## Anamnese no cadastro
+
+1. Em **Pacientes → Novo paciente**, informe os dados do animal e selecione o tutor.
+2. Abra os grupos da ficha de **Anamnese** e marque **Sim**, **Não**, **Não sabe** ou **Não se aplica**. Os campos de detalhes registram o relato e o histórico informado. Questões em branco ficam sem resposta.
+3. Selecione **Salvar paciente e anamnese** para gravar os dois juntos. **Cancelar** volta à lista de pacientes e descarta o preenchimento novo.
+4. A equipe pode consultar ou editar a ficha pelo link **Anamnese** na lista de pacientes. O painel conserva as versões, com data e autoria. Na Central Veterinária, a ficha do paciente tem uma aba **Anamnese**.
+
 ## Carteira de vacinação assinada
 
 1. Em **Equipe e acessos → Acesso veterinário**, o administrador vincula o CPF do titular ao CRMV. O sistema grava uma prova criptográfica do vínculo.

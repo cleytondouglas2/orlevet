@@ -5,6 +5,7 @@ import { categories, clinicalLocal, clinicalPet, contextSearch, doseQuery, flagK
 import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell, veterinarySections } from './view.js'
 
 import { veterinaryAgenda, veterinaryToday, veterinaryVisitTimeline } from './veterinary-agenda.js'
+import { clinicalAnamnesis } from './anamnesis.js'
 
 const assets=extensionAssets
 const options=Object.entries
@@ -15,7 +16,7 @@ const planLink=(ctx,pet,plan)=>patientLink(ctx,pet)+'/medicacao/'+plan
 const fld=(label,name,opts={})=>field(label,name,{...opts})
 const wrap=(id,body)=>`<section id="${id}" class="vet-anchor">${body}</section>`
 const patientTabs=[['alertas','Alergias e alertas','alert'],['medicacoes','Medicações','clock'],['evolucao','Evolução','activity'],
-  ['vacinas','Vacinas e carteira','shield'],['prontuarios','Prontuários e exames','file']]
+  ['anamnese','Anamnese','file'],['vacinas','Vacinas e carteira','shield'],['prontuarios','Prontuários e exames','file']]
 
 function doseStatus(row,now) {
   if (row.outcome==='given') return chip(row.setting==='home'?'Informada como administrada':'Administrada','green')
@@ -320,7 +321,8 @@ export async function veterinaryPatientPage(ctx,id,errors) {
       WHERE s.company_id=p.company_id AND s.plan_id=p.id AND o.slot_id IS NULL) AS next_at FROM medication_plans p
       WHERE p.company_id=? AND p.pet_id=? ORDER BY CASE WHEN p.stopped_at IS NULL THEN 0 ELSE 1 END,p.id DESC LIMIT 80`,...params)
     content=plansPanel(ctx,pet,context,plans)
-  } else if (tab==='vacinas') content=await patientVaccines(ctx,pet)
+  } else if (tab==='anamnese') content=await clinicalAnamnesis(ctx,pet)
+  else if (tab==='vacinas') content=await patientVaccines(ctx,pet)
   else if (tab==='prontuarios') content=await patientRecords(ctx,pet,context)
   else content=await patientEvolution(ctx,pet,context,weights)
   await audit(db,company.id,user.id,'Ficha veterinária consultada',id)
@@ -338,7 +340,8 @@ export async function veterinaryPatientPage(ctx,id,errors) {
       ${link('Carteira de vacinação',base+'/carteira','shield','primary')}
       ${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+id+contextSearch(context),'file')}</div></header>
     ${nav}${nowMessage(ctx)}<section class="vet-patient-panel" id="${tab}" aria-label="${patientTabs.find(([key])=>key===tab)[1]}">${content}</section></div>`,
-    {...assets,clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
+    {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:assets.styles,
+      clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
 }
 
 export async function veterinaryPlanPage(ctx,petId,planId,errors) {

@@ -18,7 +18,7 @@ import { lookupProduct } from './product-lookup.js'
 import { lookupPublicProduct } from './public-product.js'
 import { isValidGtin } from './catalog-text.js'
 import { cashAction, cashPage, grantCashPermissions, requireCash } from './cash-register.js'
-import { careAction } from './care.js'
+import { careAction, once } from './care.js'
 import { carePage, casePage, patientCarePage } from './care-pages.js'
 import { bookingAction, bookingPage } from './booking.js'
 import { billAction, billsPage } from './bills.js'
@@ -28,6 +28,7 @@ import { veterinaryAlerts, veterinaryPage, veterinaryPatientPage, veterinaryPlan
 import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
 import { clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
+import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -46,6 +47,7 @@ const fixtureTypes = new Map([
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/extension.css','text/css; charset=utf-8'],
   ['/assets/veterinary.css','text/css; charset=utf-8'], ['/assets/veterinary.js','text/javascript; charset=utf-8'],
+  ['/assets/anamnesis.css','text/css; charset=utf-8'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
   ['/assets/tico-scratch.webp','image/webp'], ['/assets/tico-bark.webp','image/webp'],
@@ -596,6 +598,19 @@ async function companyRoutes(ctx,path) {
     await commerceAction(ctx,path,errors)
     return redirect(ctx,root+'/'+path+'?salvo')
   }
+  const patientIntake=path.match(/^pacientes\/(\d+)\/anamnese$/)
+  if (patientIntake) {
+    const pet=numeric(patientIntake[1])
+    if (method==='GET') return html(ctx,await anamnesisPage(ctx,pet,errors))
+    try {
+      await updateAnamnesis(ctx,pet,errors)
+    } catch (error) {
+      if (!(error instanceof RequestError)||![400,409].includes(error.status)) throw error
+      const page=await anamnesisPage(ctx,pet,errors,{form:error.status===400?form:undefined,message:error.message})
+      return reply(ctx,error.status,page)
+    }
+    return redirect(ctx,root+'/pacientes/'+pet+'/anamnese?salvo')
+  }
   const clinical=path.match(/^prontuario\/(\d+)(?:\/(\d+)(\/complementar)?)?$/)
   if (clinical) {
     if (!company.crmv) forbidden()
@@ -619,6 +634,7 @@ async function companyRoutes(ctx,path) {
       if (edit&&!selected) missing()
       return html(ctx,await pets(ctx,message,selected))
     }
+    if (path==='pacientes/novo') return html(ctx,await newPatientPage(ctx,species))
     if (path==='agenda') {
       const day=url.searchParams.get('dia') || dayKey()
       if (!validDate(day)) bad('Data inválida.')
@@ -725,23 +741,33 @@ async function companyRoutes(ctx,path) {
     return redirect(ctx,root+'/pacientes?salvo')
   }
   if (path==='pacientes' || petMatch) {
-    const birth=value(form,'birth_date',10)
-    if (birth && (!validDate(birth) || birth>dayKey())) bad('Informe uma data de nascimento válida.')
-    const fields=[value(form,'name',90,true),select(form,'species',species),value(form,'breed',70),birth]
-    await transaction(db,async ()=>{
-      let target
-      if (petMatch) {
-        target=numeric(petMatch[1])
-        const result=await run(db,'UPDATE pets SET name=?,species=?,breed=?,birth_date=? WHERE company_id=? AND id=?',...fields,id,target)
-        if (!result.changes) missing()
-      } else {
-        const client=numeric(form.get('client'))
-        if (!await one(db,'SELECT 1 FROM clients WHERE company_id=? AND id=?',id,client)) missing()
-        target=await insertId(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date) VALUES (?,?,?,?,?,?)',id,client,...fields)
-      }
-      await audit(db,id,user.id,petMatch?'Paciente atualizado':'Paciente cadastrado',target)
-    })
-    return redirect(ctx,root+'/pacientes?salvo')
+    const hasAnamnesis=!petMatch&&form.get('anamnese_no_cadastro')==='1'
+    try {
+      const birth=value(form,'birth_date',10)
+      if (birth && (!validDate(birth) || birth>dayKey())) bad('Informe uma data de nascimento válida.')
+      const fields=[value(form,'name',90,true),select(form,'species',species),value(form,'breed',70),birth]
+      const data=hasAnamnesis?readAnamnesis(form,errors):null
+      const target=await transaction(db,async ()=>{
+        if (data&&!await once(ctx,errors)) return null
+        let pet
+        if (petMatch) {
+          pet=numeric(petMatch[1])
+          const result=await run(db,'UPDATE pets SET name=?,species=?,breed=?,birth_date=? WHERE company_id=? AND id=?',...fields,id,pet)
+          if (!result.changes) missing()
+        } else {
+          const client=numeric(form.get('client'))
+          if (!await one(db,'SELECT 1 FROM clients WHERE company_id=? AND id=?',id,client)) missing()
+          pet=await insertId(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date) VALUES (?,?,?,?,?,?)',id,client,...fields)
+          if (data) await storeAnamnesis(ctx,pet,data)
+        }
+        await audit(db,id,user.id,petMatch?'Paciente atualizado':'Paciente cadastrado',pet)
+        return pet
+      })
+      return redirect(ctx,root+'/pacientes'+(data&&target?'/'+target+'/anamnese':'')+'?salvo')
+    } catch (error) {
+      if (!hasAnamnesis||!(error instanceof RequestError)||error.status!==400) throw error
+      return reply(ctx,400,await newPatientPage(ctx,species,{form,message:error.message}))
+    }
   }
   if (path==='agenda') {
     const day=await bookAppointment(ctx,errors,services)

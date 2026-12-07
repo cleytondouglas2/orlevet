@@ -777,7 +777,7 @@ test('veterinary patient view links consultation, private alerts, vitals, vaccin
   const initial=(await get(context,vet)).text
   assert.match(initial,/<section class="vet-patient-panel" id="evolucao"/)
   assert.match(initial,/href="[^"\n]+\/carteira">.*Carteira de vacinação/)
-  for (const tab of ['alertas','medicacoes','evolucao','vacinas','prontuarios']) {
+  for (const tab of ['alertas','medicacoes','evolucao','anamnese','vacinas','prontuarios']) {
     const html=(await get(context+'&aba='+tab,vet)).text
     assert.deepEqual([...html.matchAll(/class="vet-patient-panel" id="([a-z]+)"/g)].map(match=>match[1]),[tab])
     assert.match(html,new RegExp('href="[^"\\n]*consulta='+consult+'&amp;aba='+tab+'#abas-ficha" aria-current="page"'))
@@ -1064,4 +1064,51 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   assert.equal((await act(path+'/'+issue.id+'/retirar',{reason:'Conferência do lote'},vet,path)).status,303)
   assert.equal((await get(pdf,tutorSession)).status,404)
   assert.equal((await get(path+'/'+issue.id+'/pdf',vet)).status,200)
+})
+
+test('staff can save the initial patient anamnesis atomically and update it without exposing it outside the company',async ()=>{
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const list=a+'/pacientes'
+  const registration=list+'/novo'
+  const initial=await get(registration,staffSession)
+  assert.equal(initial.status,200)
+  assert.match(initial.text,/Salvar paciente e anamnese/)
+  assert.match(initial.text,/name="anam_coceira" value="nao"/)
+  assert.match(initial.text,/name="anam_coceira" value="desconhecido"/)
+  assert.match(initial.text,/name="anam_coceira" value="nao_aplicavel"/)
+  assert.match(initial.text,/href="\/empresa\/alpha\/pacientes">[^\n]*Cancelar/)
+  const initialPet={name:'Pingo da anamnese',species:'Canina',client:clientId,anamnese_no_cadastro:'1'}
+  const operation=nextOp()
+  assert.equal((await act(list,initialPet,staffSession,registration,operation)).status,400)
+  const malformed=await act(list,{...initialPet,anam_coceira:'qualquer',anam_queixa:'Relato preservado após validação'},staffSession,registration,operation)
+  assert.equal(malformed.status,400)
+  assert.match(malformed.text,/Relato preservado após validação/)
+  assert.equal(await one(db,'SELECT id FROM pets WHERE company_id=? AND name=?',company,initialPet.name),undefined)
+  const answers={...initialPet,anam_queixa:'Pele sensível informada pelo tutor',anam_coceira:'sim',anam_vomito:'nao',
+    anam_vacinas:'desconhecido',anam_gestacao:'nao_aplicavel',anam_nota_historico:'Detalhe operacional privado'}
+  const saved=await act(list,answers,staffSession,registration,operation)
+  assert.equal(saved.status,303)
+  await act(list,answers,staffSession,registration,operation)
+  const pets=await all(db,'SELECT id FROM pets WHERE company_id=? AND name=?',company,initialPet.name)
+  assert.equal(pets.length,1)
+  const pet=pets[0].id
+  const path=list+'/'+pet+'/anamnese'
+  assert.equal(saved.response.headers.get('location'),path+'?salvo')
+  const original=await one(db,'SELECT id,answers FROM patient_anamneses WHERE company_id=? AND pet_id=?',company,pet)
+  assert.deepEqual(JSON.parse(original.answers).answers,{vomito:'nao',coceira:'sim',vacinas:'desconhecido',gestacao:'nao_aplicavel'})
+  const page=await get(path,staffSession)
+  assert.match(page.text,/Pele sensível informada pelo tutor/)
+  assert.match(page.text,/Não se aplica/)
+  assert.equal((await get(path,tutorSession)).status,403)
+  assert.equal((await get(b+'/pacientes/'+pet+'/anamnese',bSession)).status,404)
+  assert.doesNotMatch((await get(a+'/meus-animais/'+pet,tutorSession)).text,/Detalhe operacional privado/)
+  const edit=path+'?editar'
+  assert.match((await get(edit,staffSession)).text,/name="anam_coceira" value="sim" checked/)
+  const veterinarian=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  const clinical=(await get(a+'/veterinaria/paciente/'+pet+'?aba=anamnese',veterinarian)).text
+  assert.match(clinical,/Detalhe operacional privado/)
+  assert.equal((await act(path,{revision:original.id,anam_coceira:'nao',anam_queixa:'Relato atualizado'},staffSession,edit)).status,303)
+  assert.equal((await act(path,{revision:original.id,anam_coceira:'sim'},staffSession,edit)).status,409)
+  assert.match((await get(path,staffSession)).text,/Relato atualizado/)
+  assert.match((await get(path+'?versao='+original.id,staffSession)).text,/Pele sensível informada pelo tutor/)
 })

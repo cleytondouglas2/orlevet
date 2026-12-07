@@ -145,17 +145,17 @@ export async function pets(ctx, message='', selected) {
   const root = companyPath(ctx)
   const list = await all(db,`SELECT p.*,c.name AS client FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id WHERE p.company_id=? ORDER BY p.name`,company.id)
   const tutors = await all(db,'SELECT id,name FROM clients WHERE company_id=? ORDER BY name',company.id)
-  return shell(ctx,'Pacientes',headline('Pacientes','Cadastre os animais e identifique seus responsáveis.') + flash(message) +
-    `<div class="form-grid">${card('Animais cadastrados',list.length?dataTable(['Paciente','Espécie','Raça','Tutor','Nasc.',''],list.map(p=>[
+  return shell(ctx,'Pacientes',headline('Pacientes','Cadastre os animais e identifique seus responsáveis.',
+    tutors.length?link('Novo paciente',root+'/pacientes/novo','plus','primary'):link('Cadastrar tutor primeiro',root+'/tutores','users','primary')) + flash(message) +
+    `<div${selected?' class="form-grid"':''}>${card('Animais cadastrados',list.length?dataTable(['Paciente','Espécie','Raça','Tutor','Nasc.',''],list.map(p=>[
       `<strong>${e(p.name)}</strong>`,e(p.species),e(p.breed||'—'),e(p.client),e(p.birth_date?p.birth_date.split('-').reverse().join('/'):'—'),
-      `<a class="text-link" href="${root}/cuidados/paciente/${p.id}">Acompanhamento</a> · <a class="text-link" href="${root}/pacientes?editar=${p.id}">Editar</a>${company.crmv?` · <a class="text-link" href="${root}/veterinaria/paciente/${p.id}">Ficha veterinária</a>`:''}`
+      `<a class="text-link" href="${root}/pacientes/${p.id}/anamnese">Anamnese</a> · <a class="text-link" href="${root}/cuidados/paciente/${p.id}">Acompanhamento</a> · <a class="text-link" href="${root}/pacientes?editar=${p.id}">Editar</a>${company.crmv?` · <a class="text-link" href="${root}/veterinaria/paciente/${p.id}">Ficha veterinária</a>`:''}`
     ])):empty('paw','Nenhum paciente','Os animais cadastrados aparecem aqui.'))}
-    ${card(selected?'Editar paciente':'Cadastrar paciente',tutors.length?`<form class="stack" method="post" action="${root}/pacientes${selected?'/'+selected.id:''}">
-      ${csrf(ctx)}${field('Nome','name',{required:true,max:90,value:selected?.name})}
-      ${selected?'':field('Tutor','client',{required:true,choices:tutors.map(t=>[t.id,t.name])})}
-      ${field('Espécie','species',{required:true,choices:choices(species),value:selected?.species})}
-      ${field('Raça','breed',{max:70,value:selected?.breed})}${field('Data de nascimento','birth_date',{type:'date',value:selected?.birth_date})}
-      ${button(selected?'Salvar paciente':'Cadastrar paciente',selected?'check':'plus')}</form>`:link('Cadastrar tutor primeiro',root+'/tutores','users'))}</div>
+    ${selected?card('Editar paciente',`<form class="stack" method="post" action="${root}/pacientes/${selected.id}">
+      ${csrf(ctx)}${field('Nome','name',{required:true,max:90,value:selected.name})}
+      ${field('Espécie','species',{required:true,choices:choices(species),value:selected.species})}
+      ${field('Raça','breed',{max:70,value:selected.breed})}${field('Data de nascimento','birth_date',{type:'date',value:selected.birth_date})}
+      <div class="inline">${link('Cancelar',root+'/pacientes','x')}${button('Salvar paciente','check')}</div></form>`):''}</div>
     ${selected && company.role==='owner' && tutors.length>1?card('Transferir responsabilidade',`<form class="stack" method="post" action="${root}/pacientes/${selected.id}/transferir">
       ${csrf(ctx)}${field('Novo tutor','client',{required:true,choices:tutors.filter(t=>t.id!==selected.client_id).map(t=>[t.id,t.name])})}
       ${field('Motivo ou referência ao documento','reason',{required:true,max:500,multiline:true})}
