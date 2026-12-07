@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { all, audit, one, openDatabase, openPostgres, run, transaction, insertId } from './db.js'
 import { attempt, bootstrapAdmin, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, verifyPassword } from './auth.js'
@@ -40,6 +40,10 @@ const fixtureTypes = new Map([
 ])
 const assets = new Map([...fixtureTypes].map(([path,type])=>[
   path, [readFileSync(new URL('../public/'+path.split('/').at(-1),import.meta.url)),type]
+]))
+const ticoAudioDir=new URL('../public/tico-audio/',import.meta.url)
+const ticoAudio=new Map(readdirSync(ticoAudioDir).filter(name=>/^[a-z-]+\.mp3$/.test(name)).map(name=>[
+  '/assets/tico-audio/'+name, readFileSync(new URL(name,ticoAudioDir))
 ]))
 
 class RequestError extends Error {
@@ -118,6 +122,18 @@ function reply(ctx,status,body,type='text/html; charset=utf-8',headers={}) {
   ctx.res.writeHead(status, {'Content-Type':type,...headers})
   ctx.res.end(body)
 }
+function replyAudio(ctx,file) {
+  const type='audio/mpeg'
+  const headers={'Cache-Control':'public, max-age=3600','Accept-Ranges':'bytes'}
+  if (ctx.method==='HEAD') return reply(ctx,200,undefined,type,{...headers,'Content-Length':file.length})
+  const range=ctx.req.headers.range?.match(/^bytes=(\d*)-(\d*)$/i)
+  if (!range||!(range[1]||range[2])) return reply(ctx,200,file,type,{...headers,'Content-Length':file.length})
+  const start=range[1]?Number(range[1]):Math.max(0,file.length-Number(range[2]))
+  const end=range[1]&&range[2]?Math.min(file.length-1,Number(range[2])):file.length-1
+  if (start>end) return reply(ctx,416,'',type,{...headers,'Content-Range':`bytes */${file.length}`})
+  const body=file.subarray(start,end+1)
+  return reply(ctx,206,body,type,{...headers,'Content-Length':body.length,'Content-Range':`bytes ${start}-${end}/${file.length}`})
+}
 const redirect = (ctx,path,headers={}) => reply(ctx,303,'','text/plain',{Location:path,...headers})
 const html = (ctx,body) => reply(ctx,200,body)
 function sessionCookie(ctx,value,expires=43200) {
@@ -132,6 +148,7 @@ async function routes(ctx) {
     await one(db,'SELECT 1 FROM migrations LIMIT 1')
     return reply(ctx,200,'{"status":"ok"}','application/json')
   }
+  if (!base && (method==='GET'||method==='HEAD') && ticoAudio.has(route)) return replyAudio(ctx,ticoAudio.get(route))
   if (method==='GET' && !base && assets.has(route)) {
     const [file,type]=assets.get(route)
     return reply(ctx,200,file,type,{'Cache-Control':route==='/sw.js'?'no-cache':'public, max-age=3600'})
@@ -635,7 +652,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
       cookieName,session,fiscalProvider,publicProductLookup,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
-      if (!['GET','POST'].includes(req.method)) throw new RequestError(405,'Método inválido.')
+      if (!['GET','POST'].includes(req.method) && !(req.method==='HEAD'&&!base&&ticoAudio.has(ctx.route))) throw new RequestError(405,'Método inválido.')
       await routes(ctx)
     } catch (error) {
       if (res.headersSent) return res.end()

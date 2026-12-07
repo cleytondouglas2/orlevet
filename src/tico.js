@@ -1,4 +1,4 @@
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=2"><script defer src="/assets/tico.js?v=2"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=3"></script>`
 
 export function ticoContext(ctx) {
   if (ctx.company) {
@@ -19,14 +19,16 @@ export function ticoWidget(context={kind:'public'}) {
     </div>
     <section class="tico-chat" id="tico-chat" aria-labelledby="tico-title" hidden>
       <header class="tico-chat-head"><div><h2 id="tico-title">Tico</h2><p>Assistente da Orlevet</p></div>
-        <button type="button" data-tico-voice aria-label="Ativar voz do Tico" aria-pressed="false" title="Ativar voz do Tico">Voz</button>
+        <button type="button" data-tico-voice="off">Ouvir o Tico</button>
         <button type="button" data-tico-close aria-label="Fechar assistente">×</button></header>
       <div class="tico-log" data-tico-log role="log" aria-live="polite" aria-label="Conversa com Tico"></div>
       <div class="tico-topics" data-tico-topics aria-label="Assuntos que o Tico pode ajudar"></div>
       <form class="tico-message" data-tico-form><label class="tico-sr" for="tico-question">Pergunta para o Tico</label>
+        <p class="tico-audio-status" data-tico-audio-status role="status" hidden>O áudio não tocou. Toque em Ouvir o Tico para tentar de novo.</p>
         <input id="tico-question" name="question" maxlength="240" placeholder="Pergunte ao Tico" required autocomplete="off">
         <button type="submit">Enviar</button></form>
     </section>
+    <audio data-tico-audio preload="none"></audio>
     <button class="tico-launcher" type="button" data-tico-open aria-label="Abrir conversa com Tico" aria-controls="tico-chat" aria-expanded="false">
       <span class="tico-dog" data-tico-pose="idle" aria-hidden="true">
         <img class="tico-frame is-visible" src="/assets/tico.webp?v=2" width="168" height="168" alt="" decoding="async">

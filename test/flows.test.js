@@ -112,6 +112,30 @@ test('the public landing page links to the private sign-in flow',async ()=>{
   assert.equal((await get('/login')).status,200)
 })
 
+test('Tico voice clips support the byte ranges used by mobile audio players',async ()=>{
+  const page=await get('/')
+  assert.match(page.text,/<audio data-tico-audio preload="none">/)
+  const url=origin+'/assets/tico-audio/intro.mp3'
+  const full=await fetch(url)
+  const clip=Buffer.from(await full.arrayBuffer())
+  assert.equal(full.status,200)
+  assert.equal(full.headers.get('content-type'),'audio/mpeg')
+  assert.equal(full.headers.get('accept-ranges'),'bytes')
+  assert.ok(clip.length>1000)
+  const head=await fetch(url,{method:'HEAD'})
+  assert.equal(head.status,200)
+  assert.equal(head.headers.get('content-length'),String(clip.length))
+  for (const [range,start,end] of [['bytes=0-1',0,1],['bytes=-2',clip.length-2,clip.length-1]]) {
+    const response=await fetch(url,{headers:{range}})
+    assert.equal(response.status,206)
+    assert.equal(response.headers.get('content-range'),`bytes ${start}-${end}/${clip.length}`)
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()),clip.subarray(start,end+1))
+  }
+  const invalid=await fetch(url,{headers:{range:`bytes=${clip.length}-`}})
+  assert.equal(invalid.status,416)
+  assert.equal(invalid.headers.get('content-range'),`bytes */${clip.length}`)
+})
+
 test('health, activation is single-use, then admin signs in',async ()=>{
   assert.equal((await get('/healthz')).status,200)
   const activationPath='/ativar/'+adminToken
