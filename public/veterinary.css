@@ -69,3 +69,15 @@
 .vet-bed>span{display:flex;align-items:center;gap:7px;color:var(--brand);font-weight:710}
 .vet-bed>h3{margin:0}
 @media(max-width:590px){.vet-tabs a{padding:7px;font-size:.81rem}.vet-visit{grid-template-columns:53px minmax(0,1fr);gap:8px}.vet-visit-end{grid-column:2;display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap}.vet-visit-time strong{font-size:1rem}}
+@media(max-width:590px){
+  .vet-center .vet-hero{gap:12px;margin-bottom:12px;padding:17px}
+  .vet-center .vet-hero h1{font-size:clamp(28px,8.5vw,37px)}
+  .vet-tabs{margin-bottom:12px;gap:4px}
+  .vet-agenda-tools .ext-patient-selector{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;width:100%}
+  .vet-agenda-tools .ext-patient-selector .field{min-width:0;margin:0}
+  .vet-agenda-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .vet-agenda-metrics .vet-metric{padding:9px;align-items:flex-start;flex-direction:column;gap:4px}
+  .vet-agenda-metrics .vet-icon{display:none}
+  .vet-agenda-metrics .vet-metric strong{font-size:1.27rem}
+  .vet-agenda-metrics .vet-metric div span{font-size:.75rem}
+}

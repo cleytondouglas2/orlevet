@@ -69,7 +69,7 @@ export async function veterinaryAgenda(ctx,day,scope) {
       ${controls}</div><div class="vet-visit-end">${appointmentChip(row.status)}
       ${link('Abrir ficha',root+'/paciente/'+row.pet_id+'?consulta='+row.id,'arrow')}</div></article>`
   }).join('')
-  return toolbar+`<div class="ext-cards vet-metrics">${metrics.map(([label,n,accent,symbol])=>`<article class="vet-metric vet-${accent}"><span class="vet-icon">${icon(symbol)}</span><div><strong>${n}</strong><span>${label}</span></div></article>`).join('')}</div>`+
+  return toolbar+`<div class="ext-cards vet-metrics vet-agenda-metrics">${metrics.map(([label,n,accent,symbol])=>`<article class="vet-metric vet-${accent}"><span class="vet-icon">${icon(symbol)}</span><div><strong>${n}</strong><span>${label}</span></div></article>`).join('')}</div>`+
     (legacy?.total?`<p class="notice">Há ${legacy.total} atendimento(s) sem veterinário vinculado. ${link('Ver agenda da equipe',dayHref(root,day,'equipe'),'arrow')}</p>`:'')+
     card(mine?'Meus agendamentos':'Agendamentos da equipe',timeline||empty('calendar','Sem agendamentos nesta data',
       mine?'Atendimentos vinculados à sua conta aparecem aqui.':'Consulte outro dia ou cadastre um atendimento na agenda.'))
