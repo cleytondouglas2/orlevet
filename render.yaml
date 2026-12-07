@@ -2,10 +2,9 @@ services:
   - type: web
     name: orlevet
     runtime: docker
-    plan: 0.5c-512mb
-    numInstances: 1
+    plan: free
+    region: oregon
     healthCheckPath: /healthz
-    disk:
-      name: orlevet-data
-      mountPath: /app/data
-      sizeGB: 1
+    envVars:
+      - key: ENABLE_DEMO
+        value: "1"
