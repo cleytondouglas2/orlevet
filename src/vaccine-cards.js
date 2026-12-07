@@ -1,7 +1,7 @@
 import { attempt, digest, requireClinicalIdentity } from './auth.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, displayDate, displayTime, once } from './care.js'
-import { extensionAssets, startForm } from './care-pages.js'
+import { extensionAssets, startForm, vaccineForm } from './care-pages.js'
 import { clinicalPet, veterinaryRoot } from './veterinary.js'
 import { inspectA1, signVaccinationPdf } from './vaccine-signature.js'
 import { button, card, chip, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
@@ -63,10 +63,11 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
   return shell(ctx,'Carteira de vacinação',headline('Carteira de vacinação',pet.name+' · '+pet.tutor,
     link('Ficha veterinária',veterinaryRoot(ctx)+'/paciente/'+pet.id+'#vacinas','paw'))+
     flash(ctx.url.searchParams.has('assinada')?'Carteira assinada e liberada no portal.':
-      ctx.url.searchParams.has('retirada')?'Carteira retirada do portal.':'')+
-    card('Aplicações para o responsável atual',rows+link('Registrar vacina',careRoot(ctx)+'/cuidados/paciente/'+pet.id+'#vacinas','plus'))+
+      ctx.url.searchParams.has('retirada')?'Carteira retirada do portal.':ctx.url.searchParams.has('vacina-registrada')?'Vacina registrada na carteira.':'')+
+    card('Aplicações para o responsável atual',rows+link('Registrar vacina',path+'?registrar#registrar-vacina','plus'))+
+    `<details class="vet-form" id="registrar-vacina"${ctx.url.searchParams.has('registrar')?' open':''}><summary>Registrar aplicação</summary>${vaccineForm(ctx,path+'/vacina')}</details>`+
     card('Assinatura digital',access+(account?'':'<p>Libere o acesso do responsável em Tutores para que ele possa baixar a carteira no portal.</p>')+issue)+
-    card('Documentos emitidos',statuses),extensionAssets)
+    card('Documentos emitidos',statuses),{...extensionAssets,clinicalSection:'vacinas'})
 }
 
 export async function signCard(ctx,petId,errors) {

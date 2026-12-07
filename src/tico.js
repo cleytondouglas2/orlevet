@@ -1,9 +1,9 @@
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=5"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=6"></script>`
 
-export function ticoContext(ctx) {
+export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {
     const root=ctx.base+'/empresa/'+ctx.company.slug
-    return {kind:ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
+    return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
       root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],
       clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }

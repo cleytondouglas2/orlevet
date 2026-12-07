@@ -1,5 +1,5 @@
 import { all, one } from './db.js'
-import { veterinaryMembers } from './veterinary-agenda.js'
+import { isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
 import { appointmentChip, billingControl, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 
 export const kinds = ['Clínica veterinária','Hospital veterinário','Pet shop','Banho e tosa','Hotel e creche','Atendimento domiciliar','Outro']
@@ -105,7 +105,7 @@ export async function team(ctx, invite = '', message = '') {
         <label class="check-field"><input type="checkbox" name="close_allowed" value="1" ${m.close_allowed?'checked':''}> Fechar caixa</label>
         <button class="button secondary">Salvar permissões</button></form>`
     ])):empty('users','Nenhum operador de equipe','Adicione um operador para conceder permissões individuais.'))+
-    card('Acesso veterinário',dataTable(['Profissional','CRMV e acesso clínico'],members.filter(m=>m.role!=='tutor').map(m=>[
+    `<div id="acesso-veterinario">`+card('Acesso veterinário',dataTable(['Profissional','CRMV e acesso clínico'],members.filter(m=>m.role!=='tutor').map(m=>[
       e(m.name),`<details><summary>${m.clinical_enabled?'CRMV '+e(m.crmv):'Configurar acesso'}</summary>
       <form method="post" class="stack" action="${companyPath(ctx)}/equipe/crmv">${csrf(ctx)}
         <input type="hidden" name="member" value="${m.id}">
@@ -113,7 +113,7 @@ export async function team(ctx, invite = '', message = '') {
         ${field('Permissão clínica','enabled',{required:true,value:m.clinical_enabled?'1':'0',choices:[['1','Habilitada'],['0','Suspensa']]})}
         ${field('CPF do titular do e-CPF (para assinar carteiras)','certificate_cpf',{max:14,inputmode:'numeric',placeholder:m.signature_ready?'CPF já vinculado':'Somente se usar assinatura digital'})}
         ${button('Salvar acesso veterinário','shield')}</form></details>`
-    ]))))
+    ])))+'</div>')
 }
 
 export async function clients(ctx, {invite='', message='', selected} = {}) {
@@ -231,7 +231,7 @@ export async function agenda(ctx, day, message='') {
     `<div class="${billing?'':'form-grid'}">${card('Atendimentos',(billing?'':`<form class="date-filter" method="get">${field('Selecionar dia','dia',{type:'date',value:day,required:true})}<button class="button secondary">Consultar</button></form>`) +
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
-    company.crmv&&!billing?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
+    company.crmv&&!billing&&isClinicalVisit(a.service)?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
     e(a.service),e(a.professional),appointmentChip(a.status),
     transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>

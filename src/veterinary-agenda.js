@@ -1,5 +1,5 @@
 import { requireClinicalIdentity } from './auth.js'
-import { all, audit, one, run, transaction } from './db.js'
+import { all, audit, insertId, one, run, transaction } from './db.js'
 import { dateKey, once } from './care.js'
 import { startForm } from './care-pages.js'
 import { veterinaryRoot } from './veterinary.js'
@@ -18,11 +18,47 @@ export async function assignedProfessional(ctx,errors) {
 }
 
 const active=['Agendado','Em atendimento']
+const nonClinicalServices=['Banho e tosa','Hospedagem']
+export const isClinicalVisit=service=>!nonClinicalServices.includes(service)
+const medicalServices='a.service NOT IN (?,?)'
 const outcomes={iniciar:['Agendado','Em atendimento','started'],concluir:['Em atendimento','Concluído','completed'],
   faltar:['Agendado','Faltou','no_show'],cancelar:[active,'Cancelado','cancelled']}
 const dayHref=(root,day,scope)=>root+'?aba=agenda&dia='+day+(scope==='equipe'?'&agenda=equipe':'')
 
-export async function veterinaryAgenda(ctx,day,scope) {
+export async function bookAppointment(ctx,errors,services,{clinical=false}={}) {
+  const {db,company,user,form}=ctx
+  const pet=errors.numeric(form.get('pet'))
+  const date=errors.startsAt(form)
+  await transaction(db,async()=>{
+    if (clinical) {
+      await requireClinicalIdentity(ctx,errors)
+      if (!await once(ctx,errors)) return
+    }
+    if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',company.id,pet)) errors.missing()
+    const professional=clinical?user:await assignedProfessional(ctx,errors)
+    const service=errors.select(form,'service',clinical?services.filter(isClinicalVisit):services)
+    const id=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)',
+      company.id,pet,service,professional.name,date,professional.id)
+    await audit(db,company.id,user.id,'Atendimento agendado',id)
+  })
+  return date.slice(0,10)
+}
+
+export async function veterinaryToday(ctx,day) {
+  const {db,company,user}=ctx
+  const parameters=[company.id,user.id,day+'T00:00',day+'T24:00',...nonClinicalServices]
+  const where=`WHERE a.company_id=? AND a.veterinarian_id=? AND a.starts_at>=? AND a.starts_at<? AND ${medicalServices}
+    AND a.status IN ('Agendado','Em atendimento','Concluído')`
+  const [count,rows]=await Promise.all([
+    one(db,`SELECT COUNT(*) AS total,COUNT(CASE WHEN a.status='Em atendimento' THEN 1 END) AS in_progress FROM appointments a ${where}`,...parameters),
+    all(db,`SELECT a.id,a.pet_id,a.starts_at,a.service,a.status,p.name AS pet FROM appointments a
+      JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id ${where}
+      ORDER BY CASE a.status WHEN 'Em atendimento' THEN 0 WHEN 'Agendado' THEN 1 ELSE 2 END,a.starts_at,a.id LIMIT 5`,...parameters)
+  ])
+  return {...count,rows}
+}
+
+export async function veterinaryAgenda(ctx,day,scope,services) {
   const {db,company,user}=ctx
   const root=veterinaryRoot(ctx)
   const mine=scope!=='equipe'
@@ -30,10 +66,10 @@ export async function veterinaryAgenda(ctx,day,scope) {
   const rows=await all(db,`SELECT a.*,p.name AS pet,p.species,c.name AS tutor,u.name AS assigned_name
     FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
     JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id LEFT JOIN users u ON u.id=a.veterinarian_id
-    WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<?${userFilter} ORDER BY a.starts_at,a.id LIMIT 200`,
-    company.id,day+'T00:00',day+'T24:00',...(mine?[user.id]:[]))
-  const legacy=mine?await one(db,`SELECT COUNT(*) AS total FROM appointments WHERE company_id=? AND veterinarian_id IS NULL
-    AND starts_at>=? AND starts_at<? AND status IN ('Agendado','Em atendimento')`,company.id,day+'T00:00',day+'T24:00'):null
+    WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND ${medicalServices}${userFilter} ORDER BY a.starts_at,a.id LIMIT 200`,
+    company.id,day+'T00:00',day+'T24:00',...nonClinicalServices,...(mine?[user.id]:[]))
+  const legacy=mine?await one(db,`SELECT COUNT(*) AS total FROM appointments a WHERE a.company_id=? AND a.veterinarian_id IS NULL
+    AND a.starts_at>=? AND a.starts_at<? AND ${medicalServices} AND a.status IN ('Agendado','Em atendimento')`,company.id,day+'T00:00',day+'T24:00',...nonClinicalServices):null
   const metrics=[
     ['Agendados',rows.filter(row=>row.status==='Agendado').length,'blue','calendar'],
     ['Em atendimento',rows.filter(row=>row.status==='Em atendimento').length,'amber','activity'],
@@ -41,9 +77,11 @@ export async function veterinaryAgenda(ctx,day,scope) {
   ]
   const shift=n=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10)
   const members=company.role==='owner'&&!mine?await veterinaryMembers(ctx):[]
+  const dateUrl=dayHref(root,day,scope)
   const toolbar=`<div class="vet-agenda-tools"><div class="ext-filters" aria-label="Filtrar agenda">
     ${link('Minha agenda',dayHref(root,day,'minha'),'calendar',mine?'primary':'secondary')}
     ${link('Agenda da equipe',dayHref(root,day,'equipe'),'users',mine?'secondary':'primary')}
+    ${link('Novo agendamento',dateUrl+'&novo#novo-agendamento','plus')}
     </div><form action="${root}" method="get" class="ext-patient-selector"><input type="hidden" name="aba" value="agenda">
     <input type="hidden" name="agenda" value="${mine?'minha':'equipe'}">${field('Data','dia',{value:day,type:'date',required:true})}${button('Consultar','search')}</form></div>
     <nav class="ext-filters" aria-label="Dias da agenda">${link('Anterior',dayHref(root,shift(-1),scope),'chevron')}
@@ -63,13 +101,24 @@ export async function veterinaryAgenda(ctx,day,scope) {
       ${!mine&&members.length&&row.status==='Agendado'?form('atribuir',field('Veterinário','veterinarian',{choices:members.map(item=>[item.id,item.name]),required:true,value:row.veterinarian_id||''})+button('Vincular veterinário','users')):''}
       ${row.status==='Agendado'?form('faltar',field('Observação de ausência','reason',{max:450})+button('Registrar ausência','clock')):''}
       ${form('cancelar',field('Motivo do cancelamento','reason',{required:true,max:450})+button('Cancelar atendimento','x'))}</details>`:''
-    return `<article class="vet-visit"><div class="vet-visit-time"><span>${icon('clock')}</span><strong>${e(row.starts_at.slice(11))}</strong></div>
+    return `<article id="consulta-${row.id}" class="vet-visit"><div class="vet-visit-time"><span>${icon('clock')}</span><strong>${e(row.starts_at.slice(11))}</strong></div>
       <div class="vet-visit-info"><h3>${e(row.pet)}</h3><p>${e(row.service)} · ${e(row.species)} · ${e(row.tutor)}</p>
       <p>${e(row.assigned_name||row.professional)}${!row.veterinarian_id?' · Sem vínculo à agenda individual':''}</p>
       ${controls}</div><div class="vet-visit-end">${appointmentChip(row.status)}
       ${link('Abrir ficha',root+'/paciente/'+row.pet_id+'?consulta='+row.id,'arrow')}</div></article>`
   }).join('')
-  return toolbar+`<div class="ext-cards vet-metrics vet-agenda-metrics">${metrics.map(([label,n,accent,symbol])=>`<article class="vet-metric vet-${accent}"><span class="vet-icon">${icon(symbol)}</span><div><strong>${n}</strong><span>${label}</span></div></article>`).join('')}</div>`+
+  let creation=''
+  if (ctx.url.searchParams.has('novo')) {
+    const patients=await all(db,`SELECT p.id,p.name,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
+      WHERE p.company_id=? ORDER BY p.name,p.id`,company.id)
+    const form=patients.length?startForm(ctx,root+'/agenda/agendar',
+      field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true})+
+      field('Serviço clínico','service',{choices:services.filter(isClinicalVisit).map(service=>[service,service]),required:true})+
+      field('Data e horário de Brasília','starts_at',{value:day+'T09:00',type:'datetime-local',required:true})+
+      button('Agendar na minha agenda','calendar')):empty('paw','Sem pacientes cadastrados','A recepção pode cadastrar o paciente no painel da empresa.')
+    creation=`<section id="novo-agendamento" class="vet-anchor">${card('Novo agendamento clínico',form)}</section>`
+  }
+  return toolbar+creation+`<div class="ext-cards vet-metrics vet-agenda-metrics">${metrics.map(([label,n,accent,symbol])=>`<article class="vet-metric vet-${accent}"><span class="vet-icon">${icon(symbol)}</span><div><strong>${n}</strong><span>${label}</span></div></article>`).join('')}</div>`+
     (legacy?.total?`<p class="notice">Há ${legacy.total} atendimento(s) sem veterinário vinculado. ${link('Ver agenda da equipe',dayHref(root,day,'equipe'),'arrow')}</p>`:'')+
     card(mine?'Meus agendamentos':'Agendamentos da equipe',timeline||empty('calendar','Sem agendamentos nesta data',
       mine?'Atendimentos vinculados à sua conta aparecem aqui.':'Consulte outro dia ou cadastre um atendimento na agenda.'))
@@ -81,7 +130,7 @@ export function veterinaryAgendaAction(ctx,id,action,errors) {
   return transaction(db,async()=>{
     await requireClinicalIdentity(ctx,errors)
     const item=await one(db,'SELECT * FROM appointments WHERE company_id=? AND id=?',company.id,id)
-    if (!item) missing()
+    if (!item||!isClinicalVisit(item.service)) missing()
     if (item.veterinarian_id&&item.veterinarian_id!==user.id&&company.role!=='owner') forbidden()
     const scope=form.get('agenda')==='equipe'?'equipe':'minha'
     const root=veterinaryRoot(ctx)

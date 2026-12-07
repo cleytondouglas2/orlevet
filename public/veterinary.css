@@ -48,11 +48,7 @@
 .vet-current{margin-bottom:18px;border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:11px 15px}
 .vet-current p{margin:0;font-size:.83rem;color:var(--muted)}
 .vet-current .vet-readings{margin:8px 0 0}
-.vet-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:13px}
-.vet-tabs a{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;color:var(--muted);border-radius:9px;font-weight:720}
-.vet-tabs a[aria-current=page]{background:var(--soft);color:var(--brand)}
-.vet-tabs a:hover{color:var(--ink);background:var(--background)}
-.vet-tabs svg,.vet-bed>span svg{width:16px;height:16px;flex:none}
+.vet-bed>span svg{width:16px;height:16px;flex:none}
 .vet-agenda-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .vet-visit{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:14px;align-items:start;border:1px solid var(--line);padding:13px;border-radius:14px;margin:8px 0;background:var(--surface)}
 .vet-visit-time{display:grid;justify-items:center;align-content:center;gap:3px;background:var(--soft);color:var(--brand);border-radius:11px;padding:8px}
@@ -68,11 +64,10 @@
 .vet-violet .vet-icon{background:#efe4ff;color:#583a85}
 .vet-bed>span{display:flex;align-items:center;gap:7px;color:var(--brand);font-weight:710}
 .vet-bed>h3{margin:0}
-@media(max-width:590px){.vet-tabs a{padding:7px;font-size:.81rem}.vet-visit{grid-template-columns:53px minmax(0,1fr);gap:8px}.vet-visit-end{grid-column:2;display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap}.vet-visit-time strong{font-size:1rem}}
+@media(max-width:590px){.vet-visit{grid-template-columns:53px minmax(0,1fr);gap:8px}.vet-visit-end{grid-column:2;display:flex;justify-content:flex-start;align-items:center;flex-wrap:wrap}.vet-visit-time strong{font-size:1rem}}
 @media(max-width:590px){
   .vet-center .vet-hero{gap:12px;margin-bottom:12px;padding:17px}
   .vet-center .vet-hero h1{font-size:clamp(28px,8.5vw,37px)}
-  .vet-tabs{margin-bottom:12px;gap:4px}
   .vet-agenda-tools .ext-patient-selector{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;width:100%}
   .vet-agenda-tools .ext-patient-selector .field{min-width:0;margin:0}
   .vet-center .vet-agenda-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -81,3 +76,107 @@
   .vet-agenda-metrics .vet-metric strong{font-size:1.27rem}
   .vet-agenda-metrics .vet-metric div span{font-size:.75rem}
 }
+
+.veterinary-workspace {
+  --clinic-accent:#126952;
+  --clinic-soft:#def2e9;
+  --clinic-border:#dce8e4;
+  --clinic-surface:#f7faf9;
+  background:var(--clinic-surface);
+}
+:root[data-theme=dark] .veterinary-workspace {
+  --clinic-accent:#9be0c5;
+  --clinic-soft:#204134;
+  --clinic-border:#36453f;
+  --clinic-surface:#142421;
+}
+.veterinary-workspace .sidebar .nav-group a.active {background:var(--clinic-soft);color:var(--clinic-accent)}
+.veterinary-workspace .sidebar .nav-group a.active::after {background:var(--clinic-accent)}
+.veterinary-workspace .content {padding-block-start:clamp(14px,2.1vw,30px)}
+.vet-overview-hero {
+  display:flex;
+  align-items:end;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:24px;
+  padding:clamp(22px,3.4vw,45px);
+  margin-bottom:clamp(14px,2vw,25px);
+  border-radius:24px;
+  color:#e8fff5;
+  background:radial-gradient(ellipse at 95% 2%,#2d715e 0%,transparent 58%),linear-gradient(128deg,#142b30 17%,#1a493f);
+}
+.vet-overview-date {display:flex;align-items:center;gap:8px;color:#b8ebd6;font-size:.85rem;margin:0}
+.vet-overview-date svg {width:17px;height:17px}
+.vet-overview-hero h1 {font:790 clamp(1.85rem,4vw,3.7rem)/1.06 Orlevet Display,system-ui,sans-serif;letter-spacing:-.055em;margin:9px 0;color:#fff}
+.vet-overview-hero p:last-child {margin:0;color:#d4eee3;font-size:.91rem;overflow-wrap:anywhere}
+.vet-overview-search {width:min(100%,305px);min-width:0}
+.vet-overview-search label {display:block;color:#e6f8ef;font-size:.79rem;font-weight:720;margin-bottom:7px}
+.vet-overview-search>div {display:flex;align-items:stretch;gap:4px;padding:5px;background:#f6fdf9;border-radius:11px}
+.vet-overview-search input {min-width:0;width:100%;border:0;background:transparent;color:#193b33;padding:9px;outline-offset:-1px}
+.vet-overview-search .button {background:#d6eee2;color:#105641;padding:7px 11px}
+.vet-overview-search .button:hover {background:#bce3d1}
+.vet-overview-grid {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(287px,1fr);gap:clamp(12px,1.8vw,22px);align-items:start}
+.vet-blocks {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1vw,14px)}
+.vet-block {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:191px;
+  padding:clamp(11px,1.3vw,18px);
+  border-radius:16px;
+  border:1px solid color-mix(in srgb,var(--tone) 21%,var(--line));
+  background:var(--tint);
+  color:var(--ink);
+  text-decoration:none;
+  transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;
+}
+.vet-block:hover,.vet-block:focus-visible {border-color:var(--tone);transform:translateY(-2px);box-shadow:0 8px 20px #19392a18;color:var(--ink)}
+.vet-block-cobalt {--tone:#365fbe;--wash:#e9f0ff}
+.vet-block-jade {--tone:#167059;--wash:#e4f5ed}
+.vet-block-orange {--tone:#9c4c1b;--wash:#fff0e4}
+.vet-block-violet {--tone:#6d47aa;--wash:#f2ebfe}
+.vet-block-rose {--tone:#a73a65;--wash:#fceaf0}
+.vet-block-teal {--tone:#18717c;--wash:#e5f5f7}
+.vet-block {--tint:var(--wash);--block-ink:var(--tone)}
+:root[data-theme=dark] .vet-block {--tint:color-mix(in srgb,var(--tone) 24%,var(--surface));--block-ink:color-mix(in srgb,var(--wash) 85%,var(--tone))}
+.vet-block-top {display:flex;justify-content:space-between;align-items:flex-start;color:var(--block-ink);margin-bottom:11px}
+.vet-block-top>svg {width:19px;height:19px}
+.vet-block-icon,.vet-preview-icon {display:grid;place-items:center;border-radius:11px;width:41px;height:41px;background:color-mix(in srgb,var(--tone) 13%,var(--tint))}
+.vet-block-icon svg,.vet-preview-icon svg {width:21px;height:21px}
+.vet-block-title {font-weight:760;font-size:1.02rem;letter-spacing:-.02em}
+.vet-block-status {display:flex;align-items:center;gap:7px;margin:7px 0 11px;color:var(--muted);font-size:.76rem;line-height:1.25}
+.vet-block-status strong {color:var(--block-ink);font:770 1.6rem/1 Orlevet Display,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.vet-block-link {margin-top:auto;color:var(--block-ink);font-size:.76rem;font-weight:700}
+.vet-schedule-preview {background:var(--surface);border:1px solid var(--clinic-border);border-radius:17px;padding:16px;min-width:0}
+.vet-schedule-preview header {display:flex;align-items:start;justify-content:space-between;gap:8px}
+.vet-schedule-preview h2 {margin:0;font-size:1.05rem;letter-spacing:-.02em}
+.vet-schedule-preview header p {margin:4px 0 0;color:var(--muted);font-size:.8rem}
+.vet-preview-icon {background:var(--clinic-soft);color:var(--clinic-accent);flex:none}
+.vet-schedule-preview ul {list-style:none;margin:12px 0;padding:0}
+.vet-schedule-preview li {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:7px;padding:10px 0;border-top:1px solid var(--line)}
+.vet-schedule-preview time {font-size:.84rem;font-weight:760;color:var(--clinic-accent);font-variant-numeric:tabular-nums}
+.vet-next-patient {overflow-wrap:anywhere}
+.vet-next-patient a {font-weight:750}
+.vet-next-patient span {display:block;color:var(--muted);font-size:.73rem}
+.vet-schedule-preview li .icon-button {width:25px;height:30px}
+.vet-preview-links {display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.vet-preview-links .primary {background:#155f4b;color:#fff}
+.vet-preview-links .primary:hover {background:#124f3f}
+.vet-section-header {display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:9px;margin-bottom:16px}
+.vet-section-header h1 {font-size:clamp(1.62rem,3vw,2.45rem);letter-spacing:-.045em;margin:4px 0 0}
+.vet-section-header a:not(.button) {display:inline-flex;align-items:center;gap:6px;color:var(--clinic-accent);font-weight:720}
+.vet-section-header a svg {width:16px;height:16px}
+.vet-visit[id] {scroll-margin:1rem}
+.vet-visit:target {outline:2px solid var(--clinic-accent);outline-offset:2px}
+@media(max-width:1250px) {.vet-blocks {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1030px) {.vet-overview-grid {grid-template-columns:minmax(0,1fr)}.vet-blocks {grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px) {
+  .vet-overview-hero {gap:15px;padding:17px;border-radius:16px}
+  .vet-overview-search {width:100%}
+  .vet-blocks {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vet-block {min-height:151px}
+  .vet-block-top {margin-bottom:6px}
+  .vet-block-icon {width:33px;height:33px}
+  .vet-block-icon svg {width:18px;height:18px}
+}
+@media(prefers-reduced-motion:reduce) {.vet-block {transition:none}.vet-block:hover,.vet-block:focus-visible {transform:none}}

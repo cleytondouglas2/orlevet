@@ -13,6 +13,7 @@ import { hashPassword, issueClaim } from '../src/auth.js'
 import { seedDemo } from '../src/seed.js'
 import forge from 'node-forge'
 import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
+import { dateKey } from '../src/care.js'
 
 let signatureFixture
 const testCardSigner=async input=>{
@@ -893,7 +894,30 @@ test('veterinary agenda starts on the day, assigns clinicians and reschedules wi
   const clinician=(await one(db,"SELECT id FROM users WHERE email='vet@example.test'")).id
   const day=futureDay(42)
   const root=a+'/veterinaria'
-  assert.match((await get(root,vet)).text,/Meus agendamentos/)
+  const today=dateKey()
+  const selfBooking=root+'/agenda/agendar'
+  const newVisit=root+'?aba=agenda&novo'
+  const clinicalVisit={pet:carePet,service:'Retorno',starts_at:today+'T10:57'}
+  assert.equal((await get(a,vet)).response.headers.get('location'),root)
+  assert.equal((await get(root,staffSession)).status,403)
+  assert.equal((await get(root,tutorSession)).status,403)
+  assert.match((await get(a+'/operacao',vet)).text,/Abrir Central veterinária/)
+  assert.match((await get(a,aSession)).text,/equipe#acesso-veterinario/)
+  assert.equal((await act(selfBooking,{...clinicalVisit,service:'Banho e tosa'},vet,newVisit)).status,400)
+  assert.equal((await act(selfBooking,clinicalVisit,vet,newVisit)).status,303)
+  const nonClinical=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id)
+    VALUES (?,?,?,?,?,?)`,company,carePet,'Banho e tosa','Dra. Joana',today+'T11:57',clinician)
+  const overview=(await get(root,vet)).text
+  assert.match(overview,/Meus atendimentos de hoje/)
+  assert.match(overview,/10:57/)
+  assert.doesNotMatch(overview,/\b11:57\b|Banho e tosa|title="PDV"/)
+  assert.deepEqual([...overview.matchAll(/data-vet-block="([a-z]+)"/g)].map(item=>item[1]),['agenda','internacoes','medicacoes','prontuarios','vacinas','exames'])
+  assert.doesNotMatch((await get(root+'?aba=agenda&agenda=equipe',vet)).text,/Banho e tosa/)
+  assert.equal((await act(root+'/agenda/'+nonClinical+'/iniciar',{},vet,newVisit)).status,404)
+  const lab=await get(a+'/cuidados?area=lab',vet)
+  assert.equal(lab.status,200)
+  assert.match(lab.text,/veterinary-workspace/)
+  assert.doesNotMatch(lab.text,/Banho e tosa|title="PDV"/)
   for (const tab of ['internacoes','medicacoes','prontuarios','vacinas']) {
     assert.equal((await get(root+'?aba='+tab,vet)).status,200)
   }
@@ -996,13 +1020,15 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   const signingPage=await get(path,vet)
   assert.equal(signingPage.status,200)
   assert.match(signingPage.text,/data-vaccine-certificate/)
+  const dose={name:'Reforço clínico',manufacturer:'Clínica fictícia',batch:'V3',applied_on:'2025-12-13',expires_on:'2028-12-13',due_on:'2027-12-13'}
+  assert.equal((await act(path+'/vacina',dose,vet,path)).response.headers.get('location'),path+'?vacina-registrada')
   const proof=(await one(db,'SELECT certificate_cpf_proof FROM veterinarians WHERE company_id=? AND user_id=?',company,clinician)).certificate_cpf_proof
   await assert.rejects(inspectA1(Buffer.from(signatureFixture.base64,'base64'),password,proof,Date.now()),/cadeia do certificado/i)
   assert.equal((await act(path+'/assinar',{...pfx,certificate_password:'Senha incorreta'},vet,path)).status,400)
   const signed=await act(path+'/assinar',pfx,vet,path)
   assert.equal(signed.status,303,signed.text.match(/<h1>([^<]*)<\/h1>/)?.[1])
   const issue=await one(db,'SELECT id,entry_count,certificate_holder,pdf FROM signed_vaccination_cards WHERE company_id=? AND pet_id=?',company,carePet)
-  assert.equal(issue.entry_count,2)
+  assert.equal(issue.entry_count,3)
   assert.equal(issue.certificate_holder,'Joana Veterinária Teste')
   verifyPdf(Buffer.from(issue.pdf),signatureFixture.root)
   assert.match((await get(portal,tutorSession)).text,/Baixar PDF assinado/)

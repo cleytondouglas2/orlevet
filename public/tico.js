@@ -24,7 +24,18 @@
     const topic=(clip,label,regex,answer,route)=>({clip,label,regex,answer,route})
     const account=topic('sign-in','Entrar',/entr|log|conta|senha|convite|acess/,'Au! Abra o login para entrar. Se o acesso for novo, use o convite da sua empresa.','/login')
 
-    if (context.kind==='workspace') {
+    if (context.kind==='veterinary') {
+      intro='Au-au, '+context.first+'! Sou o Tico. Posso aujudar a encontrar a agenda clínica, prontuários, internações e vacinas.'
+      const vet=root+'/veterinaria?aba='
+      topics=[
+        topic(null,'Agenda clínica',/agend|atend|consulta|remarc/,'Au! Abra a agenda para ver seus horários ou remarcar um atendimento.',vet+'agenda'),
+        topic(null,'Prontuários',/pacient|pet|animal|tutor|prontuar/,'Fareje pelo nome do pet ou tutor para abrir a ficha veterinária.',vet+'prontuarios'),
+        topic(null,'Internações',/intern|leito|alta/,'Aqui ficam os pacientes internados e o mapa de leitos.',vet+'internacoes'),
+        topic(null,'Horários de medicação',/medic|dose|horar|vermif/,'Au! Veja quais doses estão atrasadas ou previstas para as próximas horas.',vet+'medicacoes'),
+        topic(null,'Vacinação',/vacin|reforc|carteira/,'As carteiras digitais e os reforços ficam no bloco de vacinação.',vet+'vacinas'),
+        topic(null,'Exames',/exame|laborator|amostra/,'Use a fila de exames para acompanhar coleta, análise e liberação.',root+'/cuidados?area=lab')
+      ]
+    } else if (context.kind==='workspace') {
       introClip='intro-workspace'
       intro='Au-au, '+context.first+'! Sou o Tico, de plantão na '+context.company+' com as quatro patas. Posso aujudar com o caixa, a agenda e o estoque!'
       topics=[
@@ -109,6 +120,7 @@
       audioStatus.hidden=false
     }
     function speak(clip) {
+      if (!clip) {stopAudio();return}
       const request=++audioRequest
       audioStatus.hidden=true
       const src='/assets/tico-audio/'+clip+'.mp3?v=3'
@@ -147,7 +159,7 @@
       const match=selected||topics.find(item=>item.regex.test(normalized))
       const greeting=/\b(oi|ola|au|bom dia)\b/.test(normalized)
       const answer=trick?.[2]||match?.answer||(greeting?intro:'Inclinei a orelhinha aqui. Tente um dos assuntos abaixo que eu mostro o caminho.')
-      lastClip=trick?.[1]||match?.clip||(greeting?introClip:'help')
+      lastClip=trick?.[1]||(match?match.clip:greeting?introClip:'help')
       message(answer,true,trick?undefined:match?.route,match?.label)
       if (trick) poseFrame(trick[1],'sit',trick[1]==='scratch'?1560:1280)
       else poseFrame('sit')

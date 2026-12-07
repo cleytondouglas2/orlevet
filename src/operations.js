@@ -145,7 +145,9 @@ export async function dashboard(ctx) {
     <section class="ops-hero"><div class="ops-hero-copy"><p class="ops-company-tag">${icon('paw')} ${e(ctx.company.kind)}</p>
       <h2>${greeting}, ${e(ctx.user.name.trim().split(/\s+/)[0])}.</h2>
       <p>Da chegada do pet ao reencontro com o tutor. Veja o que precisa de atenção na operação.</p>
-      <div class="ops-hero-actions">${link('Central de cuidados',root+'/cuidados','activity','primary')}${link('Abrir PDV',root+'/pdv','cart')}</div></div>
+      <div class="ops-hero-actions">${ctx.company.crmv?link('Abrir Central veterinária',root+'/veterinaria','activity','primary'):
+        ctx.company.role==='owner'?link('Configurar acesso veterinário',root+'/equipe#acesso-veterinario','shield','primary'):''}
+      ${link('Central de cuidados',root+'/cuidados','paw')}${link('Abrir PDV',root+'/pdv','cart')}</div></div>
       <img src="/assets/operacao-veterinaria.webp" alt="" width="960" height="610" fetchpriority="high"><div class="ops-hero-shade" aria-hidden="true"></div></section>
     ${metrics(ctx,data)}
     <div class="ops-columns">${trendChart(ctx,series,owner(ctx))}${radar(ctx,data)}</div>

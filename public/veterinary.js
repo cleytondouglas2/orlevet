@@ -16,7 +16,12 @@ for (const field of document.querySelectorAll('.vet-schedule select[name=schedul
 
 const alertPanel=document.querySelector('[data-vet-alert]')
 const badge=document.querySelector('[data-vet-badge]')
+const overviewLate=document.querySelector('[data-vet-overview-late]')
+const overviewSoon=document.querySelector('[data-vet-overview-soon]')
+const numberFormat=new Intl.NumberFormat('pt-BR')
 function updateBadge(late,soon) {
+  if (overviewLate) overviewLate.textContent=numberFormat.format(late)
+  if (overviewSoon) overviewSoon.textContent=soon?numberFormat.format(soon)+' na próxima hora':'Ver horários'
   if (!badge) return
   const display=badge.querySelector('[data-vet-number]')
   const count=late+soon

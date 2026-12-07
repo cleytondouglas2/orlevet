@@ -25,7 +25,7 @@ import { billAction, billsPage } from './bills.js'
 import { hasCatalog, publicCatalog, storeAction, storePage } from './storefront.js'
 import { medicationCounts, veterinaryAction, veterinaryRoot, visitContext } from './veterinary.js'
 import { veterinaryAlerts, veterinaryPage, veterinaryPatientPage, veterinaryPlanPage } from './veterinary-pages.js'
-import { assignedProfessional, veterinaryAgendaAction } from './veterinary-agenda.js'
+import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
 import { clinicVaccineCardPage, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 
@@ -340,9 +340,13 @@ async function companyRoutes(ctx,path) {
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
   if (path==='veterinaria'||path.startsWith('veterinaria/')) {
     if (!company.crmv||role==='tutor') forbidden()
-    if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors))
+    if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors,services))
     if (method==='GET'&&path==='veterinaria/alertas') return html(ctx,await veterinaryAlerts(ctx))
     if (method==='GET'&&path==='veterinaria/contagem') return reply(ctx,200,JSON.stringify(await medicationCounts(ctx)),'application/json')
+    if (method==='POST'&&path==='veterinaria/agenda/agendar') {
+      const day=await bookAppointment(ctx,errors,services,{clinical:true})
+      return redirect(ctx,veterinaryRoot(ctx)+'?aba=agenda&dia='+day+'&salvo')
+    }
     const appointment=path.match(/^veterinaria\/agenda\/(\d+)\/(atribuir|remarcar|iniciar|concluir|faltar|cancelar)$/)
     if (appointment&&method==='POST') return redirect(ctx,await veterinaryAgendaAction(ctx,numeric(appointment[1]),appointment[2],errors))
     const match=path.match(/^veterinaria\/paciente\/(\d+)(?:\/(.*))?$/)
@@ -363,6 +367,10 @@ async function companyRoutes(ctx,path) {
       if (plan&&!plan[2]) return html(ctx,await veterinaryPlanPage(ctx,pet,numeric(plan[1]),errors))
     }
     if (method==='POST') {
+      if (tail==='carteira/vacina') {
+        await careAction(ctx,'dose',pet,errors)
+        return redirect(ctx,vetCardPath(ctx,pet)+'?vacina-registrada')
+      }
       if (tail==='carteira/assinar') {
         await signCard(ctx,pet,errors)
         return redirect(ctx,vetCardPath(ctx,pet)+'?assinada')
@@ -595,7 +603,8 @@ async function companyRoutes(ctx,path) {
   if (method==='GET') {
     const message=url.searchParams.has('salvo')?'Alterações salvas.':''
     const edit=url.searchParams.get('editar')
-    if (!path) return html(ctx,await dashboard(ctx))
+    if (!path&&role==='staff'&&company.crmv) return redirect(ctx,root+'/veterinaria')
+    if (!path||path==='operacao') return html(ctx,await dashboard(ctx))
     if (path==='tutores') {
       const selected=edit?await one(db,'SELECT * FROM clients WHERE company_id=? AND id=?',id,numeric(edit)):undefined
       if (edit&&!selected) missing()
@@ -731,16 +740,8 @@ async function companyRoutes(ctx,path) {
     return redirect(ctx,root+'/pacientes?salvo')
   }
   if (path==='agenda') {
-    const pet=numeric(form.get('pet'))
-    const date=startsAt(form)
-    await transaction(db,async ()=>{
-      if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',id,pet)) missing()
-      const professional=await assignedProfessional(ctx,errors)
-      const appointmentId=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)',
-        id,pet,select(form,'service',services),professional.name,date,professional.id)
-      await audit(db,id,user.id,'Atendimento agendado',appointmentId)
-    })
-    return redirect(ctx,root+'/agenda?dia='+date.slice(0,10)+'&salvo')
+    const day=await bookAppointment(ctx,errors,services)
+    return redirect(ctx,root+'/agenda?dia='+day+'&salvo')
   }
   if (appointmentMatch) {
     const target=numeric(appointmentMatch[1])

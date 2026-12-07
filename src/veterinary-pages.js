@@ -1,10 +1,10 @@
 import { all, audit, one } from './db.js'
 import { careRoot, dateKey, displayDate, displayTime, preventionQueue } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
-import { categories, clinicalLocal, clinicalPet, contextSearch, doseQuery, flagKinds, inOneHour, medicationQueue, routes, settings, veterinaryRoot, visitContext } from './veterinary.js'
-import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
+import { categories, clinicalLocal, clinicalPet, contextSearch, doseQuery, flagKinds, inOneHour, medicationCounts, medicationQueue, routes, settings, veterinaryRoot, visitContext } from './veterinary.js'
+import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell, veterinarySections } from './view.js'
 
-import { veterinaryAgenda, veterinaryVisitTimeline } from './veterinary-agenda.js'
+import { veterinaryAgenda, veterinaryToday, veterinaryVisitTimeline } from './veterinary-agenda.js'
 
 const assets=extensionAssets
 const options=Object.entries
@@ -48,10 +48,51 @@ export async function veterinaryAlerts(ctx) {
       dataTable(['Paciente','Prescrição','Horário','Situação',''],doseRows(ctx,rows,now)):empty('clock',none,help))).join('')}</div>`
 }
 
-const veterinaryTabs=[
-  ['agenda','Agenda do dia','calendar'],['internacoes','Internações','activity'],
-  ['medicacoes','Horários de medicação','clock'],['prontuarios','Prontuários','file'],['vacinas','Vacinação','shield']
-]
+const clinicDate=new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'})
+
+async function veterinaryOverview(ctx) {
+  const {db,company,user}=ctx
+  const now=new Date()
+  const day=dateKey(now)
+  const dateLabel=clinicDate.format(now).replace(/^./,first=>first.toLocaleUpperCase('pt-BR'))
+  const root=veterinaryRoot(ctx)
+  const [agenda,doses,reforcos,work,drafts]=await Promise.all([
+    veterinaryToday(ctx,day),medicationCounts(ctx,+now),preventionQueue(ctx,true),
+    one(db,`SELECT COUNT(CASE WHEN kind='hospital' THEN 1 END) AS stays,COUNT(CASE WHEN kind='lab' THEN 1 END) AS tests
+      FROM care_cases WHERE company_id=? AND finished_at IS NULL AND kind IN ('hospital','lab')`,company.id),
+    one(db,'SELECT COUNT(*) AS total FROM records WHERE company_id=? AND author_id=? AND finalized_at IS NULL',company.id,user.id)
+  ])
+  const blocks={
+    agenda:['cobalt',agenda.total,'Meus atendimentos hoje','Ver agenda'],
+    internacoes:['jade',work.stays,'Internações ativas','Ver pacientes internados'],
+    medicacoes:['orange',doses.late,'Doses atrasadas',doses.soon?`${fmt.format(doses.soon)} na próxima hora`:'Ver horários'],
+    prontuarios:['violet',drafts.total,'Meus rascunhos','Buscar ou criar prontuário'],
+    vacinas:['rose',reforcos.total,'Reforços vencidos ou em sete dias','Ver carteiras digitais'],
+    exames:['teal',work.tests,'Exames em andamento','Ver central de exames']
+  }
+  const tiles=veterinarySections.map(([key,label,symbol,url])=>{
+    const [tone,value,description,cta]=blocks[key]
+    return `<a class="vet-block vet-block-${tone}" data-vet-block="${key}" href="${careRoot(ctx)+url}">
+      <span class="vet-block-top"><span class="vet-block-icon">${icon(symbol)}</span>${icon('diagonal')}</span>
+      <span class="vet-block-title">${label}</span>
+      <span class="vet-block-status"><strong${key==='medicacoes'?' data-vet-overview-late':''}>${fmt.format(value)}</strong><span>${description}</span></span>
+      <span class="vet-block-link"${key==='medicacoes'?' data-vet-overview-soon':''}>${cta}</span></a>`
+  }).join('')
+  const upcoming=agenda.rows.map(item=>`<li><time datetime="${item.starts_at}-03:00">${e(item.starts_at.slice(11,16))}</time>
+    <div class="vet-next-patient"><a href="${patientLink(ctx,item.pet_id)}?consulta=${item.id}">${e(item.pet)}</a><span>${e(item.service)}</span></div>
+    ${appointmentChip(item.status)}<a class="icon-button" aria-label="Gerenciar atendimento de ${e(item.pet)}" title="Gerenciar atendimento"
+      href="${root}?aba=agenda&dia=${day}#consulta-${item.id}">${icon('chevron')}</a></li>`).join('')
+  return `<header class="vet-overview-hero"><div><p class="vet-overview-date">${icon('calendar')} <time datetime="${day}">${e(dateLabel)}</time></p>
+    <h1>Central veterinária</h1><p>${e(user.name)} <span aria-hidden="true">·</span> CRMV ${e(company.crmv)}</p></div>
+    <form class="vet-overview-search" action="${root}" method="get"><input type="hidden" name="aba" value="prontuarios">
+      <label for="vet-patient-query">Encontrar paciente</label><div><input id="vet-patient-query" name="q" type="search" maxlength="90" placeholder="Nome do pet ou tutor">
+      <button type="submit" class="button" aria-label="Buscar paciente">${icon('search')}</button></div></form></header>
+    <div class="vet-overview-grid"><section class="vet-blocks" aria-label="Áreas do atendimento clínico">${tiles}</section>
+    <section class="vet-schedule-preview"><header><div><h2>Meus atendimentos de hoje</h2><p>${agenda.in_progress?fmt.format(agenda.in_progress)+' em atendimento':'Horário de Brasília'}</p></div>
+      <span class="vet-preview-icon" aria-hidden="true">${icon('calendar')}</span></header>
+      ${upcoming?`<ul>${upcoming}</ul>`:empty('calendar','Sem atendimentos vinculados','Consulte a agenda da equipe para ver os demais horários.')}
+      <div class="vet-preview-links">${link('Abrir minha agenda',root+'?aba=agenda','arrow','primary')}${link('Agenda da equipe',root+'?aba=agenda&agenda=equipe','users')}</div></section></div>`
+}
 
 async function clinicalDirectory(ctx,query,vaccineOnly) {
   const {db,company}=ctx
@@ -105,30 +146,29 @@ async function recentRecords(ctx) {
   ])):empty('file','Sem prontuários registrados','Busque um paciente para abrir o primeiro registro.'))
 }
 
-export async function veterinaryPage(ctx,errors) {
+export async function veterinaryPage(ctx,errors,services) {
   const {db,company,url}=ctx
   const root=veterinaryRoot(ctx)
   const query=(url.searchParams.get('q')||'').trim()
   if (query.length>90) errors.bad('Use até 90 caracteres na pesquisa.')
   const requested=url.searchParams.get('aba')
-  const tab=veterinaryTabs.some(([key])=>key===requested)?requested:query?'prontuarios':'agenda'
+  const tab=veterinarySections.some(([key])=>key===requested&&key!=='exames')?requested:query?'prontuarios':url.searchParams.has('dia')?'agenda':'painel'
   const day=url.searchParams.get('dia')||dateKey()
   if (tab==='agenda'&&!errors.validDate(day)) errors.bad('Informe uma data válida.')
   let content
-  if (tab==='agenda') content=await veterinaryAgenda(ctx,day,url.searchParams.get('agenda'))
+  if (tab==='agenda') content=await veterinaryAgenda(ctx,day,url.searchParams.get('agenda'),services)
   if (tab==='internacoes') content=await veterinaryHospital(ctx)
   if (tab==='medicacoes') content=`<section class="vet-anchor" id="medicacoes" data-vet-alert="${root}/alertas">
     <div data-vet-alert-content>${await veterinaryAlerts(ctx)}</div><p class="vet-live-status" data-vet-live-status role="status"></p></section>`
   if (tab==='prontuarios') content=await clinicalDirectory(ctx,query,false)+await recentRecords(ctx)
   if (tab==='vacinas') content=await veterinaryVaccines(ctx)+await clinicalDirectory(ctx,query,true)
-  const tabs=`<nav class="vet-tabs" aria-label="Áreas da Central Veterinária">${veterinaryTabs.map(([key,label,symbol])=>
-    `<a href="${root}?aba=${key}"${key===tab?' aria-current="page"':''}>${icon(symbol)}${label}</a>`).join('')}</nav>`
   await audit(db,company.id,ctx.user.id,'Central veterinária consultada',company.id)
+  if (tab==='painel') return shell(ctx,'Central veterinária',`<div class="vet-center">${await veterinaryOverview(ctx)}</div>`,{...assets,clinicalSection:tab})
+  const label=veterinarySections.find(([key])=>key===tab)[1]
   return shell(ctx,'Central veterinária',`<div class="vet-center">
-    <header class="vet-hero"><div><span class="vet-hero-tag">${icon('activity')} ${e(ctx.user.name)} · CRMV ${e(company.crmv)}</span>
-    <h1>Central veterinária</h1><p>Agenda, acompanhamento e registros clínicos da sua equipe.</p></div>
-      ${link('Encontrar paciente',root+'?aba=prontuarios','search','primary')}</header>
-    ${tabs}${flash(url.searchParams.has('salvo')?'Atendimento atualizado.':'')}${content}</div>`,assets)
+    <header class="vet-section-header"><div><a href="${root}">${icon('grid')} Central veterinária</a><h1>${label}</h1></div>
+      ${tab==='prontuarios'?'':link('Encontrar paciente',root+'?aba=prontuarios','search')}</header>
+    ${flash(url.searchParams.has('salvo')?'Atendimento atualizado.':'')}${content}</div>`,{...assets,clinicalSection:tab})
 }
 
 function visitLink(ctx,context) {
@@ -241,7 +281,7 @@ export async function veterinaryPatientPage(ctx,id,errors) {
     e(v.name),displayDate(v.applied_on),`${e(v.batch)}<small>${e(v.manufacturer)}</small>`,displayDate(v.expires_on),
     v.due_on&&v.latest?chip(displayDate(v.due_on),v.due_on<dateKey()?'rose':'blue'):'—'
   ])):empty('shield','Sem vacinas registradas','A carteira mostra aplicações e próximos reforços.')
-  const vaccineLink=link('Carteira digital',patientLink(ctx,id)+'/carteira','shield','primary')+link('Registrar aplicação',root+'/cuidados/paciente/'+id+'#vacinas','plus')
+  const vaccineLink=link('Carteira digital',patientLink(ctx,id)+'/carteira','shield','primary')+link('Registrar aplicação',patientLink(ctx,id)+'/carteira?registrar#registrar-vacina','plus')
   const prontuario=card('Prontuários',records.length?dataTable(['Data','Queixa','Profissional','Status',''],records.map(row=>[
     e(displayTime(row.created_at)),e(row.complaint),e(row.author),row.finalized_at?chip('Finalizado','green'):chip('Rascunho','gray'),
     link('Abrir',root+'/prontuario/'+id+'/'+row.id,'file')
@@ -273,7 +313,8 @@ export async function veterinaryPatientPage(ctx,id,errors) {
     ${wrap('medicacoes',plansPanel(ctx,pet,context,plans))}
     ${wrap('evolucao',observations(ctx,pet,context,vitals)+weighCard)}
     ${wrap('vacinas',card('Carteira de vacinação',vac+vaccineLink))}
-    ${wrap('prontuarios',prontuario+(context.appointment?await veterinaryVisitTimeline(ctx,context.appointment):''))}</div>`,assets)
+    ${wrap('prontuarios',prontuario+(context.appointment?await veterinaryVisitTimeline(ctx,context.appointment):''))}</div>`,
+    {...assets,clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
 }
 
 export async function veterinaryPlanPage(ctx,petId,planId,errors) {
@@ -307,5 +348,5 @@ export async function veterinaryPlanPage(ctx,petId,planId,errors) {
       <div><dt>Categoria</dt><dd>${e(categories[plan.category])}</dd></div><div><dt>Profissional</dt><dd>${e(plan.author)} · CRMV ${e(plan.crmv)}</dd></div></dl>
       ${plan.instructions?`<p class="vet-notes">${e(plan.instructions)}</p>`:''}
       ${plan.stopped_at?`<p>${chip('Suspenso','gray')} ${e(displayTime(plan.stopped_at))} · ${e(plan.stop_reason)}</p>`:''}`)+dose+
-    card('Horários e administrações',table+stop),assets)
+    card('Horários e administrações',table+stop),{...assets,clinicalSection:'medicacoes'})
 }
