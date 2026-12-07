@@ -6,12 +6,12 @@ export const clinicalFields = [
   ['complaint','Queixa principal'], ['history','Anamnese e antecedentes'], ['examination','Exame físico'],
   ['assessment','Avaliação e diagnóstico registrado'], ['plan','Conduta e retorno']
 ]
-export function recordsPage(ctx, pet, record) {
+export async function recordsPage(ctx, pet, record) {
   const {db,company,user}=ctx
   const root=ctx.base+'/empresa/'+company.slug+'/prontuario/'+pet.id
-  const list=all(db,`SELECT r.id,r.finalized_at,r.created_at,u.name AS author FROM records r
+  const list=await all(db,`SELECT r.id,r.finalized_at,r.created_at,u.name AS author FROM records r
     JOIN users u ON r.author_id=u.id WHERE r.company_id=? AND r.pet_id=? ORDER BY r.id DESC LIMIT 100`,company.id,pet.id)
-  const appendices=record?all(db,`SELECT a.*,u.name AS author FROM addenda a JOIN users u ON a.author_id=u.id
+  const appendices=record?await all(db,`SELECT a.*,u.name AS author FROM addenda a JOIN users u ON a.author_id=u.id
     WHERE a.company_id=? AND a.record_id=? ORDER BY a.id`, company.id,record.id):[]
   const canEdit=!record || (!record.finalized_at && record.author_id===user.id)
   const editForm=()=>`<form class="stack" method="post" action="${root}${record?'/'+record.id:''}">${csrf(ctx)}

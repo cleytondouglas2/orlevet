@@ -14,18 +14,18 @@ export function siteStatus(company) {
   return company.submitted_at ? chip('Em análise','amber') : chip('Rascunho','gray')
 }
 
-export function dashboard(ctx) {
+export async function dashboard(ctx) {
   const {company:{id,name},db,user} = ctx
   const root = companyPath(ctx)
   const today = dayKey()
   const now = new Date()
   const hour = Number(ptDate(now, {hour:'2-digit',hourCycle:'h23'}))
   const greeting = hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite'
-  const appointments = all(db, `SELECT a.*, p.name AS pet, c.name AS client FROM appointments a
+  const appointments = await all(db, `SELECT a.*, p.name AS pet, c.name AS client FROM appointments a
     JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
     JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? ORDER BY a.starts_at`, id, today+'T00:00', today+'T24:00')
-  const totals = one(db,`SELECT (SELECT count(*) FROM clients WHERE company_id=?) AS clients,
+  const totals = await one(db,`SELECT (SELECT count(*) FROM clients WHERE company_id=?) AS clients,
     (SELECT count(*) FROM pets WHERE company_id=?) AS pets`,id,id)
   const metrics = [
     ['Agendamentos do dia',appointments.length,'calendar','lilac','Agenda de hoje',root+'/agenda'],
@@ -37,8 +37,8 @@ export function dashboard(ctx) {
     const date = new Date(now.getTime() - (6-i)*86400000)
     return {key:dayKey(date),label:ptDate(date,{weekday:'short'}).replace('.',''), total:0,done:0}
   })
-  for (const row of all(db,`SELECT substr(starts_at,1,10) AS day, count(*) AS total,
-    sum(status='Concluído') AS done FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<?
+  for (const row of await all(db,`SELECT substr(starts_at,1,10) AS day, count(*) AS total,
+    sum(CASE WHEN status='Concluído' THEN 1 ELSE 0 END) AS done FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<?
     GROUP BY day`,id,days[0].key+'T00:00',today+'T24:00')) {
     Object.assign(days.find(item=>item.key===row.day),row)
   }
@@ -59,8 +59,8 @@ export function dashboard(ctx) {
   </div>`)
 }
 
-export function admin(ctx) {
-  const companies = all(ctx.db,'SELECT id,name,slug,kind,submitted_at,published_at FROM companies ORDER BY id DESC')
+export async function admin(ctx) {
+  const companies = await all(ctx.db,'SELECT id,name,slug,kind,submitted_at,published_at FROM companies ORDER BY id DESC')
   return shell(ctx,'Empresas',headline('Empresas','Cadastre novos espaços e gerencie a publicação dos sites.') +
     `<div class="admin-summary"><article class="card"><span class="tile lilac">${icon('building')}</span><strong>${companies.length}</strong><p>Empresas cadastradas</p></article>
     <article class="card"><span class="tile peach">${icon('clock')}</span><strong>${companies.filter(c=>c.submitted_at).length}</strong><p>Aguardando revisão</p></article>
@@ -119,9 +119,9 @@ export function brandSettings(ctx, message) {
 export function invitation(url) {
   return `<div class="notice good" role="status"><strong>Convite individual criado</strong><p>Compartilhe este link diretamente com o responsável. O convite tem uso único e expira em 48 horas.</p><input class="invite" readonly aria-label="Link do convite" value="${e(url)}"></div>`
 }
-export function team(ctx, invite = '', message = '') {
+export async function team(ctx, invite = '', message = '') {
   const {company,db} = ctx
-  const members = all(db,`SELECT u.name,u.email,m.role,v.crmv FROM members m JOIN users u ON u.id=m.user_id
+  const members = await all(db,`SELECT u.name,u.email,m.role,v.crmv FROM members m JOIN users u ON u.id=m.user_id
     LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id WHERE m.company_id=? ORDER BY u.name`,company.id)
   return shell(ctx,'Equipe e acessos',headline('Equipe e acessos','Gerencie os perfis que podem acessar este espaço.') + flash(message) + (invite ? invitation(invite) : '') +
     `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Perfil','CRMV'],members.map(m=>[e(m.name),e(m.email),e(labels[m.role]),e(m.crmv||'—')])))}${card('Adicionar profissional',`
@@ -133,10 +133,10 @@ export function team(ctx, invite = '', message = '') {
     ${button('Adicionar à equipe')}</form>`)}</div>`)
 }
 
-export function clients(ctx, {invite='', message='', selected} = {}) {
+export async function clients(ctx, {invite='', message='', selected} = {}) {
   const {company,db} = ctx
   const root = companyPath(ctx)
-  const list = all(db,`SELECT c.*, count(p.id) AS pets, EXISTS(
+  const list = await all(db,`SELECT c.*, count(p.id) AS pets, EXISTS(
     SELECT 1 FROM client_accounts ca WHERE ca.company_id=c.company_id AND ca.client_id=c.id) AS linked
     FROM clients c LEFT JOIN pets p ON p.company_id=c.company_id AND p.client_id=c.id
     WHERE c.company_id=? GROUP BY c.id ORDER BY c.name`,company.id)
@@ -157,11 +157,11 @@ export function clients(ctx, {invite='', message='', selected} = {}) {
     <label class="check-field"><input type="checkbox" name="consent" value="1" ${selected?.consent?'checked':''}> Consentimento para comunicação registrado</label>
     ${button(selected?'Salvar tutor':'Cadastrar tutor',selected?'check':'plus')}</form>`)}</div>`)
 }
-export function pets(ctx, message='', selected) {
+export async function pets(ctx, message='', selected) {
   const {company,db} = ctx
   const root = companyPath(ctx)
-  const list = all(db,`SELECT p.*,c.name AS client FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id WHERE p.company_id=? ORDER BY p.name`,company.id)
-  const tutors = all(db,'SELECT id,name FROM clients WHERE company_id=? ORDER BY name',company.id)
+  const list = await all(db,`SELECT p.*,c.name AS client FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id WHERE p.company_id=? ORDER BY p.name`,company.id)
+  const tutors = await all(db,'SELECT id,name FROM clients WHERE company_id=? ORDER BY name',company.id)
   return shell(ctx,'Pacientes',headline('Pacientes','Cadastre os animais e identifique seus responsáveis.') + flash(message) +
     `<div class="form-grid">${card('Animais cadastrados',list.length?dataTable(['Paciente','Espécie','Raça','Tutor','Nasc.',''],list.map(p=>[
       `<strong>${e(p.name)}</strong>`,e(p.species),e(p.breed||'—'),e(p.client),e(p.birth_date?p.birth_date.split('-').reverse().join('/'):'—'),
@@ -184,12 +184,12 @@ export const transitions = {
   'Em atendimento':['Concluído','Cancelado'],
   Concluído:[], Cancelado:[], Faltou:[]
 }
-export function agenda(ctx, day, message='') {
+export async function agenda(ctx, day, message='') {
   const {company,db} = ctx
   const root = companyPath(ctx)
-  const list = all(db,`SELECT a.*,p.name AS pet FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
+  const list = await all(db,`SELECT a.*,p.name AS pet FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? ORDER BY a.starts_at`,company.id,day+'T00:00',day+'T24:00')
-  const animals = all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
+  const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
   return shell(ctx,'Agenda',headline('Agenda','Organize os atendimentos e acompanhe o status dos pacientes.') + flash(message) +
     `<div class="form-grid">${card('Atendimentos',`<form class="date-filter" method="get">${field('Selecionar dia','dia',{type:'date',value:day,required:true})}<button class="button secondary">Consultar</button></form>` +
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
@@ -206,11 +206,11 @@ export function agenda(ctx, day, message='') {
     ${button('Agendar atendimento','calendar')}</form>`:link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`)
 }
 
-export function tutorPortal(ctx) {
+export async function tutorPortal(ctx) {
   const {db,company,user} = ctx
-  const pets = all(db,`SELECT p.* FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
+  const pets = await all(db,`SELECT p.* FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE p.company_id=? AND a.user_id=? ORDER BY p.name`,company.id,user.id)
-  const appointments = all(db,`SELECT x.*,p.name AS pet FROM appointments x
+  const appointments = await all(db,`SELECT x.*,p.name AS pet FROM appointments x
     JOIN pets p ON p.company_id=x.company_id AND p.id=x.pet_id
     JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE a.company_id=? AND a.user_id=? AND x.booked_client_id=a.client_id ORDER BY x.starts_at DESC LIMIT 30`,company.id,user.id)
@@ -221,15 +221,15 @@ export function tutorPortal(ctx) {
     ])):empty('calendar','Sem atendimentos','Os atendimentos dos seus animais aparecem aqui.')))
 }
 
-export function spaces(ctx) {
-  const memberships = all(ctx.db,`SELECT c.name,c.slug,c.kind,m.role FROM members m JOIN companies c ON c.id=m.company_id
+export async function spaces(ctx) {
+  const memberships = await all(ctx.db,`SELECT c.name,c.slug,c.kind,m.role FROM members m JOIN companies c ON c.id=m.company_id
     WHERE m.user_id=? ORDER BY c.name`,ctx.user.id)
   return shell(ctx,'Meus espaços',headline('Meus espaços','Escolha uma empresa para entrar com o perfil vinculado à sua conta.') +
     (ctx.user.superadmin?card('Administração da plataforma',link('Gerenciar empresas',ctx.base+'/admin','shield')):'') +
     (memberships.length?`<div class="pet-cards">${memberships.map(m=>card(m.name,`<p>${e(m.kind)} · ${e(labels[m.role])}</p>${link('Acessar',ctx.base+'/empresa/'+m.slug)}`)).join('')}</div>`:empty('building','Nenhuma empresa vinculada','O responsável pela empresa pode liberar o acesso para seu e-mail.')))
 }
-export function auditPage(ctx) {
-  const events = all(ctx.db,`SELECT a.*, u.name AS actor, c.name AS company FROM audit a
+export async function auditPage(ctx) {
+  const events = await all(ctx.db,`SELECT a.*, u.name AS actor, c.name AS company FROM audit a
     JOIN users u ON a.user_id=u.id LEFT JOIN companies c ON a.company_id=c.id ORDER BY a.id DESC LIMIT 100`)
   return shell(ctx,'Auditoria',headline('Auditoria','Consulte as 100 atividades administrativas e operacionais mais recentes.') +
     card('Atividades registradas',events.length?dataTable(['Data','Responsável','Empresa','Ação','Referência'],events.map(a=>[

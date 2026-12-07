@@ -5,9 +5,30 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: orlevet_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci
       - run: npm test
+      - name: Test permanent database
+        env:
+          ORLEVET_TEST_DATABASE_URL: postgresql://orlevet_app:orlevet_test@127.0.0.1:5432/postgres
+          DATABASE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$DATABASE_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -1 < supabase/migrations/20261207170438_orlevet_initial.sql
+          docker exec "$DATABASE_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE orlevet_app LOGIN PASSWORD 'orlevet_test'"
+          node --test test/flows.test.js

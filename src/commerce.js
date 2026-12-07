@@ -1,5 +1,5 @@
 import { token } from './auth.js'
-import { all, one, run, transaction, audit } from './db.js'
+import { all, one, run, transaction, audit, insertId } from './db.js'
 import { button, card, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const datetime = date => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(date)
@@ -10,16 +10,16 @@ const options = list => list.map(item=>[item,item])
 const amountField = label => field(label,'amount',{required:true,max:12,placeholder:'0,00'})
 const idempotency = () => `<input type="hidden" name="operation" value="${token()}">`
 
-export function commercePage(ctx, path) {
+export async function commercePage(ctx, path) {
   const {db, company, url}=ctx
   const id=company.id
   const root=ctx.base+'/empresa/'+company.slug
   let description, primary, secondary
-  const products=all(db,'SELECT id,name,sku,price,stock FROM products WHERE company_id=? ORDER BY name',id)
+  const products=await all(db,'SELECT id,name,sku,price,stock FROM products WHERE company_id=? ORDER BY name',id)
   const productField = list => field('Produto','product',{required:true,choices:list.map(p=>[p.id,`${p.name} · ${p.stock} disponível(is)`])})
   const quantityField = label => field(label,'quantity',{type:'number',required:true})
   if (path==='estoque') {
-    const movements=all(db,`SELECT m.*,p.name FROM stock_movements m JOIN products p ON p.company_id=m.company_id AND p.id=m.product_id
+    const movements=await all(db,`SELECT m.*,p.name FROM stock_movements m JOIN products p ON p.company_id=m.company_id AND p.id=m.product_id
       WHERE m.company_id=? ORDER BY m.id DESC LIMIT 25`,id)
     description='Cadastre produtos, acompanhe quantidades e registre entradas.'
     primary=card('Produtos cadastrados',products.length?dataTable(['Código','Produto','Preço','Quantidade'],products.map(p=>[
@@ -39,7 +39,7 @@ export function commercePage(ctx, path) {
     }
   }
   if(path==='pdv') {
-    const sales=all(db,`SELECT s.*,p.name FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
+    const sales=await all(db,`SELECT s.*,p.name FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
       WHERE s.company_id=? ORDER BY s.id DESC LIMIT 30`,id)
     const sellable=products.filter(p=>p.stock>0)
     description='Registre vendas recebidas e acompanhe a movimentação de produtos.'
@@ -53,9 +53,9 @@ export function commercePage(ctx, path) {
       'Registre um pagamento recebido por fora da Orlevet. Esta ação baixa o estoque e lança uma entrada no caixa.')
   }
   if(path==='financeiro') {
-    const amounts=one(db,`SELECT COALESCE(sum(CASE WHEN amount>0 THEN amount END),0) AS receipts,
+    const amounts=await one(db,`SELECT COALESCE(sum(CASE WHEN amount>0 THEN amount END),0) AS receipts,
       COALESCE(-sum(CASE WHEN amount<0 THEN amount END),0) AS expenses FROM cash_movements WHERE company_id=?`,id)
-    const ledger=all(db,'SELECT * FROM cash_movements WHERE company_id=? ORDER BY id DESC LIMIT 100',id)
+    const ledger=await all(db,'SELECT * FROM cash_movements WHERE company_id=? ORDER BY id DESC LIMIT 100',id)
     description='Acompanhe o caixa com receitas e despesas já realizadas.'
     primary=card('Resumo acumulado',`<dl class="cash-summary"><dt>Recebimentos</dt><dd>${currency(amounts.receipts)}</dd>
       <dt>Saídas</dt><dd>${currency(amounts.expenses)}</dd><dt>Saldo registrado</dt><dd>${currency(amounts.receipts-amounts.expenses)}</dd></dl>`)+
@@ -81,52 +81,52 @@ function integer(value, error) {
   if (!/^\d{1,10}$/.test(value||'') || Number(value)<1) error('Informe uma quantidade inteira positiva ou selecione um produto.')
   return Number(value)
 }
-export function commerceAction(ctx,path,{ value, select, bad, missing, conflict }) {
+export async function commerceAction(ctx,path,{ value, select, bad, missing, conflict }) {
   const {db,company,user,form}=ctx
   const id=company.id
   const now=Date.now()
-  transaction(db,()=>{
+  await transaction(db,async ()=>{
     const operation=form.get('operation')
     const action=path==='estoque'?select(form,'action',['product','entry']):path
     if (action==='product') {
       const sku=value(form,'sku',32,true).toUpperCase()
-      if (one(db,'SELECT 1 FROM products WHERE company_id=? AND sku=?',id,sku)) conflict('Este código interno já está em uso.')
-      const result=run(db,'INSERT INTO products(company_id,name,sku,price,created_at) VALUES (?,?,?,?,?)',id,
+      if (await one(db,'SELECT 1 FROM products WHERE company_id=? AND sku=?',id,sku)) conflict('Este código interno já está em uso.')
+      const movementId=await insertId(db,'INSERT INTO products(company_id,name,sku,price,created_at) VALUES (?,?,?,?,?)',id,
         value(form,'name',90,true),sku,amount(value(form,'amount',12,true),bad),now)
-      audit(db,id,user.id,'Produto cadastrado',result.lastInsertRowid)
+      await audit(db,id,user.id,'Produto cadastrado',movementId)
       return
     }
     if (!/^[\w-]{43}$/.test(operation||'')) bad('Recarregue o formulário e tente novamente.')
-    if (!run(db,'INSERT INTO operations VALUES (?,?,?) ON CONFLICT DO NOTHING',id,operation,now).changes) return
+    if (!(await run(db,'INSERT INTO operations VALUES (?,?,?) ON CONFLICT DO NOTHING',id,operation,now)).changes) return
     if (action==='financeiro') {
       const total=amount(value(form,'amount',12,true),bad)*(select(form,'type',entryTypes)==='Receita'?1:-1)
-      const result=run(db,'INSERT INTO cash_movements(company_id,description,amount,created_at,operation) VALUES (?,?,?,?,?)',
+      const movementId=await insertId(db,'INSERT INTO cash_movements(company_id,description,amount,created_at,operation) VALUES (?,?,?,?,?)',
         id,value(form,'description',120,true),total,now,operation)
-      audit(db,id,user.id,'Lançamento de caixa registrado',result.lastInsertRowid)
+      await audit(db,id,user.id,'Lançamento de caixa registrado',movementId)
       return
     }
-    const product=one(db,'SELECT * FROM products WHERE company_id=? AND id=?',id,integer(form.get('product'),bad))
+    const product=await one(db,'SELECT * FROM products WHERE company_id=? AND id=?',id,integer(form.get('product'),bad))
     if (!product) missing()
     const quantity=integer(form.get('quantity'),bad)
     if (quantity>100000) bad('A quantidade máxima por operação é 100.000.')
     if (action==='entry') {
       if (product.stock+quantity>100000000) conflict('Quantidade acima do limite de estoque.')
-      run(db,'UPDATE products SET stock=stock+? WHERE company_id=? AND id=?',quantity,id,product.id)
-      const result=run(db,'INSERT INTO stock_movements(company_id,product_id,delta,description,created_at) VALUES (?,?,?,?,?)',
+      await run(db,'UPDATE products SET stock=stock+? WHERE company_id=? AND id=?',quantity,id,product.id)
+      const movementId=await insertId(db,'INSERT INTO stock_movements(company_id,product_id,delta,description,created_at) VALUES (?,?,?,?,?)',
         id,product.id,quantity,'Entrada manual',now)
-      audit(db,id,user.id,'Entrada de estoque registrada',result.lastInsertRowid)
+      await audit(db,id,user.id,'Entrada de estoque registrada',movementId)
       return
     }
-    if (!run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',quantity,id,product.id,quantity).changes) {
+    if (!(await run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',quantity,id,product.id,quantity)).changes) {
       conflict('Saldo insuficiente para registrar a venda.')
     }
     const payment=select(form,'payment',payments)
-    const sale=run(db,'INSERT INTO sales(company_id,product_id,quantity,unit_price,payment,operation,created_at) VALUES (?,?,?,?,?,?,?)',
-      id,product.id,quantity,product.price,payment,operation,now).lastInsertRowid
-    run(db,'INSERT INTO stock_movements(company_id,product_id,sale_id,delta,description,created_at) VALUES (?,?,?,?,?,?)',
+    const sale=await insertId(db,'INSERT INTO sales(company_id,product_id,quantity,unit_price,payment,operation,created_at) VALUES (?,?,?,?,?,?,?)',
+      id,product.id,quantity,product.price,payment,operation,now)
+    await run(db,'INSERT INTO stock_movements(company_id,product_id,sale_id,delta,description,created_at) VALUES (?,?,?,?,?,?)',
       id,product.id,sale,-quantity,'Venda registrada',now)
-    run(db,'INSERT INTO cash_movements(company_id,description,amount,sale_id,created_at,operation) VALUES (?,?,?,?,?,?)',
+    await run(db,'INSERT INTO cash_movements(company_id,description,amount,sale_id,created_at,operation) VALUES (?,?,?,?,?,?)',
       id,'Venda registrada · '+product.name,product.price*quantity,sale,now,operation)
-    audit(db,id,user.id,'Venda registrada',sale)
+    await audit(db,id,user.id,'Venda registrada',sale)
   })
 }

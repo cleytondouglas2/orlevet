@@ -8,3 +8,5 @@ services:
     envVars:
       - key: ENABLE_DEMO
         value: "0"
+      - key: REQUIRE_PERSISTENT_DATABASE
+        value: "1"

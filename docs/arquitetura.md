@@ -1,6 +1,6 @@
 # Arquitetura e operação
 
-O servidor HTTP Node.js entrega páginas HTML renderizadas no servidor. O navegador executa a busca local de páginas, alterna tema, adapta a navegação e converte imagens para upload. SQLite persistente em modo WAL atende à prévia de nó único. As migrations SQL são versionadas e aplicadas de forma transacional antes de iniciar o servidor.
+O servidor HTTP Node.js entrega páginas HTML renderizadas no servidor. O navegador executa a busca local de páginas, alterna tema, adapta a navegação e converte imagens para upload. SQLite em modo WAL atende ao desenvolvimento local. O serviço em produção conecta a um PostgreSQL dedicado com TLS e valida a versão do esquema antes de iniciar. As migrations SQL ficam versionadas no repositório.
 
 ## Modelo de dados
 
@@ -32,7 +32,7 @@ docker run --rm --name orlevet -p 127.0.0.1:3000:3000 \
   -v orlevet-data:/app/data orlevet
 ```
 
-Use domínio e proxy TLS sob sua gestão para homologação. Mantenha o volume de dados em disco persistente e um único servidor gravando nele. Em produção comercial, use PostgreSQL com migrations, identidade com MFA e recuperação, armazenamento privado de arquivos e monitoramento. `/healthz` fornece leitura de saúde para o proxy ou orquestrador.
+Use domínio e proxy TLS sob sua gestão para homologação. Para rodar com SQLite local, use disco persistente e um único servidor gravando nele. A [implantação no Render](render.md) utiliza PostgreSQL. `/healthz` verifica a aplicação e o banco. MFA, recuperação de conta, backups automatizados e monitoramento externo estão entre as etapas de produção comercial.
 
 ### Backup e restauração
 

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { all, audit, one, openDatabase, run, transaction } from './db.js'
+import { all, audit, one, openDatabase, openPostgres, run, transaction, insertId } from './db.js'
 import { attempt, bootstrapAdmin, digest, findSession, hashPassword, hour, isEmail, issueClaim, newSession, normalizeEmail, redeemClaim, verifyPassword } from './auth.js'
 import { admin, adminCompany, agenda, auditPage, brandSettings, clients, dashboard, dayKey, help, kinds, pets, services, spaces, species, team, transitions, tutorPortal } from './pages.js'
 import { e, layout, link, login, publicSite, shell } from './view.js'
@@ -79,19 +79,19 @@ async function formBody(req) {
   }
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'))
 }
-function member(ctx,name,email,role) {
+async function member(ctx,name,email,role) {
   if (ctx.demo && !email.endsWith('@example.test')) bad('Utilize um e-mail fictício no domínio example.test na demonstração.')
   const {db,company}=ctx
-  let user = one(db,'SELECT id,superadmin FROM users WHERE email=?',email)
+  let user = await one(db,'SELECT id,superadmin FROM users WHERE email=?',email)
   let invite = ''
   if (user?.superadmin) conflict('Use um e-mail de empresa diferente da conta de superadmin.')
   if (!user) {
-    const id=run(db,'INSERT INTO users(name,email) VALUES (?,?)',name,email).lastInsertRowid
+    const id=await insertId(db,'INSERT INTO users(name,email) VALUES (?,?)',name,email)
     user={id}
-    if (!ctx.demo) invite=ctx.origin+'/ativar/'+issueClaim(db,id)
+    if (!ctx.demo) invite=ctx.origin+'/ativar/'+await issueClaim(db,id)
   }
-  if (one(db,'SELECT 1 FROM members WHERE company_id=? AND user_id=?',company.id,user.id)) conflict('Este e-mail já possui um perfil nesta empresa.')
-  run(db,'INSERT INTO members VALUES (?,?,?)',company.id,user.id,role)
+  if (await one(db,'SELECT 1 FROM members WHERE company_id=? AND user_id=?',company.id,user.id)) conflict('Este e-mail já possui um perfil nesta empresa.')
+  await run(db,'INSERT INTO members VALUES (?,?,?)',company.id,user.id,role)
   return { id:user.id, invite }
 }
 const siteProfile = c => Object.fromEntries(['name','kind','color','headline','description','services','phone','address'].map(key=>[key,c[key]]))
@@ -110,7 +110,7 @@ const publicPath = (ctx,company) => ctx.base+'/site/'+company.slug
 async function routes(ctx) {
   const {db,route,method,req,base,demo,user}=ctx
   if (route==='/healthz' && method==='GET') {
-    one(db,'SELECT 1 FROM migrations LIMIT 1')
+    await one(db,'SELECT 1 FROM migrations LIMIT 1')
     return reply(ctx,200,'{"status":"ok"}','application/json')
   }
   if (method==='GET' && !base && assets.has(route)) {
@@ -119,21 +119,21 @@ async function routes(ctx) {
   }
   if (demo && method==='GET' && ['/como-admin','/como-empresa'].includes(route)) {
     const admin=route==='/como-admin'
-    const account=one(db,'SELECT id FROM users WHERE email=?',admin?'superadmin@example.test':'marina@example.test')
-    return redirect(ctx,base+(admin?'/admin':'/empresa/patasecompanhia'),sessionCookie(ctx,newSession(db,account.id,ctx.session)))
+    const account=await one(db,'SELECT id FROM users WHERE email=?',admin?'superadmin@example.test':'marina@example.test')
+    return redirect(ctx,base+(admin?'/admin':'/empresa/patasecompanhia'),sessionCookie(ctx,await newSession(db,account.id,ctx.session)))
   }
   if (route==='/' && method==='GET') {
     if (demo) {
       const target=base+'/empresa/patasecompanhia'
       if (user) return redirect(ctx,user.superadmin?base+'/admin':target)
-      const id=one(db,"SELECT id FROM users WHERE email='marina@example.test'").id
-      return redirect(ctx,target,sessionCookie(ctx,newSession(db,id,ctx.session)))
+      const id=(await one(db,"SELECT id FROM users WHERE email='marina@example.test'")).id
+      return redirect(ctx,target,sessionCookie(ctx,await newSession(db,id,ctx.session)))
     }
     return redirect(ctx,user ? (user.superadmin?base+'/admin':base+'/espacos') : '/login')
   }
   const publicMatch = route.match(/^\/site\/([a-z0-9-]+)(\/logo)?$/)
   if (publicMatch && method==='GET') {
-    const company=one(db,'SELECT * FROM companies WHERE slug=? AND published_at IS NOT NULL',publicMatch[1])
+    const company=await one(db,'SELECT * FROM companies WHERE slug=? AND published_at IS NOT NULL',publicMatch[1])
     if (!company) missing()
     if (publicMatch[2]) {
       if (!company.published_logo) missing()
@@ -150,47 +150,47 @@ async function routes(ctx) {
   const activation = route.match(/^\/ativar\/([A-Za-z\d_-]+)$/)
   if (!demo && activation) {
     const key = activation[1]
-    const row = validToken.test(key) && one(db,`SELECT u.email FROM claims c JOIN users u ON u.id=c.user_id WHERE hash=? AND expires_at>?`,digest(key),Date.now())
+    const row = validToken.test(key) && await one(db,`SELECT u.email FROM claims c JOIN users u ON u.id=c.user_id WHERE hash=? AND expires_at>?`,digest(key),Date.now())
     if (!row) return reply(ctx,404,login(ctx,{activation:true,invalid:true,error:'Convite inválido, expirado ou já utilizado.'}))
     if (method==='GET') return html(ctx,login(ctx,{activation:true,email:row.email}))
-    if (!attempt(db,'activation:'+digest(key),10,hour)) throw new RequestError(429,'Muitas tentativas. Tente novamente mais tarde.')
+    if (!await attempt(db,'activation:'+digest(key),10,hour)) throw new RequestError(429,'Muitas tentativas. Tente novamente mais tarde.')
     const password = ctx.form.get('password') || ''
     if (password.length<12 || password.length>128 || password!==ctx.form.get('confirmation')) {
       return reply(ctx,400,login(ctx,{activation:true,email:row.email,error:'Use de 12 a 128 caracteres e confirme a mesma senha.'}))
     }
-    const id = redeemClaim(db,digest(key),await hashPassword(password))
+    const id = await redeemClaim(db,digest(key),await hashPassword(password))
     if (!id) conflict('Convite já utilizado.')
-    audit(db,null,id,'Conta ativada',id)
-    return redirect(ctx,'/',sessionCookie(ctx,newSession(db,id,ctx.session)))
+    await audit(db,null,id,'Conta ativada',id)
+    return redirect(ctx,'/',sessionCookie(ctx,await newSession(db,id,ctx.session)))
   }
   if (!demo && route==='/login') {
     if (method==='GET') return user?redirect(ctx,'/'):html(ctx,login(ctx))
     const email = emailValue(ctx.form)
     const password = ctx.form.get('password') || ''
     const address = req.socket.remoteAddress || 'unknown'
-    if (!attempt(db,'login:'+digest(email),12,15*60000) || !attempt(db,'network:'+address,180,15*60000)) {
+    if (!await attempt(db,'login:'+digest(email),12,15*60000) || !await attempt(db,'network:'+address,180,15*60000)) {
       throw new RequestError(429,'Muitas tentativas. Tente novamente em 15 minutos.')
     }
-    const account = one(db,'SELECT id,password FROM users WHERE email=?',email)
+    const account = await one(db,'SELECT id,password FROM users WHERE email=?',email)
     if (password.length>128 || !(await verifyPassword(password,account?.password))) {
       return reply(ctx,401,login(ctx,{error:'E-mail ou senha incorretos.'}))
     }
-    run(db,'DELETE FROM login_attempts WHERE key=?','login:'+digest(email))
-    audit(db,null,account.id,'Login realizado',account.id)
-    return redirect(ctx,'/',sessionCookie(ctx,newSession(db,account.id,ctx.session)))
+    await run(db,'DELETE FROM login_attempts WHERE key=?','login:'+digest(email))
+    await audit(db,null,account.id,'Login realizado',account.id)
+    return redirect(ctx,'/',sessionCookie(ctx,await newSession(db,account.id,ctx.session)))
   }
 
   if (!user) return redirect(ctx,base || '/login')
   if (method==='POST' && ctx.form.get('csrf')!==user.csrf) forbidden()
   if (route==='/sair' && method==='POST') {
-    run(db,'DELETE FROM sessions WHERE hash=?',digest(ctx.session))
+    await run(db,'DELETE FROM sessions WHERE hash=?',digest(ctx.session))
     return redirect(ctx,'/login',sessionCookie(ctx,'',0))
   }
-  if (route==='/espacos' && method==='GET') return html(ctx,spaces(ctx))
+  if (route==='/espacos' && method==='GET') return html(ctx,await spaces(ctx))
   if (route==='/ajuda' && method==='GET') return html(ctx,help(ctx))
   if (route==='/auditoria' && method==='GET') {
     if (!user.superadmin) forbidden()
-    return html(ctx,auditPage(ctx))
+    return html(ctx,await auditPage(ctx))
   }
   if (route==='/admin' || route.startsWith('/admin/')) {
     if (!user.superadmin) forbidden()
@@ -198,7 +198,7 @@ async function routes(ctx) {
   }
   const match = route.match(/^\/empresa\/([a-z0-9-]+)(?:\/(.*))?$/)
   if (match) {
-    ctx.company = one(db,`SELECT c.*,m.role,v.crmv FROM companies c JOIN members m ON m.company_id=c.id
+    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv FROM companies c JOIN members m ON m.company_id=c.id
       LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
       WHERE c.slug=? AND m.user_id=?`,match[1],user.id)
     if (!ctx.company) missing()
@@ -207,28 +207,29 @@ async function routes(ctx) {
   missing()
 }
 
-function adminRoutes(ctx) {
+async function adminRoutes(ctx) {
   const {route,base,method,db,user,form}=ctx
   if (route==='/admin') {
-    if (method==='GET') return html(ctx,admin(ctx))
+    if (method==='GET') return html(ctx,await admin(ctx))
     const name=value(form,'name',90,true)
     const slug=value(form,'slug',48,true).toLowerCase()
     if (!slugs.test(slug) || slug.length<3) bad('Use um endereço de 3 a 48 caracteres com letras, números ou hífens.')
     const kind=select(form,'kind',kinds)
     const ownerName=value(form,'owner_name',90,true)
     const email=emailValue(form)
-    return transaction(db,()=>{
-      if (one(db,'SELECT 1 FROM companies WHERE slug=?',slug)) conflict('O endereço escolhido já está em uso.')
-      const id=run(db,'INSERT INTO companies(name,slug,kind,created_at) VALUES (?,?,?,?)',name,slug,kind,Date.now()).lastInsertRowid
-      const company=one(db,'SELECT * FROM companies WHERE id=?',id)
-      const {invite}=member({...ctx,company},ownerName,email,'owner')
-      audit(db,id,user.id,'Empresa criada',id)
-      return html(ctx,adminCompany(ctx,company,invite))
+    const created = await transaction(db,async ()=>{
+      if (await one(db,'SELECT 1 FROM companies WHERE slug=?',slug)) conflict('O endereço escolhido já está em uso.')
+      const id=await insertId(db,'INSERT INTO companies(name,slug,kind,created_at) VALUES (?,?,?,?)',name,slug,kind,Date.now())
+      const company=await one(db,'SELECT * FROM companies WHERE id=?',id)
+      const {invite}=await member({...ctx,company},ownerName,email,'owner')
+      await audit(db,id,user.id,'Empresa criada',id)
+      return {company,invite}
     })
+    return html(ctx,adminCompany(ctx,created.company,created.invite))
   }
   const match=route.match(/^\/admin\/([a-z0-9-]+)(?:\/(publicar|revisar|retirar|configurar))?(\/logo)?$/)
   if (!match) missing()
-  const company=one(db,'SELECT * FROM companies WHERE slug=?',match[1])
+  const company=await one(db,'SELECT * FROM companies WHERE slug=?',match[1])
   if (!company) missing()
   const root=base+'/admin/'+company.slug
   if (method==='GET') {
@@ -244,21 +245,22 @@ function adminRoutes(ctx) {
   }
   const action=match[2]
   if (match[3] || !['publicar','retirar','configurar'].includes(action)) missing()
-  transaction(db,()=>{
+  await transaction(db,async ()=>{
     if (action==='publicar') {
-      if (!company.submitted_at || String(company.submitted_at)!==form.get('revision')) conflict('O rascunho mudou. Revise a versão atual antes de liberar.')
-      run(db,'UPDATE companies SET published_at=?,publication=?,published_logo=logo,submitted_at=NULL WHERE id=?',Date.now(),JSON.stringify(siteProfile(company)),company.id)
+      const draft = await one(db,'SELECT * FROM companies WHERE id=?',company.id)
+      if (!draft?.submitted_at || String(draft.submitted_at)!==form.get('revision')) conflict('O rascunho mudou. Revise a versão atual antes de liberar.')
+      await run(db,'UPDATE companies SET published_at=?,publication=?,published_logo=logo,submitted_at=NULL WHERE id=?',Date.now(),JSON.stringify(siteProfile(draft)),company.id)
     }
-    if (action==='retirar') run(db,'UPDATE companies SET published_at=NULL,publication=NULL,published_logo=NULL WHERE id=?',company.id)
+    if (action==='retirar') await run(db,'UPDATE companies SET published_at=NULL,publication=NULL,published_logo=NULL WHERE id=?',company.id)
     if (action==='configurar') {
-      run(db,'UPDATE companies SET name=?,kind=?,submitted_at=NULL WHERE id=?',value(form,'name',90,true),select(form,'kind',kinds),company.id)
+      await run(db,'UPDATE companies SET name=?,kind=?,submitted_at=NULL WHERE id=?',value(form,'name',90,true),select(form,'kind',kinds),company.id)
     }
-    audit(db,company.id,user.id,({publicar:'Site publicado',retirar:'Site retirado do ar',configurar:'Empresa configurada'})[action],company.id)
+    await audit(db,company.id,user.id,({publicar:'Site publicado',retirar:'Site retirado do ar',configurar:'Empresa configurada'})[action],company.id)
   })
   return redirect(ctx,root)
 }
 
-function companyRoutes(ctx,path) {
+async function companyRoutes(ctx,path) {
   const {company,method,user,db,form,url}=ctx
   const {id,role}=company
   const root=scope(ctx)
@@ -267,13 +269,13 @@ function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   if (role==='tutor') {
-    if (!path && method==='GET') return html(ctx,tutorPortal(ctx))
+    if (!path && method==='GET') return html(ctx,await tutorPortal(ctx))
     forbidden()
   }
   if (['estoque','pdv','financeiro'].includes(path)) {
     if (path==='financeiro' && role!=='owner') forbidden()
-    if (method==='GET') return html(ctx,commercePage(ctx,path))
-    commerceAction(ctx,path,{value,select,bad,missing,conflict})
+    if (method==='GET') return html(ctx,await commercePage(ctx,path))
+    await commerceAction(ctx,path,{value,select,bad,missing,conflict})
     return redirect(ctx,root+'/'+path+'?salvo')
   }
   const clinical=path.match(/^prontuario\/(\d+)(?:\/(\d+)(\/complementar)?)?$/)
@@ -287,25 +289,25 @@ function companyRoutes(ctx,path) {
   if (method==='GET') {
     const message=url.searchParams.has('salvo')?'Alterações salvas.':''
     const edit=url.searchParams.get('editar')
-    if (!path) return html(ctx,dashboard(ctx))
+    if (!path) return html(ctx,await dashboard(ctx))
     if (path==='tutores') {
-      const selected=edit?one(db,'SELECT * FROM clients WHERE company_id=? AND id=?',id,numeric(edit)):undefined
+      const selected=edit?await one(db,'SELECT * FROM clients WHERE company_id=? AND id=?',id,numeric(edit)):undefined
       if (edit&&!selected) missing()
-      return html(ctx,clients(ctx,{message,selected}))
+      return html(ctx,await clients(ctx,{message,selected}))
     }
     if (path==='pacientes') {
-      const selected=edit?one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',id,numeric(edit)):undefined
+      const selected=edit?await one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',id,numeric(edit)):undefined
       if (edit&&!selected) missing()
-      return html(ctx,pets(ctx,message,selected))
+      return html(ctx,await pets(ctx,message,selected))
     }
     if (path==='agenda') {
       const day=url.searchParams.get('dia') || dayKey()
       if (!validDate(day)) bad('Data inválida.')
-      return html(ctx,agenda(ctx,day,message))
+      return html(ctx,await agenda(ctx,day,message))
     }
     if (['marca','equipe','rascunho'].includes(path)) {
       if (role!=='owner') forbidden()
-      if (path==='equipe') return html(ctx,team(ctx,'',message))
+      if (path==='equipe') return html(ctx,await team(ctx,'',message))
       if (path==='rascunho') return html(ctx,publicSite(ctx,siteProfile(company),company.logo&&root+'/logo'))
       return html(ctx,brandSettings(ctx,message))
     }
@@ -321,18 +323,18 @@ function companyRoutes(ctx,path) {
     const logo=logoValue(form)
     const remove=form.get('remove_logo')==='1'
     const fields=['headline','description','services','phone','address'].map((key,index)=>value(form,key,[100,1200,1000,25,200][index]))
-    transaction(db,()=>{
-      run(db,`UPDATE companies SET color=?,headline=?,description=?,services=?,phone=?,address=?,logo=CASE
-        WHEN ? IS NOT NULL THEN ? WHEN ?=1 THEN NULL ELSE logo END,submitted_at=NULL WHERE id=?`,
-        color,...fields,logo,logo,Number(remove),id)
-      audit(db,id,user.id,'Identidade e rascunho atualizados',id)
+    await transaction(db,async ()=>{
+      await run(db,`UPDATE companies SET color=?,headline=?,description=?,services=?,phone=?,address=?,logo=CASE
+        WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE logo END,submitted_at=NULL WHERE id=?`,
+        color,...fields,Number(Boolean(logo)),logo,Number(remove),id)
+      await audit(db,id,user.id,'Identidade e rascunho atualizados',id)
     })
     return redirect(ctx,root+'/marca?salvo')
   }
   if (path==='enviar') {
-    transaction(db,()=>{
-      run(db,'UPDATE companies SET submitted_at=? WHERE id=?',Date.now(),id)
-      audit(db,id,user.id,'Site enviado para revisão',id)
+    await transaction(db,async ()=>{
+      await run(db,'UPDATE companies SET submitted_at=? WHERE id=?',Date.now(),id)
+      await audit(db,id,user.id,'Site enviado para revisão',id)
     })
     return redirect(ctx,root+'/marca?salvo')
   }
@@ -342,46 +344,46 @@ function companyRoutes(ctx,path) {
     const name=value(form,'name',90,true)
     const crmv=value(form,'crmv',24).toUpperCase()
     if (crmv && !/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
-    const access=transaction(db,()=>{
-      const result=member(ctx,name,email,role)
-      if (crmv) run(db,'INSERT INTO veterinarians VALUES (?,?,?)',id,result.id,crmv)
-      audit(db,id,user.id,'Acesso de equipe concedido',result.id)
+    const access=await transaction(db,async ()=>{
+      const result=await member(ctx,name,email,role)
+      if (crmv) await run(db,'INSERT INTO veterinarians VALUES (?,?,?)',id,result.id,crmv)
+      await audit(db,id,user.id,'Acesso de equipe concedido',result.id)
       return result
     })
-    return html(ctx,team(ctx,access.invite,'Acesso concedido.'))
+    return html(ctx,await team(ctx,access.invite,'Acesso concedido.'))
   }
   if (clientMatch?.[2]) {
-    const client=one(db,'SELECT * FROM clients WHERE company_id=? AND id=?',id,numeric(clientMatch[1]))
+    const client=await one(db,'SELECT * FROM clients WHERE company_id=? AND id=?',id,numeric(clientMatch[1]))
     if (!client) missing()
     if (!client.email) bad('Cadastre o e-mail do tutor antes de liberar o portal.')
-    const access=transaction(db,()=>{
-      if (one(db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',id,client.id)) conflict('Este tutor já tem acesso ao portal.')
-      const result=member(ctx,client.name,client.email,'tutor')
-      run(db,'INSERT INTO client_accounts VALUES (?,?,?)',id,client.id,result.id)
-      audit(db,id,user.id,'Portal do tutor liberado',client.id)
+    const access=await transaction(db,async ()=>{
+      if (await one(db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',id,client.id)) conflict('Este tutor já tem acesso ao portal.')
+      const result=await member(ctx,client.name,client.email,'tutor')
+      await run(db,'INSERT INTO client_accounts VALUES (?,?,?)',id,client.id,result.id)
+      await audit(db,id,user.id,'Portal do tutor liberado',client.id)
       return result
     })
-    return html(ctx,clients(ctx,{invite:access.invite,message:'Portal liberado.'}))
+    return html(ctx,await clients(ctx,{invite:access.invite,message:'Portal liberado.'}))
   }
   if (path==='tutores' || clientMatch) {
     const doc=value(form,'document',18).replace(/[.\-/\s]/g,'')
     if (doc && !/^(\d{11}|\d{14})$/.test(doc)) bad('Informe um CPF ou CNPJ com o número de dígitos correspondente.')
     const email=emailValue(form,false)
     const fields=[value(form,'name',90,true),email,value(form,'phone',25),doc,Number(form.get('consent')==='1')]
-    transaction(db,()=>{
+    await transaction(db,async ()=>{
       let target
       if (clientMatch) {
         target=numeric(clientMatch[1])
-        const current=one(db,'SELECT email FROM clients WHERE company_id=? AND id=?',id,target)
+        const current=await one(db,'SELECT email FROM clients WHERE company_id=? AND id=?',id,target)
         if (!current) missing()
-        if (current.email!==email && one(db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',id,target)) {
+        if (current.email!==email && await one(db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',id,target)) {
           conflict('O e-mail de uma conta com portal ativo precisa ser alterado com suporte.')
         }
-        run(db,'UPDATE clients SET name=?,email=?,phone=?,document=?,consent=? WHERE company_id=? AND id=?',...fields,id,target)
+        await run(db,'UPDATE clients SET name=?,email=?,phone=?,document=?,consent=? WHERE company_id=? AND id=?',...fields,id,target)
       } else {
-        target=run(db,'INSERT INTO clients(company_id,name,email,phone,document,consent,created_at) VALUES (?,?,?,?,?,?,?)',id,...fields,Date.now()).lastInsertRowid
+        target=await insertId(db,'INSERT INTO clients(company_id,name,email,phone,document,consent,created_at) VALUES (?,?,?,?,?,?,?)',id,...fields,Date.now())
       }
-      audit(db,id,user.id,clientMatch?'Tutor atualizado':'Tutor cadastrado',target)
+      await audit(db,id,user.id,clientMatch?'Tutor atualizado':'Tutor cadastrado',target)
     })
     return redirect(ctx,root+'/tutores?salvo')
   }
@@ -390,14 +392,14 @@ function companyRoutes(ctx,path) {
     const target=numeric(petMatch[1])
     const client=numeric(form.get('client'))
     const reason=value(form,'reason',500,true)
-    transaction(db,()=>{
-      const pet=one(db,'SELECT client_id FROM pets WHERE company_id=? AND id=?',id,target)
-      if (!pet || !one(db,'SELECT id FROM clients WHERE company_id=? AND id=?',id,client)) missing()
+    await transaction(db,async ()=>{
+      const pet=await one(db,'SELECT client_id FROM pets WHERE company_id=? AND id=?',id,target)
+      if (!pet || !await one(db,'SELECT id FROM clients WHERE company_id=? AND id=?',id,client)) missing()
       if (pet.client_id===client) bad('Selecione um novo responsável.')
-      const event=run(db,`INSERT INTO tutor_transfers(company_id,pet_id,previous_client_id,new_client_id,user_id,reason,created_at)
-        VALUES (?,?,?,?,?,?,?)`,id,target,pet.client_id,client,user.id,reason,Date.now()).lastInsertRowid
-      run(db,'UPDATE pets SET client_id=? WHERE company_id=? AND id=?',client,id,target)
-      audit(db,id,user.id,'Responsabilidade do paciente transferida',event)
+      const event=await insertId(db,`INSERT INTO tutor_transfers(company_id,pet_id,previous_client_id,new_client_id,user_id,reason,created_at)
+        VALUES (?,?,?,?,?,?,?)`,id,target,pet.client_id,client,user.id,reason,Date.now())
+      await run(db,'UPDATE pets SET client_id=? WHERE company_id=? AND id=?',client,id,target)
+      await audit(db,id,user.id,'Responsabilidade do paciente transferida',event)
     })
     return redirect(ctx,root+'/pacientes?salvo')
   }
@@ -405,18 +407,18 @@ function companyRoutes(ctx,path) {
     const birth=value(form,'birth_date',10)
     if (birth && (!validDate(birth) || birth>dayKey())) bad('Informe uma data de nascimento válida.')
     const fields=[value(form,'name',90,true),select(form,'species',species),value(form,'breed',70),birth]
-    transaction(db,()=>{
+    await transaction(db,async ()=>{
       let target
       if (petMatch) {
         target=numeric(petMatch[1])
-        const result=run(db,'UPDATE pets SET name=?,species=?,breed=?,birth_date=? WHERE company_id=? AND id=?',...fields,id,target)
+        const result=await run(db,'UPDATE pets SET name=?,species=?,breed=?,birth_date=? WHERE company_id=? AND id=?',...fields,id,target)
         if (!result.changes) missing()
       } else {
         const client=numeric(form.get('client'))
-        if (!one(db,'SELECT 1 FROM clients WHERE company_id=? AND id=?',id,client)) missing()
-        target=run(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date) VALUES (?,?,?,?,?,?)',id,client,...fields).lastInsertRowid
+        if (!await one(db,'SELECT 1 FROM clients WHERE company_id=? AND id=?',id,client)) missing()
+        target=await insertId(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date) VALUES (?,?,?,?,?,?)',id,client,...fields)
       }
-      audit(db,id,user.id,petMatch?'Paciente atualizado':'Paciente cadastrado',target)
+      await audit(db,id,user.id,petMatch?'Paciente atualizado':'Paciente cadastrado',target)
     })
     return redirect(ctx,root+'/pacientes?salvo')
   }
@@ -424,22 +426,22 @@ function companyRoutes(ctx,path) {
     const pet=numeric(form.get('pet'))
     const date=value(form,'starts_at',16,true)
     if (!validDate(date.slice(0,10)) || !/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(date.slice(10))) bad('Informe um horário válido.')
-    transaction(db,()=>{
-      if (!one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',id,pet)) missing()
-      const result=run(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at) VALUES (?,?,?,?,?)',
+    await transaction(db,async ()=>{
+      if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',id,pet)) missing()
+      const appointmentId=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at) VALUES (?,?,?,?,?)',
         id,pet,select(form,'service',services),value(form,'professional',90,true).replace(/\s+/g,' '),date)
-      audit(db,id,user.id,'Atendimento agendado',result.lastInsertRowid)
+      await audit(db,id,user.id,'Atendimento agendado',appointmentId)
     })
     return redirect(ctx,root+'/agenda?dia='+date.slice(0,10)+'&salvo')
   }
   if (appointmentMatch) {
     const target=numeric(appointmentMatch[1])
-    const date=transaction(db,()=>{
-      const appointment=one(db,'SELECT status,starts_at FROM appointments WHERE company_id=? AND id=?',id,target)
+    const date=await transaction(db,async ()=>{
+      const appointment=await one(db,'SELECT status,starts_at FROM appointments WHERE company_id=? AND id=?',id,target)
       if (!appointment) missing()
       const status=select(form,'status',transitions[appointment.status])
-      run(db,'UPDATE appointments SET status=? WHERE company_id=? AND id=?',status,id,target)
-      audit(db,id,user.id,'Atendimento: '+status,target)
+      await run(db,'UPDATE appointments SET status=? WHERE company_id=? AND id=?',status,id,target)
+      await audit(db,id,user.id,'Atendimento: '+status,target)
       return appointment.starts_at.slice(0,10)
     })
     return redirect(ctx,root+'/agenda?dia='+date+'&salvo')
@@ -447,41 +449,41 @@ function companyRoutes(ctx,path) {
   missing()
 }
 
-function clinicalRoutes(ctx,match) {
+async function clinicalRoutes(ctx,match) {
   const {company,db,user,form,method}=ctx
-  const pet=one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',company.id,numeric(match[1]))
+  const pet=await one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',company.id,numeric(match[1]))
   if (!pet) missing()
-  const record=match[2]?one(db,`SELECT r.*,u.name AS author FROM records r JOIN users u ON u.id=r.author_id
+  const record=match[2]?await one(db,`SELECT r.*,u.name AS author FROM records r JOIN users u ON u.id=r.author_id
     WHERE r.company_id=? AND r.pet_id=? AND r.id=?`,company.id,pet.id,numeric(match[2])):null
   if (match[2]&&!record) missing()
   const root=scope(ctx)+'/prontuario/'+pet.id
   if (method==='GET' && !match[3]) {
-    audit(db,company.id,user.id,record?'Registro clínico consultado':'Histórico clínico consultado',record?.id||pet.id)
-    return html(ctx,recordsPage(ctx,pet,record))
+    await audit(db,company.id,user.id,record?'Registro clínico consultado':'Histórico clínico consultado',record?.id||pet.id)
+    return html(ctx,await recordsPage(ctx,pet,record))
   }
   if (method!=='POST') missing()
-  const target=transaction(db,()=>{
+  const target=await transaction(db,async ()=>{
     const now=Date.now()
     if (match[3]) {
       if (!record.finalized_at) conflict('A complementação exige um registro finalizado.')
-      run(db,'INSERT INTO addenda(company_id,record_id,author_id,crmv,content,created_at) VALUES (?,?,?,?,?,?)',
+      await run(db,'INSERT INTO addenda(company_id,record_id,author_id,crmv,content,created_at) VALUES (?,?,?,?,?,?)',
         company.id,record.id,user.id,company.crmv,value(form,'content',4500,true),now)
-      audit(db,company.id,user.id,'Registro clínico complementado',record.id)
+      await audit(db,company.id,user.id,'Registro clínico complementado',record.id)
       return record.id
     }
     const fields=clinicalFields.map(([key],i)=>value(form,key,i===0?500:4500,i===0))
     if (!record) {
-      const id=run(db,`INSERT INTO records(company_id,pet_id,author_id,crmv,complaint,history,examination,assessment,plan,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,user.id,company.crmv,...fields,now,now).lastInsertRowid
-      audit(db,company.id,user.id,'Rascunho clínico registrado',id)
+      const id=await insertId(db,`INSERT INTO records(company_id,pet_id,author_id,crmv,complaint,history,examination,assessment,plan,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,user.id,company.crmv,...fields,now,now)
+      await audit(db,company.id,user.id,'Rascunho clínico registrado',id)
       return id
     }
     if (record.finalized_at) conflict('O registro clínico já foi finalizado.')
     if (record.author_id!==user.id) forbidden()
     const finalize=form.get('finalizar')==='1'
-    run(db,`UPDATE records SET complaint=?,history=?,examination=?,assessment=?,plan=?,updated_at=?,finalized_at=?
+    await run(db,`UPDATE records SET complaint=?,history=?,examination=?,assessment=?,plan=?,updated_at=?,finalized_at=?
       WHERE company_id=? AND id=?`,...fields,now,finalize?now:null,company.id,record.id)
-    audit(db,company.id,user.id,finalize?'Registro clínico finalizado':'Rascunho clínico atualizado',record.id)
+    await audit(db,company.id,user.id,finalize?'Registro clínico finalizado':'Rascunho clínico atualizado',record.id)
     return record.id
   })
   return redirect(ctx,root+'/'+target)
@@ -503,17 +505,18 @@ export function createApp({ db, demoDb, origin, allowLoopback=false }) {
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session, user:validToken.test(session||'')?findSession(database,session):null }
+      cookieName,session,user:null }
     try {
+      if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method)) throw new RequestError(405,'Método inválido.')
       await routes(ctx)
     } catch (error) {
       if (res.headersSent) return res.end()
       let status=error.status||500
       let message=error.status?error.message:'Não foi possível concluir a solicitação.'
-      if (error.message?.includes('UNIQUE constraint failed: appointments.')) {
+      if (error.constraint==='appointments_slot' || error.message?.includes('UNIQUE constraint failed: appointments.')) {
         status=409; message='Já existe um atendimento ativo para este profissional nesse horário.'
-      } else if (error.message?.includes('UNIQUE constraint failed: clients.')) {
+      } else if (error.constraint==='clients_document' || error.message?.includes('UNIQUE constraint failed: clients.')) {
         status=409; message='Já existe um tutor com este CPF ou CNPJ na empresa.'
       }
       if (status===500) console.error('request_error',req.method,error.code||error.name)
@@ -530,9 +533,20 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   process.umask(0o077)
   const port=Number(process.env.PORT||3000)
   const origin=new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:'+port).origin
-  const db=openDatabase(process.env.DATABASE_PATH||'data/orlevet.sqlite')
-  bootstrapAdmin(db,process.env.BOOTSTRAP_ADMIN_INVITE)
+  const connectionString=process.env.DATABASE_URL
+  if (!connectionString && process.env.REQUIRE_PERSISTENT_DATABASE==='1') {
+    throw new Error('Configure DATABASE_URL para ativar o armazenamento de produção.')
+  }
+  const db=connectionString ? await openPostgres(connectionString) : openDatabase(process.env.DATABASE_PATH||'data/orlevet.sqlite')
+  await bootstrapAdmin(db,process.env.BOOTSTRAP_ADMIN_INVITE)
   const demoDb=process.env.ENABLE_DEMO==='1'?openDatabase(process.env.DEMO_DATABASE_PATH||'data/demo.sqlite'):null
-  if (demoDb) seedDemo(demoDb)
-  createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1'}).listen(port,'0.0.0.0',()=>console.log('Orlevet disponível na porta '+port))
+  if (demoDb) await seedDemo(demoDb)
+  const server = createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1'})
+  server.listen(port,'0.0.0.0',()=>console.log('Orlevet disponível na porta '+port))
+  process.once('SIGTERM', () => {
+    server.close(async () => {
+      await db.close()
+      await demoDb?.close()
+    })
+  })
 }
