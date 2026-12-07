@@ -75,7 +75,7 @@
   .vet-tabs{margin-bottom:12px;gap:4px}
   .vet-agenda-tools .ext-patient-selector{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;width:100%}
   .vet-agenda-tools .ext-patient-selector .field{min-width:0;margin:0}
-  .vet-agenda-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .vet-center .vet-agenda-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .vet-agenda-metrics .vet-metric{padding:9px;align-items:flex-start;flex-direction:column;gap:4px}
   .vet-agenda-metrics .vet-icon{display:none}
   .vet-agenda-metrics .vet-metric strong{font-size:1.27rem}
