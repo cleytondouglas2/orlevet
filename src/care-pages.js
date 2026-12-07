@@ -1,5 +1,5 @@
 import { token } from './auth.js'
-import { all, one } from './db.js'
+import { all, audit, one } from './db.js'
 import { careKinds, careRoot, dateKey, displayDate, displayTime, getCase, nextSteps, patientCases, preventionQueue, stepName, workflows } from './care.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 
@@ -72,6 +72,7 @@ export async function casePage(ctx,id,errors) {
   const item=await getCase(ctx,id,errors)
   const root=areaRoot(ctx)
   const flow=workflows[item.kind]
+  if (flow.clinical) await audit(ctx.db,ctx.company.id,ctx.user.id,'Acompanhamento clínico consultado',item.id)
   const events=await all(ctx.db,`SELECT t.*,u.name AS author FROM care_events t JOIN users u ON u.id=t.author_id
     WHERE t.company_id=? AND t.case_id=? ORDER BY t.id DESC LIMIT 120`,ctx.company.id,id)
   const timeline=`<ol class="ext-steps">${flow.stages.map((label,index)=>`<li class="${index===item.stage?'current':index<item.stage?'past':''}"${index===item.stage?' aria-current="step"':''}>${e(label)}</li>`).join('')}</ol>`
@@ -141,9 +142,9 @@ export async function patientCarePage(ctx,petId,errors) {
   const variation=newest&&older?newest.grams-older.grams:null
   const actions=tutor?link('Meus animais',careRoot(ctx),'paw'):
     `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Prontuário',careRoot(ctx)+'/prontuario/'+pet.id,'file'):''}`
-  return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),actions)+saved(ctx)+
+  return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),`<div class="ext-heading-actions">${actions}</div>`)+saved(ctx)+
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
-    <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} aplicação(ões)</strong><small>Carteira de vacinação</small></span></div></div>`+
+    <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div></div>`+
     `<div class="ext-split"><div>${card('Carteira de vacinação',doseTable)}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
     <div>${weightForm}${vaccineForm}</div></div>`,extensionAssets)
 }

@@ -62,3 +62,5 @@ a.ext-option>svg{color:var(--brand);width:17px;flex:none}
 .ext-calendar-day small{display:block;color:var(--muted);font-size:.72rem}
 @media(max-width:980px){.ext-calendar{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:610px){.ext-calendar{grid-template-columns:repeat(2,minmax(0,1fr))}.ext-calendar-day{min-height:78px}}
+.ext-heading-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media(max-width:600px){.page-heading:has(.ext-heading-actions){align-items:flex-start;flex-direction:column;gap:12px}}
