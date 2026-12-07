@@ -26,7 +26,7 @@ import { hasCatalog, publicCatalog, storeAction, storePage } from './storefront.
 import { medicationCounts, veterinaryAction, veterinaryRoot, visitContext } from './veterinary.js'
 import { veterinaryAlerts, veterinaryPage, veterinaryPatientPage, veterinaryPlanPage } from './veterinary-pages.js'
 import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
-import { clinicVaccineCardPage, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vetCardPath } from './vaccine-cards.js'
+import { clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -360,6 +360,10 @@ async function companyRoutes(ctx,path) {
     if (method==='GET') {
       if (!tail) return html(ctx,await veterinaryPatientPage(ctx,pet,errors))
       if (tail==='carteira') return html(ctx,await clinicVaccineCardPage(ctx,pet,errors))
+      if (tail==='carteira/previa.pdf') {
+        const pdf=await previewCard(ctx,pet,errors)
+        return reply(ctx,200,pdf,'application/pdf',{'Content-Disposition':'attachment; filename="carteira-vacinacao-previa.pdf"'})
+      }
       if (document?.[2]==='pdf') {
         const id=numeric(document[1])
         return serveVaccineCard(ctx,pet,id,errors)
@@ -381,13 +385,13 @@ async function companyRoutes(ctx,path) {
       }
       const entries={evolucao:['observe','evolucao'],prescricao:['plan','medicacoes'],alerta:['flag','alertas']}
       if (Object.hasOwn(entries,tail)) {
-        const [action,anchor]=entries[tail]
+        const [action,tab]=entries[tail]
         const suffix=await veterinaryAction(ctx,pet,action,null,errors)
-        return redirect(ctx,base+(suffix?suffix+'&':'?')+'salvo#'+anchor)
+        return redirect(ctx,base+(suffix?suffix+'&':'?')+'aba='+tab+'&salvo#abas-ficha')
       }
       if (flag) {
-        await veterinaryAction(ctx,pet,'resolve',numeric(flag[1]),errors)
-        return redirect(ctx,base+'?salvo#alertas')
+        const suffix=await veterinaryAction(ctx,pet,'resolve',numeric(flag[1]),errors)
+        return redirect(ctx,base+(suffix?suffix+'&':'?')+'aba=alertas&salvo#abas-ficha')
       }
       if (plan?.[2]) {
         const id=numeric(plan[1])

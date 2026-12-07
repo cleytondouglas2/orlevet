@@ -100,8 +100,8 @@ export function shell(ctx, title, content, assets) {
   const vetSpace=clinical&&(path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
   const section=assets?.clinicalSection||(path.startsWith(root+'/prontuario/')?'prontuarios':null)
   const layoutAssets={...assets,assistant:ticoContext(ctx,Boolean(vetSpace)),
-    styles:[...(operational?['/assets/operations.css']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=3']:[])],
-    scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=3']:[])]}
+    styles:[...(operational?['/assets/operations.css']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[])],
+    scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const nav = company?.role === 'tutor'
     ? `<div class="nav-group"><span class="group-label">MEU PORTAL</span>

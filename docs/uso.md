@@ -39,6 +39,7 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 - Em **Agenda clínica**, use o seletor de data ou **Agenda da equipe** para acompanhar outros horários. O botão **Novo agendamento** vincula a consulta à própria agenda. Também é possível assumir um atendimento sem responsável na agenda da equipe.
 - No atendimento, use **Remarcar** para mudar a data e o horário. O portal do tutor recebe o novo horário e a ficha do paciente conserva o histórico da alteração. A agenda detecta conflito no mesmo horário para o profissional.
 - Abra a ficha pela agenda ou pelo leito para iniciar o prontuário com o vínculo à consulta ou à internação. Em **Vacinação**, selecione o paciente para registrar aplicações e assinar a carteira digital.
+- Na ficha veterinária, selecione **Alergias e alertas**, **Medicações**, **Evolução**, **Vacinas e carteira** ou **Prontuários e exames**. A página carrega apenas a aba selecionada e preserva o contexto da consulta ou da internação.
 - A ficha reúne prontuários, exames, vacinas, datas de reforço, peso, alergias, reações, condições crônicas e restrições. Em **Evolução e sinais vitais**, registre temperatura, frequências cardíaca e respiratória, pressão, saturação, escala de dor, peso e observações. A pesagem também aparece no histórico de acompanhamento.
 - Em **Programar medicação**, escolha a categoria, como medicamento, antitóxico, vermífugo ou antiparasitário. Informe o produto, a dose definida pelo veterinário, a via, o local e as orientações. Os horários aceitam dose única, intervalo fixo em horas ou datas e horários específicos, no horário de Brasília.
 - **Horários de medicação** mostra as doses atrasadas, as da próxima hora e as das próximas 24 horas. Os alertas se atualizam aproximadamente a cada 45 segundos com o painel aberto. O relógio no cabeçalho leva à fila. As notificações desta versão são internas ao sistema.
@@ -48,8 +49,8 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 ## Carteira de vacinação assinada
 
 1. Em **Equipe e acessos → Acesso veterinário**, o administrador vincula o CPF do titular ao CRMV. O sistema grava uma prova criptográfica do vínculo.
-2. Em **Central veterinária → Vacinação**, abra a ficha do paciente e selecione **Carteira digital**. Confira as aplicações vinculadas ao responsável atual.
-3. Envie o e-CPF A1 pessoal com chave RSA e a cadeia intermediária em `.pfx` ou `.p12`. Informe a senha e selecione **Assinar e liberar no portal**. A chave e a senha são usadas durante a assinatura e descartadas após a operação.
+2. Na ficha do paciente, use o botão **Carteira de vacinação**. Se for a primeira dose, selecione **Registrar primeira aplicação**. Use **Gerar PDF sem assinatura** para conferir as aplicações vinculadas ao responsável atual. Essa prévia fica disponível para download na área clínica.
+3. Para entregar a via assinada, selecione **Assinar e liberar ao tutor**. Envie o e-CPF A1 pessoal com chave RSA e a cadeia intermediária em `.pfx` ou `.p12`, informe a senha e confirme a assinatura. A chave e a senha são usadas durante a assinatura e descartadas após a operação.
 4. O tutor acessa **Meus animais → Carteira digital assinada** e baixa o PDF pela conta vinculada ao paciente. A equipe autorizada pode retirar o documento do portal com justificativa e manter o registro de emissão.
 
 O PDF pode ser conferido em um leitor compatível ou no VALIDAR do ITI. A emissão verifica a cadeia ICP-Brasil e a validade temporal do certificado. A consulta de revogação em tempo real e o carimbo de tempo de autoridade ainda estão pendentes. [Raízes da ICP-Brasil](https://www.gov.br/iti/pt-br/assuntos/repositorio/repositorio-ac-raiz) · [VALIDAR](https://validar.iti.gov.br/)

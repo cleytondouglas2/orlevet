@@ -15,7 +15,7 @@ export async function recordsPage(ctx, pet, record, context) {
   const appendices=record?await all(db,`SELECT a.*,u.name AS author FROM addenda a JOIN users u ON a.author_id=u.id
     WHERE a.company_id=? AND a.record_id=? ORDER BY a.id`, company.id,record.id):[]
   const canEdit=!record || (!record.finalized_at && record.author_id===user.id)
-  const vetPage=ctx.base+'/empresa/'+company.slug+'/veterinaria/paciente/'+pet.id+contextSearch(context)
+  const vetPage=ctx.base+'/empresa/'+company.slug+'/veterinaria/paciente/'+pet.id+contextSearch(context,'prontuarios')
   const label=context.hospital?'Internação · '+context.hospital.bed:context.appointment?'Consulta · '+context.appointment.service:'Histórico clínico'
   const contextFields=!record?(context.appointment?`<input type="hidden" name="appointment" value="${context.appointment.id}">`:
     context.hospital?`<input type="hidden" name="hospital" value="${context.hospital.id}">`:''):''

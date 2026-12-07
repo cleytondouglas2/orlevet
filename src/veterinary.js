@@ -65,8 +65,12 @@ export async function visitContext(ctx,pet,ids,errors) {
   return {appointment:null,hospital:null}
 }
 
-export function contextSearch(context) {
-  return context.hospital?'?internacao='+context.hospital.id:context.appointment?'?consulta='+context.appointment.id:''
+export function contextSearch(context,tab) {
+  const params=new URLSearchParams()
+  if (context.hospital) params.set('internacao',context.hospital.id)
+  if (context.appointment) params.set('consulta',context.appointment.id)
+  if (tab) params.set('aba',tab)
+  return params.size?'?'+params:''
 }
 
 export const doseQuery=`SELECT s.id,s.scheduled_at,p.id AS plan_id,p.pet_id,p.name,p.dose,p.administration_route,p.setting,p.stopped_at,p.hospital_id,
@@ -209,18 +213,12 @@ export function veterinaryAction(ctx,petId,action,target,errors,planId) {
   return transaction(db,async()=>{
     await requireClinicalIdentity(ctx,errors)
     const pet=await clinicalPet(ctx,petId,errors)
-    let suffix=''
-    if (['observe','plan'].includes(action)) {
-      const context=await visitContext(ctx,pet.id,{appointment:form.get('appointment'),hospital:form.get('hospital')},errors)
-      suffix=contextSearch(context)
-      if (!await once(ctx,errors)) return suffix
-      const now=Date.now()
-      if (action==='observe') await addObservation(ctx,pet,context,now,errors)
-      else await addPlan(ctx,pet,context,now,errors)
-      return suffix
-    }
+    const context=await visitContext(ctx,pet.id,{appointment:form.get('appointment'),hospital:form.get('hospital')},errors)
+    const suffix=contextSearch(context)
     if (!await once(ctx,errors)) return suffix
     const now=Date.now()
+    if (action==='observe') await addObservation(ctx,pet,context,now,errors)
+    if (action==='plan') await addPlan(ctx,pet,context,now,errors)
     if (action==='flag') {
       const id=await insertId(db,`INSERT INTO clinical_flags(company_id,pet_id,author_id,crmv,kind,title,details,created_at) VALUES (?,?,?,?,?,?,?,?)`,
         company.id,pet.id,user.id,company.crmv,select(form,'kind',Object.keys(flagKinds)),value(form,'title',100,true),value(form,'details',1300),now)

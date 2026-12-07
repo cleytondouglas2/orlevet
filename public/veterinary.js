@@ -1,3 +1,14 @@
+const patientTabs=document.querySelector('.vet-patient-tabs')
+if (patientTabs) {
+  const url=new URL(window.location.href)
+  const previousTab=url.hash.slice(1)
+  if (!url.searchParams.has('aba')&&Array.from(patientTabs.querySelectorAll('[data-patient-tab]')).some(link=>link.dataset.patientTab===previousTab)) {
+    url.searchParams.set('aba',previousTab)
+    url.hash='abas-ficha'
+    window.location.replace(url)
+  }
+}
+
 for (const field of document.querySelectorAll('.vet-schedule select[name=schedule]')) {
   const group=field.closest('.vet-schedule')
   function switchMode() {

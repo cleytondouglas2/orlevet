@@ -13,8 +13,9 @@ const nowMessage=ctx=>flash(ctx.url.searchParams.has('salvo')?'Registro clínico
 const patientLink=(ctx,pet)=>veterinaryRoot(ctx)+'/paciente/'+pet
 const planLink=(ctx,pet,plan)=>patientLink(ctx,pet)+'/medicacao/'+plan
 const fld=(label,name,opts={})=>field(label,name,{...opts})
-const anchors=(pairs)=>`<nav class="vet-anchor-nav" aria-label="Navegação clínica">${pairs.map(([id,label])=>`<a href="#${id}">${label}</a>`).join('')}</nav>`
 const wrap=(id,body)=>`<section id="${id}" class="vet-anchor">${body}</section>`
+const patientTabs=[['alertas','Alergias e alertas','alert'],['medicacoes','Medicações','clock'],['evolucao','Evolução','activity'],
+  ['vacinas','Vacinas e carteira','shield'],['prontuarios','Prontuários e exames','file']]
 
 function doseStatus(row,now) {
   if (row.outcome==='given') return chip(row.setting==='home'?'Informada como administrada':'Administrada','green')
@@ -105,7 +106,7 @@ async function clinicalDirectory(ctx,query,vaccineOnly) {
     ${field('Nome do paciente ou tutor','q',{value:query,max:90,placeholder:'Buscar paciente ou tutor'})}${button('Buscar','search')}</form>`
   const list=pets.length?dataTable(['Paciente','Tutor',''],pets.map(p=>[
     `<strong>${e(p.name)}</strong><small>${e(p.species)}${p.breed?' · '+e(p.breed):''}</small>`,e(p.tutor),
-    vaccineOnly?link('Carteira digital',patientLink(ctx,p.id)+'/carteira','shield'):
+    vaccineOnly?link('Abrir carteira de vacinação',patientLink(ctx,p.id)+'/carteira','shield'):
       `<div class="vet-actions">${link('Abrir ficha',patientLink(ctx,p.id),'paw')}${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+p.id,'plus')}</div>`
   ])):empty('paw','Nenhum paciente encontrado','Pesquise pelo nome do animal ou do tutor.')
   return card(vaccineOnly?'Carteiras digitais por paciente':'Encontrar paciente e abrir prontuário',find+list)
@@ -210,15 +211,15 @@ function observations(ctx,pet,context,rows) {
   return card('Evolução e sinais vitais',form+list)
 }
 
-function flagPanel(ctx,pet,active,history) {
+function flagPanel(ctx,pet,context,active,history) {
   const base=patientLink(ctx,pet.id)
   const display=flag=>`<li><strong>${e(flagKinds[flag.kind])} · ${e(flag.title)}</strong><span>${e(flag.author)} · CRMV ${e(flag.crmv)}</span>
     ${flag.details?`<p>${e(flag.details)}</p>`:''}
     ${flag.resolved_at?`<p>Encerrado em ${e(displayTime(flag.resolved_at))} · ${e(flag.resolution)}</p>`:
       `<details><summary>Encerrar alerta</summary>${startForm(ctx,base+'/alerta/'+flag.id+'/encerrar',
-        field('Motivo do encerramento','reason',{required:true,max:600,multiline:true})+button('Encerrar alerta','check'))}</details>`}</li>`
+        hiddenVisit(context)+field('Motivo do encerramento','reason',{required:true,max:600,multiline:true})+button('Encerrar alerta','check'))}</details>`}</li>`
   const form=`<details class="vet-form"><summary>Adicionar alerta clínico</summary>${startForm(ctx,base+'/alerta',
-    field('Tipo de alerta','kind',{required:true,choices:options(flagKinds)})+field('Identificação','title',{max:100,required:true})+
+    hiddenVisit(context)+field('Tipo de alerta','kind',{required:true,choices:options(flagKinds)})+field('Identificação','title',{max:100,required:true})+
     field('Informações registradas','details',{max:1300,multiline:true})+button('Salvar alerta','shield'))}</details>`
   return card('Alergias e alertas do paciente',
     (active.length?`<div class="vet-critical">${icon('shield')} <strong>${active.length} ${active.length===1?'alerta ativo':'alertas ativos'}</strong></div><ol class="ext-history">${active.map(display).join('')}</ol>`:
@@ -253,44 +254,42 @@ function plansPanel(ctx,pet,context,plans) {
     (!context.hospital?.finished_at?`<details class="vet-form"><summary>Programar medicação</summary>${orderForm(ctx,pet,context)}</details>`:''))
 }
 
-export async function veterinaryPatientPage(ctx,id,errors) {
-  const {db,company,user,url}=ctx
-  const pet=await clinicalPet(ctx,id,errors)
-  const context=await visitContext(ctx,id,{appointment:url.searchParams.get('consulta'),hospital:url.searchParams.get('internacao')},errors)
-  const params=[company.id,id]
-  const [flags,vitals,plans,vaccines,records,services,weights]=await Promise.all([
-    all(db,`SELECT f.*,u.name AS author FROM clinical_flags f JOIN users u ON u.id=f.author_id
-      WHERE f.company_id=? AND f.pet_id=? ORDER BY CASE WHEN f.resolved_at IS NULL THEN 0 ELSE 1 END,f.id DESC LIMIT 100`,...params),
-    all(db,`SELECT o.*,u.name AS author FROM clinical_observations o JOIN users u ON u.id=o.author_id WHERE o.company_id=? AND o.pet_id=?
-      ORDER BY o.observed_at DESC,o.id DESC LIMIT 70`,...params),
-    all(db,`SELECT p.*, (SELECT MIN(s.scheduled_at) FROM medication_slots s LEFT JOIN medication_outcomes o ON o.company_id=s.company_id AND o.slot_id=s.id
-      WHERE s.company_id=p.company_id AND s.plan_id=p.id AND o.slot_id IS NULL) AS next_at FROM medication_plans p
-      WHERE p.company_id=? AND p.pet_id=? ORDER BY CASE WHEN p.stopped_at IS NULL THEN 0 ELSE 1 END,p.id DESC LIMIT 80`,...params),
-    all(db,`SELECT v.*,CASE WHEN EXISTS (SELECT 1 FROM preventive_doses newer WHERE newer.company_id=v.company_id AND newer.pet_id=v.pet_id AND newer.vaccine_key=v.vaccine_key
-      AND (newer.applied_on>v.applied_on OR (newer.applied_on=v.applied_on AND newer.id>v.id))) THEN 0 ELSE 1 END AS latest
-      FROM preventive_doses v WHERE v.company_id=? AND v.pet_id=? ORDER BY v.applied_on DESC,v.id DESC LIMIT 60`,...params),
-    all(db,`SELECT r.id,r.complaint,r.created_at,r.finalized_at,u.name AS author FROM records r JOIN users u ON u.id=r.author_id
-      WHERE r.company_id=? AND r.pet_id=? ORDER BY r.id DESC LIMIT 30`,...params),
-    all(db,`SELECT b.id,b.title,b.kind,b.outcome,b.created_at FROM care_cases b WHERE b.company_id=? AND b.pet_id=? AND b.kind IN ('lab','hospital')
-      ORDER BY b.id DESC LIMIT 25`,...params),
-    all(db,'SELECT grams,measured_on FROM patient_weights WHERE company_id=? AND pet_id=? ORDER BY measured_on DESC,id DESC LIMIT 14',...params)
-  ])
-  await audit(db,company.id,user.id,'Ficha veterinária consultada',id)
-  const root=careRoot(ctx)
-  const vac=vaccines.length?dataTable(['Vacina','Aplicada em','Lote e fabricante','Validade','Reforço'],vaccines.map(v=>[
+async function patientVaccines(ctx,pet) {
+  const vaccines=await all(ctx.db,`SELECT v.*,CASE WHEN EXISTS (SELECT 1 FROM preventive_doses newer WHERE newer.company_id=v.company_id AND newer.pet_id=v.pet_id AND newer.vaccine_key=v.vaccine_key
+    AND (newer.applied_on>v.applied_on OR (newer.applied_on=v.applied_on AND newer.id>v.id))) THEN 0 ELSE 1 END AS latest
+    FROM preventive_doses v WHERE v.company_id=? AND v.pet_id=? ORDER BY v.applied_on DESC,v.id DESC LIMIT 60`,ctx.company.id,pet.id)
+  const path=patientLink(ctx,pet.id)+'/carteira'
+  const list=vaccines.length?dataTable(['Vacina','Aplicada em','Lote e fabricante','Validade','Reforço'],vaccines.map(v=>[
     e(v.name),displayDate(v.applied_on),`${e(v.batch)}<small>${e(v.manufacturer)}</small>`,displayDate(v.expires_on),
     v.due_on&&v.latest?chip(displayDate(v.due_on),v.due_on<dateKey()?'rose':'blue'):'—'
-  ])):empty('shield','Sem vacinas registradas','A carteira mostra aplicações e próximos reforços.')
-  const vaccineLink=link('Carteira digital',patientLink(ctx,id)+'/carteira','shield','primary')+link('Registrar aplicação',patientLink(ctx,id)+'/carteira?registrar#registrar-vacina','plus')
-  const prontuario=card('Prontuários',records.length?dataTable(['Data','Queixa','Profissional','Status',''],records.map(row=>[
+  ])):empty('shield','Sem vacinas registradas','Registre uma aplicação para montar a carteira e acompanhar os reforços.')
+  return card('Carteira de vacinação digital',`<div class="vet-actions vet-card-actions">${link('Abrir carteira digital',path,'shield','primary')}
+    ${link('Registrar aplicação',path+'?registrar#registrar-vacina','plus')}</div>`+list)
+}
+
+async function patientRecords(ctx,pet,context) {
+  const params=[ctx.company.id,pet.id]
+  const [records,services,timeline]=await Promise.all([
+    all(ctx.db,`SELECT r.id,r.complaint,r.created_at,r.finalized_at,u.name AS author FROM records r JOIN users u ON u.id=r.author_id
+      WHERE r.company_id=? AND r.pet_id=? ORDER BY r.id DESC LIMIT 30`,...params),
+    all(ctx.db,`SELECT id,title,outcome,created_at FROM care_cases WHERE company_id=? AND pet_id=? AND kind IN ('lab','hospital')
+      ORDER BY id DESC LIMIT 25`,...params),
+    context.appointment?veterinaryVisitTimeline(ctx,context.appointment):''
+  ])
+  const root=careRoot(ctx)
+  return card('Prontuários',records.length?dataTable(['Data','Queixa','Profissional','Status',''],records.map(row=>[
     e(displayTime(row.created_at)),e(row.complaint),e(row.author),row.finalized_at?chip('Finalizado','green'):chip('Rascunho','gray'),
-    link('Abrir',root+'/prontuario/'+id+'/'+row.id,'file')
+    link('Abrir',root+'/prontuario/'+pet.id+'/'+row.id,'file')
   ])):empty('file','Sem prontuários','Abra um registro para documentar um atendimento.'))+
     (services.length?card('Exames e internações',dataTable(['Data','Atendimento','Situação',''],services.map(row=>[
       e(displayTime(row.created_at)),e(row.title),row.outcome?chip(row.outcome==='completed'?'Encerrado':'Cancelado','gray'):chip('Em andamento','blue'),
       link('Abrir',root+'/cuidados/atendimento/'+row.id,'arrow')
-    ]))):'')
-  const update=weights[0]
+    ]))):'')+timeline
+}
+
+async function patientEvolution(ctx,pet,context,weights) {
+  const vitals=await all(ctx.db,`SELECT o.*,u.name AS author FROM clinical_observations o JOIN users u ON u.id=o.author_id
+    WHERE o.company_id=? AND o.pet_id=? ORDER BY o.observed_at DESC,o.id DESC LIMIT 70`,ctx.company.id,pet.id)
   const current=vitals.find(item=>[item.temp_tenths,item.heart_rate,item.respiratory_rate,item.oxygen_pct].some(value=>value!==null))
   const currentMeasures=current?[
     ['Temperatura',current.temp_tenths,'°C',10],['Frequência cardíaca',current.heart_rate,'bpm',1],
@@ -300,20 +299,45 @@ export async function veterinaryPatientPage(ctx,id,errors) {
     <p>Última aferição · ${e(displayTime(current.observed_at))}</p><dl class="vet-readings">${currentMeasures.map(([name,value,unit,divisor])=>
       `<div><dt>${name}</dt><dd>${fmt.format(value/divisor)} ${unit}</dd></div>`).join('')}</dl></section>`:''
   const weighCard=weights.length?card('Histórico recente de peso',dataTable(['Data','Peso'],weights.map(w=>[displayDate(w.measured_on),fmt.format(w.grams/1000)+' kg']))):''
+  return recentVitals+observations(ctx,pet,context,vitals)+weighCard
+}
+
+export async function veterinaryPatientPage(ctx,id,errors) {
+  const {db,company,user,url}=ctx
+  const pet=await clinicalPet(ctx,id,errors)
+  const context=await visitContext(ctx,id,{appointment:url.searchParams.get('consulta'),hospital:url.searchParams.get('internacao')},errors)
+  const tab=patientTabs.find(([key])=>key===url.searchParams.get('aba'))?.[0]||'evolucao'
+  const params=[company.id,id]
+  const weights=await all(db,'SELECT grams,measured_on FROM patient_weights WHERE company_id=? AND pet_id=? ORDER BY measured_on DESC,id DESC LIMIT ?',...params,tab==='evolucao'?14:1)
+  const activeAlerts=await one(db,'SELECT COUNT(*) AS total FROM clinical_flags WHERE company_id=? AND pet_id=? AND resolved_at IS NULL',...params)
+  let content
+  if (tab==='alertas') {
+    const flags=await all(db,`SELECT f.*,u.name AS author FROM clinical_flags f JOIN users u ON u.id=f.author_id
+      WHERE f.company_id=? AND f.pet_id=? ORDER BY CASE WHEN f.resolved_at IS NULL THEN 0 ELSE 1 END,f.id DESC LIMIT 100`,...params)
+    content=flagPanel(ctx,pet,context,flags.filter(flag=>!flag.resolved_at),flags.filter(flag=>flag.resolved_at))
+  } else if (tab==='medicacoes') {
+    const plans=await all(db,`SELECT p.*, (SELECT MIN(s.scheduled_at) FROM medication_slots s LEFT JOIN medication_outcomes o ON o.company_id=s.company_id AND o.slot_id=s.id
+      WHERE s.company_id=p.company_id AND s.plan_id=p.id AND o.slot_id IS NULL) AS next_at FROM medication_plans p
+      WHERE p.company_id=? AND p.pet_id=? ORDER BY CASE WHEN p.stopped_at IS NULL THEN 0 ELSE 1 END,p.id DESC LIMIT 80`,...params)
+    content=plansPanel(ctx,pet,context,plans)
+  } else if (tab==='vacinas') content=await patientVaccines(ctx,pet)
+  else if (tab==='prontuarios') content=await patientRecords(ctx,pet,context)
+  else content=await patientEvolution(ctx,pet,context,weights)
+  await audit(db,company.id,user.id,'Ficha veterinária consultada',id)
+  const base=patientLink(ctx,id)
+  const update=weights[0]
+  const nav=`<nav class="vet-patient-tabs" id="abas-ficha" aria-label="Abas da ficha veterinária">${patientTabs.map(([key,label,symbol])=>
+    `<a data-patient-tab="${key}" href="${e(base+contextSearch(context,key))}#abas-ficha"${key===tab?' aria-current="page"':''}>
+    ${icon(symbol)} ${label}${key==='alertas'&&activeAlerts.total?` <span class="vet-tab-count" aria-label="${activeAlerts.total} alertas ativos">${activeAlerts.total}</span>`:''}</a>`).join('')}</nav>`
   return shell(ctx,'Ficha veterinária',`<div class="vet-center">
     <header class="vet-hero"><div><span class="vet-hero-tag">${icon('paw')} ${e(contextTitle(context))}</span>
       <h1>${e(pet.name)}</h1><p>${e([pet.species,pet.breed,pet.tutor,pet.birth_date&&'Nascimento '+displayDate(pet.birth_date)].filter(Boolean).join(' · '))}</p>
       ${update?`<p>Último peso · ${fmt.format(update.grams/1000)} kg em ${displayDate(update.measured_on)}</p>`:''}</div>
       <div class="vet-actions">${link('Central veterinária',veterinaryRoot(ctx),'activity')}${visitLink(ctx,context)}
-      ${context.hospital||context.appointment?link('Ficha geral',patientLink(ctx,id),'paw'):''}
-      ${link('Novo prontuário',root+'/prontuario/'+id+contextSearch(context),'file','primary')}</div></header>
-    ${nowMessage(ctx)}${recentVitals}
-    ${anchors([['alertas','Alergias e alertas'],['medicacoes','Medicações'],['evolucao','Evolução'],['vacinas','Vacinas'],['prontuarios','Prontuários e exames']])}
-    ${wrap('alertas',flagPanel(ctx,pet,flags.filter(x=>!x.resolved_at),flags.filter(x=>x.resolved_at)))}
-    ${wrap('medicacoes',plansPanel(ctx,pet,context,plans))}
-    ${wrap('evolucao',observations(ctx,pet,context,vitals)+weighCard)}
-    ${wrap('vacinas',card('Carteira de vacinação',vac+vaccineLink))}
-    ${wrap('prontuarios',prontuario+(context.appointment?await veterinaryVisitTimeline(ctx,context.appointment):''))}</div>`,
+      ${context.hospital||context.appointment?link('Ficha geral',base+contextSearch({},tab),'paw'):''}
+      ${link('Carteira de vacinação',base+'/carteira','shield','primary')}
+      ${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+id+contextSearch(context),'file')}</div></header>
+    ${nav}${nowMessage(ctx)}<section class="vet-patient-panel" id="${tab}" aria-label="${patientTabs.find(([key])=>key===tab)[1]}">${content}</section></div>`,
     {...assets,clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
 }
 
@@ -328,7 +352,7 @@ export async function veterinaryPlanPage(ctx,petId,planId,errors) {
   if (url.searchParams.has('dose')&&!selected) errors.missing()
   const base=planLink(ctx,pet.id,plan.id)
   const context=await visitContext(ctx,pet.id,{appointment:plan.appointment_id?String(plan.appointment_id):null,hospital:plan.hospital_id?String(plan.hospital_id):null},errors)
-  const returnUrl=patientLink(ctx,pet.id)+contextSearch(context)+'#medicacoes'
+  const returnUrl=patientLink(ctx,pet.id)+contextSearch(context,'medicacoes')+'#abas-ficha'
   const now=Date.now()
   await audit(db,company.id,user.id,'Plano de medicação consultado',plan.id)
   const table=dataTable(['Horário prescrito','Situação','Registro',''],rows.map(row=>[

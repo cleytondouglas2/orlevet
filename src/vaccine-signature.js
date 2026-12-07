@@ -101,13 +101,13 @@ const ink=rgb(.14,.10,.24)
 const paper=rgb(.96,.94,.99)
 const deep=rgb(.21,.13,.34)
 
-export async function signVaccinationPdf({pet,company,vaccines,holder,crmv,now,buffer,password}) {
+async function vaccinationDocument({pet,company,vaccines,holder,crmv,now}) {
   const pdf=await PDFDocument.create()
   const regular=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
   const issue=randomBytes(8).toString('hex').toUpperCase()
-  pdf.setTitle('Carteira de vacinação digital')
-  pdf.setAuthor(holder)
+  pdf.setTitle(holder?'Carteira de vacinação digital':'Carteira de vacinação digital — prévia sem assinatura')
+  pdf.setAuthor(holder||company.name)
   pdf.setCreationDate(new Date(now))
   let page,y
   function line(text,{size=10,font=regular,color=ink,x=45,max=505,leading=14}={}) {
@@ -132,12 +132,12 @@ export async function signVaccinationPdf({pet,company,vaccines,holder,crmv,now,b
     y=795
     line('Carteira de vacinação digital',{size:25,font:bold,color:rgb(1,1,1),leading:35})
     line(company.name,{size:13,font:bold,color:rgb(1,1,1),leading:23})
-    line('Documento '+issue+'  |  Emitido em '+displayTime(now),{size:10,color:rgb(1,1,1)})
+    line(holder?'Documento '+issue+'  |  Emitido em '+displayTime(now):'PRÉVIA SEM ASSINATURA  |  Gerada em '+displayTime(now),{size:10,font:bold,color:rgb(1,1,1)})
     y=687
     line(pet.name+' · '+pet.species+(pet.breed?' · '+pet.breed:''),{size:17,font:bold,leading:24})
     if (pet.birth_date) line('Nascimento: '+displayDate(pet.birth_date))
     line('Responsável autorizado: '+pet.tutor)
-    line('Assinante: '+holder+' · CRMV '+crmv,{font:bold})
+    line(holder?'Assinante: '+holder+' · CRMV '+crmv:'Prévia clínica para conferência',{font:bold})
     y-=16
   }
   pageStart()
@@ -151,7 +151,19 @@ export async function signVaccinationPdf({pet,company,vaccines,holder,crmv,now,b
     y-=13
   }
   if (y<90) pageStart()
-  line('Verifique a assinatura digital em um leitor de PDF ou no serviço VALIDAR do ITI.',{font:bold,size:9})
+  line(holder?'Verifique a assinatura digital em um leitor de PDF ou no serviço VALIDAR do ITI.':
+    'A via assinada é disponibilizada pelo veterinário no portal do tutor.',{font:bold,size:9})
+  return pdf
+}
+
+export async function previewVaccinationPdf(input) {
+  const pdf=await vaccinationDocument(input)
+  return Buffer.from(await pdf.save({useObjectStreams:false}))
+}
+
+export async function signVaccinationPdf(input) {
+  const {holder,now,buffer,password}=input
+  const pdf=await vaccinationDocument(input)
   pdflibAddPlaceholder({
     pdfDoc:pdf,pdfPage:pdf.getPages()[0],reason:'Emissão da carteira de vacinação digital',
     contactInfo:'Orlevet',name:holder,location:'Brasil',signatureLength:24000,signingTime:new Date(now)

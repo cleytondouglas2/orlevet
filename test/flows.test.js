@@ -12,6 +12,7 @@ import { all, one, openDatabase, openPostgres, run, insertId } from '../src/db.j
 import { hashPassword, issueClaim } from '../src/auth.js'
 import { seedDemo } from '../src/seed.js'
 import forge from 'node-forge'
+import { PDFDocument } from 'pdf-lib'
 import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
 import { dateKey } from '../src/care.js'
 
@@ -773,8 +774,15 @@ test('veterinary patient view links consultation, private alerts, vitals, vaccin
   const search=await get(root+'?q=Avel%C3%A3',vet)
   assert.match(search.text,/Avelã/)
   assert.match(search.text,/Horários de medicação/)
-  assert.match((await get(context,vet)).text,/Carteira de vacinação/)
-  assert.match((await get(context,vet)).text,/Antirrábica/)
+  const initial=(await get(context,vet)).text
+  assert.match(initial,/<section class="vet-patient-panel" id="evolucao"/)
+  assert.match(initial,/href="[^"\n]+\/carteira">.*Carteira de vacinação/)
+  for (const tab of ['alertas','medicacoes','evolucao','vacinas','prontuarios']) {
+    const html=(await get(context+'&aba='+tab,vet)).text
+    assert.deepEqual([...html.matchAll(/class="vet-patient-panel" id="([a-z]+)"/g)].map(match=>match[1]),[tab])
+    assert.match(html,new RegExp('href="[^"\\n]*consulta='+consult+'&amp;aba='+tab+'#abas-ficha" aria-current="page"'))
+    assert.equal(html.includes('Antirrábica'),tab==='vacinas')
+  }
 
   const card=a+'/prontuario/'+carePet
   const newRecord=await submit(card,{complaint:'Reavaliação vinculada à consulta',appointment:consult},vet,card+'?consulta='+consult)
@@ -785,18 +793,19 @@ test('veterinary patient view links consultation, private alerts, vitals, vaccin
   const invalidConsult=(await one(db,'SELECT id FROM appointments WHERE company_id=? AND pet_id<>? LIMIT 1',company,carePet)).id
   assert.equal((await get(patient+'?consulta='+invalidConsult,vet)).status,404)
 
-  const notes={kind:'allergy',title:'Reação a componente fictício',details:'Registro clínico interno da Avelã'}
+  const notes={kind:'allergy',title:'Reação a componente fictício',details:'Registro clínico interno da Avelã',appointment:consult}
   assert.equal((await act(patient+'/alerta',notes,staffSession,a+'/cuidados')).status,403)
-  assert.equal((await act(patient+'/alerta',notes,vet,context)).status,303)
+  const alertSaved=await act(patient+'/alerta',notes,vet,context+'&aba=alertas')
+  assert.equal(alertSaved.response.headers.get('location'),context+'&aba=alertas&salvo#abas-ficha')
   const alert=(await one(db,'SELECT id FROM clinical_flags WHERE company_id=? AND pet_id=?',company,carePet)).id
-  assert.match((await get(patient,vet)).text,/Reação a componente fictício/)
+  assert.match((await get(patient+'?aba=alertas',vet)).text,/Reação a componente fictício/)
   assert.doesNotMatch((await get(a+'/meus-animais/'+carePet,tutorSession)).text,/Registro clínico interno/)
   assert.equal((await act(patient+'/alerta/'+alert+'/encerrar',{reason:'Registro revisto pelo veterinário.'},vet,patient)).status,303)
-  assert.match((await get(patient,vet)).text,/Alertas encerrados/)
+  assert.match((await get(patient+'?aba=alertas',vet)).text,/Alertas encerrados/)
   const observation={observed_at:veterinaryTime(-1),appointment:consult,temperature:'38,4',heart_rate:'100',respiratory_rate:'20',
     systolic:'123',diastolic:'76',oxygen:'99',pain:'2',weight:'4,5',notes:'Medições do dia na consulta.'}
   assert.equal((await act(patient+'/evolucao',{...observation,diastolic:'150'},vet,context)).status,400)
-  assert.equal((await act(patient+'/evolucao',observation,vet,context)).status,303)
+  assert.equal((await act(patient+'/evolucao',observation,vet,context)).response.headers.get('location'),context+'&aba=evolucao&salvo#abas-ficha')
   const measurement=await one(db,'SELECT * FROM clinical_observations WHERE company_id=? AND pet_id=?',company,carePet)
   assert.equal(measurement.temp_tenths,384)
   assert.equal(measurement.appointment_id,consult)
@@ -821,7 +830,7 @@ test('veterinary patient view links consultation, private alerts, vitals, vaccin
   const summary=JSON.parse((await get(root+'/contagem',vet)).text)
   assert.deepEqual(summary,{late:1,soon:1,upcoming:1})
   assert.match((await get(root+'/alertas',vet)).text,/Produto fictício de teste/)
-  assert.match((await get(patient,vet)).text,/Vermífugo/)
+  assert.match((await get(patient+'?aba=medicacoes',vet)).text,/Vermífugo/)
   const planPath=patient+'/medicacao/'+plan.id
   const dosePath=planPath+'/dose/'+slots[0].id
   assert.equal((await get(planPath+'?dose='+slots[0].id,vet)).status,200)
@@ -860,7 +869,7 @@ test('hospital doses stay scoped to the active stay and require a decision befor
   assert.equal((await act(patient+'/prescricao',order,vet,context)).status,303)
   const plan=await one(db,'SELECT id FROM medication_plans WHERE company_id=? AND hospital_id=?',company,Number(hospitalId))
   const path=patient+'/medicacao/'+plan.id
-  assert.match((await get(context,vet)).text,/Antitóxico/)
+  assert.match((await get(context+'&aba=medicacoes',vet)).text,/Antitóxico/)
   assert.equal((await act(casePath+'/avancar',{stage:'1'},vet,casePath)).status,303)
   assert.equal((await act(casePath+'/avancar',{stage:'2'},vet,casePath)).status,409)
   assert.equal((await act(casePath+'/cancelar',{internal_note:'Motivo registrado'},vet,casePath)).status,409)
@@ -1013,6 +1022,21 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   const portal=a+'/meus-animais/'+carePet+'/carteira'
   const pfx={certificate:signatureFixture.base64,certificate_password:password}
   assert.match((await get(path,vet)).text,/Antirrábica/)
+  assert.match((await get(path,vet)).text,/Gerar PDF sem assinatura/)
+  const preview=await fetch(origin+path+'/previa.pdf',{headers:{cookie:vet}})
+  assert.equal(preview.status,200)
+  assert.equal(preview.headers.get('content-type'),'application/pdf')
+  assert.equal(preview.headers.get('cache-control'),'no-store')
+  const draft=Buffer.from(await preview.arrayBuffer())
+  assert.match((await PDFDocument.load(draft)).getTitle(),/prévia sem assinatura/)
+  assert.doesNotMatch(draft.toString('latin1'),/\/ByteRange/)
+  assert.equal((await get(path+'/previa.pdf',staffSession)).status,403)
+  assert.equal((await get(path+'/previa.pdf',tutorSession)).status,403)
+  assert.equal((await get(path+'/previa.pdf')).status,303)
+  const withoutDose=path.replace('/'+carePet+'/','/'+petId+'/')
+  assert.match((await get(withoutDose,vet)).text,/Registrar primeira aplicação/)
+  assert.equal((await get(withoutDose+'/previa.pdf',vet)).status,409)
+  assert.match((await get(portal,tutorSession)).text,/Nenhuma carteira assinada disponível/)
   assert.equal((await act(path+'/assinar',pfx,vet,path)).status,400)
   assert.equal((await submit(a+'/equipe/crmv',{member:clinician,enabled:'1',crmv:'SP-12345',certificate_cpf:'111.111.111-11'},aSession,a+'/equipe')).status,400)
   assert.equal((await submit(a+'/equipe/crmv',{member:clinician,enabled:'1',crmv:'SP-12345',certificate_cpf:'529.982.247-25'},aSession,a+'/equipe')).status,303)

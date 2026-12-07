@@ -8,10 +8,14 @@
 .vet-hero .button.secondary:hover{background:#ffffff29}
 .vet-hero-tag{display:inline-flex;align-items:center;gap:8px;color:#f1ddff;font-weight:680;overflow-wrap:anywhere}
 .vet-hero-tag>svg{height:18px;width:18px;flex:none}
-.vet-actions,.vet-anchor-nav{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
-.vet-anchor-nav{margin:0 0 20px}
-.vet-anchor-nav a{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:6px 11px;color:var(--ink);font-weight:690}
-.vet-anchor-nav a:hover,.vet-anchor-nav a:focus-visible{background:var(--soft);color:var(--brand)}
+.vet-actions {display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.vet-patient-tabs {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 17px;padding:6px;border-radius:13px;background:var(--surface);border:1px solid var(--line);scroll-margin-top:12px}
+.vet-patient-tabs a {display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:7px 11px;border-radius:8px;color:var(--ink);font-size:.85rem;font-weight:700}
+.vet-patient-tabs a svg {width:16px;height:16px;flex:none}
+.vet-patient-tabs a:hover,.vet-patient-tabs a:focus-visible {background:var(--background)}
+.vet-patient-tabs a[aria-current=page] {background:var(--clinic-soft,var(--soft));color:var(--clinic-accent,var(--brand))}
+.vet-tab-count {display:inline-grid;place-items:center;min-width:18px;padding:1px 5px;border-radius:12px;background:#fce3ea;color:#922247;font-size:.7rem}
+.vet-card-actions {margin-block:10px}
 .vet-anchor{scroll-margin-top:80px}
 .vet-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
 .vet-metric{display:flex;align-items:center;gap:12px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
@@ -40,8 +44,8 @@
 .vet-critical>svg{width:19px;height:19px}
 .vet-notes{white-space:pre-line;overflow-wrap:anywhere}
 @media(max-width:900px){.vet-dual{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:620px){.vet-hero{flex-direction:column;align-items:flex-start}.vet-anchor-nav{gap:5px}.vet-anchor-nav a{padding:5px 7px}.vet-metrics{grid-template-columns:minmax(0,1fr)}.vet-dual{gap:5px}.vet-hero h1{font-size:clamp(32px,10vw,44px)}}
-@media print{.vet-form,.vet-actions,.vet-anchor-nav,.vet-live-status{display:none!important}.vet-hero{color:#111;background:#fff;border:1px solid #aaa}.vet-hero :is(h1,p,span){color:#111}}
+@media(max-width:620px){.vet-hero{flex-direction:column;align-items:flex-start}.vet-patient-tabs a{padding:5px 8px}.vet-metrics{grid-template-columns:minmax(0,1fr)}.vet-dual{gap:5px}.vet-hero h1{font-size:clamp(32px,10vw,44px)}}
+@media print{.vet-form,.vet-actions,.vet-patient-tabs,.vet-live-status{display:none!important}.vet-hero{color:#111;background:#fff;border:1px solid #aaa}.vet-hero :is(h1,p,span){color:#111}}
 .vet-badge{position:relative}
 .vet-badge [data-vet-number]{position:absolute;inset:-5px -5px auto auto;min-width:18px;padding:1px 4px;border-radius:9px;color:#442b06;background:#ffce7f;font-size:10px;line-height:1.5;font-weight:800;text-align:center}
 .vet-badge .vet-late{background:#9b2048;color:#fff}

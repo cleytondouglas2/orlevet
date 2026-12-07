@@ -3,7 +3,7 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, displayDate, displayTime, once } from './care.js'
 import { extensionAssets, startForm, vaccineForm } from './care-pages.js'
 import { clinicalPet, veterinaryRoot } from './veterinary.js'
-import { inspectA1, signVaccinationPdf } from './vaccine-signature.js'
+import { inspectA1, previewVaccinationPdf, signVaccinationPdf } from './vaccine-signature.js'
 import { button, card, chip, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 
 const maxCertificate=256*1024
@@ -16,7 +16,7 @@ export const standardCardSigner=async input=>{
 }
 
 async function vetCards(ctx,pet) {
-  return all(ctx.db,`SELECT ${cardColumns},x.veterinarian_id,x.revocation_reason FROM signed_vaccination_cards x
+  return all(ctx.db,`SELECT ${cardColumns},x.client_id,x.veterinarian_id,x.revocation_reason FROM signed_vaccination_cards x
     WHERE x.company_id=? AND x.pet_id=? ORDER BY x.id DESC LIMIT 50`,ctx.company.id,pet)
 }
 function tutorLookup(ctx,pet,extra='',target=null) {
@@ -33,6 +33,16 @@ async function vaccineRecords(ctx,pet) {
     WHERE company_id=? AND pet_id=? AND client_id=? ORDER BY applied_on DESC,id DESC`,ctx.company.id,pet.id,pet.client_id)
 }
 
+export async function previewCard(ctx,petId,errors) {
+  await requireClinicalIdentity(ctx,errors)
+  const pet=await clinicalPet(ctx,petId,errors)
+  const vaccines=await vaccineRecords(ctx,pet)
+  if (!vaccines.length) errors.conflict('Registre ao menos uma aplicação vinculada ao responsável atual para gerar o PDF.')
+  const pdf=await previewVaccinationPdf({pet,company:ctx.company,vaccines,now:Date.now()})
+  await audit(ctx.db,ctx.company.id,ctx.user.id,'Prévia da carteira de vacinação gerada',pet.id)
+  return pdf
+}
+
 export async function clinicVaccineCardPage(ctx,petId,errors) {
   const pet=await clinicalPet(ctx,petId,errors)
   const path=vetCardPath(ctx,pet.id)
@@ -46,27 +56,35 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
   ])):empty('shield','Nenhuma vacina disponível para emissão','Registre as aplicações em nome do responsável atual.')
   const statuses=cards.length?dataTable(['Emissão','Assinante','Aplicações','Portal',''],cards.map(item=>[
     e(displayTime(item.created_at)),`${e(item.certificate_holder)}<small>CRMV ${e(item.crmv)}</small>`,item.entry_count,
-    item.revoked_at?`${chip('Retirada','gray')}<small>${e(item.revocation_reason)}</small>`:chip('Liberada','green'),
+    item.revoked_at?`${chip('Retirada','gray')}<small>${e(item.revocation_reason)}</small>`:
+      item.client_id!==pet.client_id?chip('Responsável anterior','gray'):account?chip('Liberada','green'):chip('Aguardando acesso do tutor','amber'),
     link('Baixar PDF',path+'/'+item.id+'/pdf','file')+
       (!item.revoked_at&&(item.veterinarian_id===ctx.user.id||ctx.company.role==='owner')?`<details><summary>Retirar do portal</summary>${
         startForm(ctx,path+'/'+item.id+'/retirar',field('Motivo','reason',{required:true,max:450})+button('Confirmar retirada','x'))}</details>`:'')
   ])):empty('file','Nenhum documento assinado','As carteiras emitidas ficam disponíveis para consulta nesta ficha.')
-  const access=credential?.ready?'':flash('O administrador precisa vincular o CPF do titular do certificado em Equipe e acessos.','bad')
+  const access=credential?.ready?'':`<p>Para liberar a via assinada, o administrador precisa vincular o CPF do titular do e-CPF em <strong>Equipe e acessos → Acesso veterinário</strong>.</p>
+    ${ctx.company.role==='owner'?link('Configurar acesso veterinário',careRoot(ctx)+'/equipe#acesso-veterinario','settings'):''}`
   const issue=credential?.ready&&vaccines.length?startForm(ctx,path+'/assinar',`
-    <p>O PDF reúne as aplicações registradas para o responsável atual e ficará disponível no portal assim que for assinado.</p>
+    <p>O PDF assinado reúne as aplicações do responsável atual e fica disponível no portal para a conta vinculada.</p>
     <label class="field"><span>Certificado pessoal A1 e-CPF (PFX ou P12, com cadeia)</span>
     <input type="file" data-vaccine-certificate accept=".pfx,.p12,application/x-pkcs12" required></label>
     <input type="hidden" name="certificate" data-vaccine-b64>
     ${field('Senha do certificado','certificate_password',{type:'password',required:true,max:160,autocomplete:'off'})}
     <p class="vet-live-status" role="status" data-vaccine-status></p>
     <button class="button primary" type="submit" data-vaccine-sign disabled>${icon('shield')} Assinar e liberar no portal</button>`):''
-  return shell(ctx,'Carteira de vacinação',headline('Carteira de vacinação',pet.name+' · '+pet.tutor,
-    link('Ficha veterinária',veterinaryRoot(ctx)+'/paciente/'+pet.id+'#vacinas','paw'))+
-    flash(ctx.url.searchParams.has('assinada')?'Carteira assinada e liberada no portal.':
+  const register=link(vaccines.length?'Registrar aplicação':'Registrar primeira aplicação',path+'?registrar#registrar-vacina','plus',vaccines.length?'secondary':'primary')
+  const actions=card('Gerar carteira',`<p>${vaccines.length?'Baixe uma prévia em PDF para conferência. Para publicar a carteira no portal do tutor, assine com e-CPF A1.':
+    'Registre a primeira aplicação para gerar a carteira de vacinação.'}</p><div class="vet-actions vet-card-actions">
+    ${vaccines.length?link('Gerar PDF sem assinatura',path+'/previa.pdf','file','primary')+link('Assinar e liberar ao tutor','#assinar-carteira','shield'):''}${register}</div>`)
+  return shell(ctx,'Carteira de vacinação digital',headline('Carteira de vacinação digital',pet.name+' · '+pet.tutor,
+    link('Voltar a Vacinas',veterinaryRoot(ctx)+'/paciente/'+pet.id+'?aba=vacinas#abas-ficha','paw'))+
+    flash(ctx.url.searchParams.has('assinada')?(account?'Carteira assinada e liberada no portal.':'Carteira assinada. Vincule a conta do tutor para disponibilizar o acesso.'):
       ctx.url.searchParams.has('retirada')?'Carteira retirada do portal.':ctx.url.searchParams.has('vacina-registrada')?'Vacina registrada na carteira.':'')+
-    card('Aplicações para o responsável atual',rows+link('Registrar vacina',path+'?registrar#registrar-vacina','plus'))+
+    actions+
     `<details class="vet-form" id="registrar-vacina"${ctx.url.searchParams.has('registrar')?' open':''}><summary>Registrar aplicação</summary>${vaccineForm(ctx,path+'/vacina')}</details>`+
-    card('Assinatura digital',access+(account?'':'<p>Libere o acesso do responsável em Tutores para que ele possa baixar a carteira no portal.</p>')+issue)+
+    card('Aplicações para o responsável atual',rows)+
+    `<div id="assinar-carteira" class="vet-anchor">${card('Assinatura digital',access+(!vaccines.length?'<p>Registre uma aplicação para habilitar a assinatura.</p>':'')+
+      (account?'':'<p>Convide o responsável em Tutores para habilitar o acesso à carteira assinada no portal.</p>')+issue)}</div>`+
     card('Documentos emitidos',statuses),{...extensionAssets,clinicalSection:'vacinas'})
 }
 
