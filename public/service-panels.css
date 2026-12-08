@@ -99,4 +99,5 @@ a.service-metric:hover{border-color:var(--tone-ink,var(--brand))}
   .service-section,.service-history{padding:11px}.service-bottom{grid-template-columns:minmax(0,1fr);gap:4px}
   .service-grooming .service-board:not(:has(>.service-lane:only-child)){grid-template-columns:minmax(0,1fr)}.service-space-grid{grid-template-columns:repeat(auto-fill,minmax(min(135px,100%),1fr));gap:6px}
   .stock-card-grid{grid-template-columns:repeat(auto-fill,minmax(min(135px,100%),1fr));gap:6px}.stock-item{padding:8px}
+  .stock-item dl{grid-template-columns:minmax(0,1fr)}
 }
