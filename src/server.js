@@ -358,7 +358,7 @@ async function adminRoutes(ctx) {
   if (!ctx.demo&&route==='/admin/assinaturas'&&method==='GET') return html(ctx,await subscriptionAdmin(ctx))
   if (!ctx.demo&&method==='POST'&&['/admin/assinaturas/gateway','/admin/assinaturas/plano'].includes(route)) {
     try {
-      if (route.endsWith('/gateway')) await saveGateway(ctx,{select,value,bad})
+      if (route.endsWith('/gateway')) await saveGateway(ctx,{value,bad})
       else await savePrice(ctx,{select,value,bad})
     } catch (error) {
       if (!(error instanceof RequestError)) throw error

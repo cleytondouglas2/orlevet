@@ -1,6 +1,6 @@
 import { retailModule } from './plans.js'
 
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=7"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=8"></script>`
 
 export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {

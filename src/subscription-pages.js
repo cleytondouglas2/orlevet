@@ -1,10 +1,10 @@
-import { argusEndpoints } from './argus-pay.js'
+import { pixServer, pixServers } from './argus-pay.js'
 import { token } from './auth.js'
 import { listPlans, plans, localDate, planChange, price, subscriptionActive, trialDays } from './plans.js'
 import { companyPayment, gatewayConfiguration, paymentHistory } from './subscriptions.js'
 import { brand, button, chip, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
 
-const assets={styles:['/assets/subscriptions.css?v=3'],scripts:['/assets/subscriptions.js?v=2']}
+const assets={styles:['/assets/subscriptions.css?v=3'],scripts:['/assets/subscriptions.js?v=3']}
 const planIcon = plan => `<span class="tile plan-icon ${plan.theme}">${icon(plan.icon)}</span>`
 const planFeatures = plan => `<ul class="plan-features">${plan.features.map(item=>`<li>${icon('check')}${e(item)}</li>`).join('')}</ul>`
 const dateFor = company => localDate(Math.max(company.trial_ends_at,company.paid_until||0))
@@ -58,14 +58,14 @@ export async function registrationPage(ctx,{message='',form}={}) {
 }
 
 const billingMessages = {
-  emitido:'Pix gerado. O plano desta cobrança será aplicado depois da confirmação pela ArgusPay.',
-  pago:'Pagamento confirmado pela ArgusPay. Confira o plano e o período ativo acima.',
-  consulta:'A ArgusPay ainda não confirmou esta operação. Consulte novamente em alguns instantes.',
-  recusado:'A ArgusPay recusou a emissão. Verifique o CPF ou CNPJ do pagador. Se persistir, solicite suporte.',
-  expired:'O Pix expirou na ArgusPay. Você pode gerar uma nova cobrança.',
-  failed:'A cobrança foi encerrada na ArgusPay. Você pode gerar uma nova cobrança.',
-  aguarde:'A cobrança está em andamento. Confira novamente em alguns instantes.',
-  configuracao:'A cobrança Pix ainda está aguardando a configuração da ArgusPay.'
+  emitido:'Aguardando pagamento',
+  pago:'Pagamento confirmado. Confira o plano e o período ativo acima.',
+  consulta:'Não foi possível consultar o pagamento. Tente novamente em instantes.',
+  recusado:'Não foi possível emitir o Pix. Verifique o CPF ou CNPJ do pagador.',
+  expired:'O Pix expirou. Você pode gerar uma nova cobrança.',
+  failed:'A cobrança foi encerrada. Você pode gerar uma nova cobrança.',
+  aguarde:'Aguardando pagamento',
+  configuracao:'A cobrança Pix está aguardando configuração.'
 }
 
 const paymentActions={subscribe:'Contratar',renew:'Renovar',upgrade:'Fazer upgrade',downgrade:'Fazer downgrade',switch:'Trocar plano'}
@@ -132,12 +132,12 @@ function pixPaymentWindow(ctx,path,invoice,plan) {
           <button type="button" data-copy-pix class="button secondary" aria-label="Copiar código Pix" hidden>Copiar</button>
         </div>
         <p class="pix-copy-status" data-pix-copy-status role="status"></p>
-      </div>`:'<p class="payment-note">Estamos aguardando o código da ArgusPay. Consulte o pagamento em instantes.</p>'}
+      </div>`:'<p class="payment-note">O código Pix está sendo gerado. Aguarde alguns instantes.</p>'}
       <div class="pix-actions">
         <form method="post" action="${path}/verificar" data-pix-check>${csrf(ctx)}
           <input type="hidden" name="invoice" value="${invoice.id}">${button('Verificar pagamento','check')}
         </form>
-        <span role="status" data-pix-status></span>
+        <span role="status" data-pix-status>Aguardando pagamento</span>
       </div>
     </dialog>`
 }
@@ -170,7 +170,7 @@ export async function subscriptionPage(ctx,{message='',result=''}={}) {
     ${comparisonPlans(path,rows,current,selected,invoice)}
     <section class="subscription-card checkout" id="pagamento">
       <h2>${invoice?'Seu Pix':selectedPlan?'Pagamento do plano '+selectedPlan.name:'Selecione um plano'}</h2>
-      ${!enabled?'<p>A cobrança Pix está indisponível enquanto a ArgusPay aguarda configuração.</p>':
+      ${!enabled?'<p>A cobrança Pix está aguardando configuração.</p>':
         invoice?.provider_id?pixPaymentWindow(ctx,path,invoice,selectedPlan):
         invoice?`<p>A cobrança de ${price(invoice.amount_cents)} para ${selectedPlan.name} foi solicitada. Retome a emissão para recuperar o mesmo Pix.</p>
           <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>`:
@@ -181,7 +181,7 @@ export async function subscriptionPage(ctx,{message='',result=''}={}) {
             <input type="hidden" name="operation" value="${token()}">
             ${field('Nome ou razão social do pagador','payer_name',{required:true,max:100})}
             <label class="field"><span>CPF ou CNPJ do pagador</span><input name="payer_document" required maxlength="21" inputmode="numeric" autocomplete="off"></label>
-            <p class="payment-note">Os dados serão enviados à ArgusPay para emitir o Pix da assinatura.</p>
+            <p class="payment-note">Os dados serão enviados ao serviço de pagamentos para emitir o Pix da assinatura.</p>
             ${button('Gerar Pix de '+price(offering.price_cents),'arrow')}</form>`:
         '<p>Escolha ao lado do plano para preencher os dados do pagador e gerar o Pix.</p>'}
     </section>
@@ -202,13 +202,13 @@ export async function subscriptionAdmin(ctx,{message=''}={}) {
   const base='/admin/assinaturas'
   return shell(ctx,'Assinaturas Orlevet',`<div class="subscription-page">
     <section class="subscription-hero"><div><h1>Planos e pagamentos</h1>
-      <p>Defina os preços mensais e conecte a ArgusPay para as assinaturas da Orlevet.</p></div></section>
+      <p>Defina os preços mensais e configure o Pix das assinaturas.</p></div></section>
     ${flash(message|| (ctx.url.searchParams.has('salvo')?'Alterações salvas.':''),message?'bad':'good')}
     <div class="subscription-grid">
-      <section class="subscription-card"><h2>ArgusPay · Pix</h2><p>${status}${gateway?' · '+e(localDate(gateway.created_at)):''}.</p>
+      <section class="subscription-card"><h2>Configuração do Pix</h2><p>${status}${gateway?' · '+e(localDate(gateway.created_at)):''}.</p>
       ${!ctx.billingKey?'<p class="notice bad">Configure a chave de criptografia da plataforma para salvar as credenciais.</p>':''}
       <form method="post" action="${base}/gateway" class="stack" autocomplete="off">${csrf(ctx)}
-        ${field('Servidor ArgusPay','endpoint',{choices:argusEndpoints.map(host=>[host,new URL(host).hostname]),value:gateway?.endpoint||argusEndpoints[0],required:true})}
+        ${field('Servidor Pix','endpoint',{choices:pixServers.map(server=>[server.id,server.label]),value:pixServer(gateway?.endpoint)?.id||pixServers[0].id,required:true})}
         ${field('Chave API','api_key',{type:'password',required:true,max:240,autocomplete:'off'})}
         ${field('Secret da API','api_secret',{type:'password',required:true,max:240,autocomplete:'new-password'})}
         <p class="payment-note">Use credenciais da API de revendedor com permissão de criar Pix e consultar cobranças. As credenciais são criptografadas.</p>

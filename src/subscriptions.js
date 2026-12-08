@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { attempt, digest, hashPassword, hour, token } from './auth.js'
 import { maxPixCents, plans, subscriptionColumns, trialDays } from './plans.js'
-import { argusEndpoints } from './argus-pay.js'
+import { pixServer } from './argus-pay.js'
 import { validCpf } from './vaccine-signature.js'
 
 const retryDelay=15000
@@ -82,16 +82,18 @@ export function paymentHistory(ctx,before=null) {
     ORDER BY id DESC LIMIT 11`,ctx.company.id,...(before?[before]:[]))
 }
 
-export async function saveGateway(ctx,{select,value,bad}) {
+export async function saveGateway(ctx,{value,bad}) {
   if (!ctx.billingKey) bad('A chave de criptografia da plataforma precisa estar configurada no servidor.')
-  const endpoint=select(ctx.form,'endpoint',argusEndpoints)
+  const server=pixServer(value(ctx.form,'endpoint',250,true))
+  if (!server) bad('Selecione um servidor Pix disponível.')
+  const {endpoint}=server
   const key=value(ctx.form,'api_key',240,true)
   const secret=value(ctx.form,'api_secret',240,true)
-  if (![key,secret].every(part=>/^[!-~]{8,240}$/.test(part))) bad('Confira a chave e o secret fornecidos pela ArgusPay.')
+  if (![key,secret].every(part=>/^[!-~]{8,240}$/.test(part))) bad('Confira a chave e o secret do serviço de pagamento.')
   await transaction(ctx.db,async()=>{
     await run(ctx.db,'INSERT INTO platform_gateway_credentials(endpoint,credentials,created_at) VALUES (?,?,?)',
       endpoint,encrypt(ctx.billingKey,'gateway:'+endpoint,{key,secret}),Date.now())
-    await audit(ctx.db,null,ctx.user.id,'Credenciais ArgusPay atualizadas',endpoint)
+    await audit(ctx.db,null,ctx.user.id,'Credenciais Pix atualizadas',server.id)
   })
 }
 

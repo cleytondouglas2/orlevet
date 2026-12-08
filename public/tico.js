@@ -67,7 +67,7 @@
     } else if (context.kind==='admin') {
       topics=[topic('admin','Gerenciar empresas',/empresa|cadast|public|site|liber/,'Au! Na área de administração você cadastra empresas e revisa os sites enviados para publicação.',root+'/admin')]
     } else if (context.kind==='subscription') {
-      topics=[topic(null,'Renovar acesso',/pix|assina|mensal|plano|renov/,'Au! O painel volta a funcionar assim que a ArgusPay confirma o Pix.',root+'/assinatura')]
+      topics=[topic(null,'Renovar acesso',/pix|assina|mensal|plano|renov/,'Au! O painel volta a funcionar assim que o pagamento for confirmado.',root+'/assinatura')]
     } else if (context.kind==='account') {
       topics=[topic('spaces','Meus espaços',/espac|empresa|login|acess/,'Aqui você encontra as empresas e portais vinculados à sua conta.',root+'/espacos')]
     } else {

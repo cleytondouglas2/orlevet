@@ -1,3 +1,4 @@
+import { pixServer } from './argus-pay.js'
 import { allowsService, clinicalModule, localDate, plans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { all, one } from './db.js'
 import { isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
@@ -293,9 +294,13 @@ export async function auditPage(ctx) {
   const events = await all(ctx.db,`SELECT a.*, u.name AS actor, c.name AS company FROM audit a
     JOIN users u ON a.user_id=u.id LEFT JOIN companies c ON a.company_id=c.id ORDER BY a.id DESC LIMIT 100`)
   return shell(ctx,'Auditoria',headline('Auditoria','Consulte as 100 atividades administrativas e operacionais mais recentes.') +
-    card('Atividades registradas',events.length?dataTable(['Data','Responsável','Empresa','Ação','Referência'],events.map(a=>[
-      e(ptDate(a.created_at,{dateStyle:'short',timeStyle:'short'})),e(a.actor),e(a.company||'Plataforma'),e(a.action),e(a.target)
-    ])):empty('shield','Sem atividades','Os eventos auditados aparecem aqui.')))
+    card('Atividades registradas',events.length?dataTable(['Data','Responsável','Empresa','Ação','Referência'],events.map(a=>{
+      const paymentSettings=['Credenciais ArgusPay atualizadas','Credenciais Pix atualizadas'].includes(a.action)
+      return [
+        e(ptDate(a.created_at,{dateStyle:'short',timeStyle:'short'})),e(a.actor),e(a.company||'Plataforma'),e(paymentSettings?'Credenciais Pix atualizadas':a.action),
+        e(paymentSettings?(pixServer(a.target)?.label||'Servidor Pix'):a.target)
+      ]
+    })):empty('shield','Sem atividades','Os eventos auditados aparecem aqui.')))
 }
 
 export function help(ctx) {

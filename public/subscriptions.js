@@ -62,7 +62,7 @@ if (paymentCheck) {
     clearTimeout(timer)
     checking=true
     button.disabled=true
-    if (manual) status.textContent='Consultando a ArgusPay…'
+    if (manual) status.textContent='Verificando pagamento…'
     try {
       const response=await fetch(paymentCheck.action,{
         method:'POST',body:new URLSearchParams(new FormData(paymentCheck)),
@@ -79,7 +79,7 @@ if (paymentCheck) {
         if (pixDialog?.open||!openPix||openPix.hidden) { location.reload(); return }
         refreshPix=true
       }
-      status.textContent=result==='consulta'?'Consulta indisponível no momento.':'Aguardando confirmação da ArgusPay.'
+      status.textContent=result==='consulta'?'Consulta indisponível no momento.':'Aguardando pagamento'
     } catch {
       status.textContent='Não foi possível consultar agora. Tente novamente.'
     }

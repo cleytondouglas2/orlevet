@@ -1,12 +1,14 @@
-export const argusEndpoints = [
-  'https://arguspay.com.br',
-  'https://argus-payments-oregon-testes.onrender.com',
-  'https://argus-payments-b2b-misticpay.onrender.com'
+export const pixServers = [
+  {id:'principal',label:'Principal',endpoint:'https://arguspay.com.br'},
+  {id:'oregon',label:'Alternativo (Oregon)',endpoint:'https://argus-payments-oregon-testes.onrender.com'},
+  {id:'b2b',label:'B2B',endpoint:'https://argus-payments-b2b-misticpay.onrender.com'}
 ]
+
+export const pixServer = value => pixServers.find(server=>server.id===value||server.endpoint===value)
 
 export function argusPay(fetcher=fetch) {
   async function request(config,path,payload,requestKey) {
-    if (!argusEndpoints.includes(config.endpoint)) throw new Error('Argus endpoint unavailable')
+    if (!pixServers.some(server=>server.endpoint===config.endpoint)) throw new Error('Argus endpoint unavailable')
     const headers={'Accept':'application/json','X-Argus-Key':config.key,'X-Argus-Secret':config.secret}
     if (payload) Object.assign(headers,{'Content-Type':'application/json','Idempotency-Key':requestKey})
     const response=await fetcher(config.endpoint+'/api/v2/pix/charges'+path,{

@@ -1339,7 +1339,7 @@ test('public registration scopes modules and expires after seven days until the 
   assert.match((await get(tenant,cookie)).text,/Teste gratuito até/)
   assert.equal((await get(tenant+'/pdv',cookie)).status,403)
   assert.equal((await get(tenant+'/estoque',cookie)).status,403)
-  assert.match((await get(tenant+'/assinatura',cookie)).text,/Aguardando|aguarda configuração/)
+  assert.match((await get(tenant+'/assinatura',cookie)).text,/aguardando configuração/)
   assert.equal((await get('/admin/assinaturas',cookie)).status,403)
 
   const shop=await post('/cadastro',{...values,plan:'petshop',company:'Loja de teste',email:'trial-shop@example.test'})
@@ -1371,7 +1371,14 @@ test('public registration scopes modules and expires after seven days until the 
   assert.equal((await submit(config+'/gateway',{endpoint,api_key:key,api_secret:secret},superSession,config)).status,303)
   const saved=await one(db,'SELECT credentials FROM platform_gateway_credentials ORDER BY id DESC LIMIT 1')
   assert.doesNotMatch(saved.credentials,/test-argus/)
-  assert.doesNotMatch((await get(config,superSession)).text,/test-argus/)
+  const paymentSettings=(await get(config,superSession)).text
+  assert.doesNotMatch(paymentSettings,/argus/i)
+  assert.match(paymentSettings,/value="principal" selected/)
+  const adminId=(await one(db,"SELECT id FROM users WHERE email='admin@example.test'")).id
+  await run(db,'INSERT INTO audit(user_id,action,target,created_at) VALUES (?,?,?,?)',adminId,'Credenciais ArgusPay atualizadas',endpoint,Date.now())
+  const audit=(await get('/auditoria',superSession)).text
+  assert.doesNotMatch(audit,/argus/i)
+  assert.match(audit,/Credenciais Pix atualizadas<\/td><td>Principal/)
   const form=tenant+'/assinatura'
   const request={payer_name:'Responsável de Teste',payer_document:'529.982.247-25',amount:'1'}
   assert.equal((await post(form+'/pix',request,cookie)).status,403)
@@ -1390,10 +1397,13 @@ test('public registration scopes modules and expires after seven days until the 
   assert.equal(pixRequests[1].headers['X-Argus-Secret'],secret)
   assert.deepEqual(pixRequests[1].body,pixRequests[0].body)
   assert.equal(pixRequests[1].body.amount_cents,7990)
-  assert.match((await get(form,cookie)).text,/000201PIX-ORLEVET-TESTE/)
+  const pendingPayment=(await get(form,cookie)).text
+  assert.match(pendingPayment,/000201PIX-ORLEVET-TESTE/)
+  assert.match(pendingPayment,/data-pix-status>Aguardando pagamento/)
+  assert.doesNotMatch(pendingPayment,/argus/i)
   assert.equal((await one(db,'SELECT payer FROM platform_pix WHERE company_id=?',row.company_id)).payer,null)
   // Rotate credentials after issuance. The open charge remains linked to its original merchant.
-  assert.equal((await submit(config+'/gateway',{endpoint,api_key:'rotated-test-key',api_secret:'rotated-test-secret'},superSession,config)).status,303)
+  assert.equal((await submit(config+'/gateway',{endpoint:'principal',api_key:'rotated-test-key',api_secret:'rotated-test-secret'},superSession,config)).status,303)
   assert.equal((await submit(config+'/plano',{plan:'clinica',price:'85,90'},superSession,config)).status,303)
   assert.equal((await submit(config+'/plano',{plan:'clinica',price:'101,00'},superSession,config)).status,400)
   assert.match((await get('/divulgacao')).text,/85,90/)
