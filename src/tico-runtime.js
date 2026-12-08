@@ -63,6 +63,7 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
   let jobs=0
   let tail=Promise.resolve()
   let quickVoices=0
+  let modelWorker, modelIdle
 
   // The text and speech processes take turns to fit the small production instance.
   function schedule(work,signal) {
@@ -82,51 +83,78 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
     return Promise.race([operation,cancelled]).finally(()=>signal.removeEventListener('abort',abort))
   }
 
-  async function generate(messages,signal) {
-    if (process.memoryUsage().rss>225*1024*1024) throw ticoSilence()
+  function stopModel(worker=modelWorker) {
+    if (!worker) return
+    if (modelWorker===worker) {
+      modelWorker=undefined
+      clearTimeout(modelIdle)
+    }
+    if (!worker.exited) {
+      worker.child.kill('SIGTERM')
+      const force=setTimeout(()=>{if (!worker.exited) worker.child.kill('SIGKILL')},700)
+      force.unref()
+      worker.closed.then(()=>clearTimeout(force))
+    }
+    return worker.closed
+  }
+
+  async function startModel(signal) {
+    if (process.memoryUsage().rss>225*1024*1024) throw new Error('memory guard')
     const port=await localPort()
+    signal.throwIfAborted()
     const origin='http://127.0.0.1:'+port
     const key=randomBytes(24).toString('base64url')
     const headers={Authorization:'Bearer '+key,'Content-Type':'application/json'}
     const child=spawn(llama,['--model',language,'--host','127.0.0.1','--port',String(port),'--api-key',key,
-      '--ctx-size','1280','--batch-size','24','--ubatch-size','24','--threads','1','--threads-batch','1','--parallel','1',
+      '--ctx-size','1024','--batch-size','128','--ubatch-size','64','--threads','1','--threads-batch','1','--parallel','1',
       '--no-repack','--cache-ram','0','--no-warmup','--no-webui','--log-disable'],{stdio:'ignore'})
-    let exited=false
-    const closed=new Promise(resolve=>{
-      const done=()=>{exited=true;resolve()}
+    const worker={child,origin,headers,exited:false}
+    worker.closed=new Promise(resolve=>{
+      const done=()=>{worker.exited=true;resolve()}
       child.once('close',done)
       child.once('error',done)
     })
+    modelWorker=worker
+    for (;;) {
+      if (worker.exited) throw new Error('worker exited before ready')
+      signal.throwIfAborted()
+      try {
+        const probe=await fetch(origin+'/health',{headers,signal:AbortSignal.any([signal,AbortSignal.timeout(800)])})
+        await probe.body?.cancel()
+        if (probe.ok) return worker
+      } catch { /* The model is still starting. */ }
+      await delay(80,undefined,{signal})
+    }
+  }
+
+  async function generate(messages,signal,client) {
+    const started=Date.now()
+    let phase='startup'
+    clearTimeout(modelIdle)
     try {
-      for (;;) {
-        if (exited) throw ticoSilence()
-        signal.throwIfAborted()
-        try {
-          const probe=await fetch(origin+'/health',{headers,signal:AbortSignal.any([signal,AbortSignal.timeout(1000)])})
-          await probe.body?.cancel()
-          if (probe.ok) break
-        } catch { /* The local model is still starting. */ }
-        await delay(120,undefined,{signal})
-      }
-      const model=await fetch(origin+'/v1/chat/completions',{method:'POST',headers,signal,body:JSON.stringify({
-        messages,stream:false,temperature:0.35,top_p:0.88,max_tokens:75,repeat_penalty:1.12
+      const warm=modelWorker&&!modelWorker.exited
+      const {origin,headers}=warm?modelWorker:await startModel(signal)
+      const readyMs=Date.now()-started
+      phase='completion'
+      const response=await fetch(origin+'/v1/chat/completions',{method:'POST',headers,signal,body:JSON.stringify({
+        messages,stream:false,cache_prompt:true,temperature:0.45,top_p:0.9,max_tokens:44,repeat_penalty:1.09
       })})
-      if (!model.ok) {
-        await model.body?.cancel()
-        throw ticoSilence()
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error('model HTTP '+response.status)
       }
-      const response=await model.json()
-      const text=response?.choices?.[0]?.message?.content
-      if (typeof text!=='string'||!text.trim()) throw ticoSilence()
+      const data=await response.json()
+      const text=data?.choices?.[0]?.message?.content
+      if (typeof text!=='string'||!text.trim()) throw new Error('empty completion')
+      console.info('[tico:model] ok warm=%s ready_ms=%d total_ms=%d',Boolean(warm),readyMs,Date.now()-started)
+      modelIdle=setTimeout(()=>stopModel(),35000)
+      modelIdle.unref()
       return text
-    } finally {
-      if (!exited) {
-        child.kill('SIGTERM')
-        const force=setTimeout(()=>{if (!exited) child.kill('SIGKILL')},800)
-        force.unref()
-        await closed
-        clearTimeout(force)
-      }
+    } catch (error) {
+      if (!client.aborted) console.warn('[tico:model] failed phase=%s type=%s elapsed_ms=%d',phase,
+        error.name==='TimeoutError'?'timeout':error.message==='memory guard'?'memory_guard':error.message==='worker exited before ready'?'worker_exit':'error',Date.now()-started)
+      await stopModel()
+      throw error
     }
   }
 
@@ -191,15 +219,16 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
   }
 
   return {
+    close(){ return stopModel() },
     answer(messages,signal) {
       const limit=AbortSignal.any([signal,AbortSignal.timeout(16000)])
-      return schedule(()=>generate(messages,limit),limit)
+      return schedule(()=>generate(messages,limit,signal),limit)
     },
     async voice(text,signal) {
       // Keep the natural voice when it starts promptly. The lightweight fallback
       // does not wait in the model queue and needs no external service.
       const quick=existsSync(fastVoice)
-      if (!jobs) {
+      if (!jobs&&!modelWorker) {
         const limit=AbortSignal.any([signal,AbortSignal.timeout(quick?1050:5000)])
         try { return await schedule(()=>synthesize(text,limit),limit) }
         catch (error) {

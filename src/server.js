@@ -1271,6 +1271,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
       reply(ctx,status,ctx.user?shell(ctx,'Solicitação',page):layout('Solicitação',page))
     }
   })
+  server.once('close',()=>ticoEngine?.close?.())
   server.requestTimeout=15000
   server.headersTimeout=10000
   return server

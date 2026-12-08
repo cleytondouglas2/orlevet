@@ -169,10 +169,13 @@ function assistanceMessages(ctx,question,history,intent) {
   const company=ctx.company
   const duty=company&&functionOf(company)
   const guide=guideFor(ctx,intent)
-  const persona='Você é Tico, o cachorrinho assistente da Orlevet. Responda só à última pergunta, em português brasileiro, com simpatia. Escreva até duas frases curtas. Se pedirem um texto, escreva o texto solicitado.'
+  const persona='Você é Tico, o cachorrinho virtual da Orlevet. Responda à última pergunta em português brasileiro, com uma ou duas frases curtas e amigáveis. Você foi criado pela Orlevet para ajudar clínicas e pet shops; não tem cidade natal.'
   const profile=profileNotes[duty]||'A Orlevet é um sistema para clínicas e pet shops. A área pública só tem informações gerais.'
-  const publicGuide=company?'':`A Orlevet oferece ${trialDays} dias gratuitos. Depois o acesso fica pausado até o pagamento por Pix. Clínica Veterinária: agenda, prontuário, vacinação, receitas, exames e internação. Pet Shop: PDV, estoque, banho e tosa, hotel e creche, emissão de NF-e e NFC-e para mercadorias após configuração fiscal. Completo: ambos os módulos. Não invente funções, preços ou integrações.`
   const q=normalize(question)
+  const aboutProduct=/orlevet|plano|clinica|pet shop|sistema|plataforma|vacin|banho e tosa|nota fiscal|estoque|agenda|prontuario|pagamento|\bpdv\b/.test(intent)
+  const publicGuide=!company&&aboutProduct
+    ? 'Orlevet: teste de 7 dias. Clínica: agenda, prontuário, vacinas, exames e internação. Pet Shop: PDV, estoque, banho e tosa, hotel, NF-e e NFC-e para mercadorias. Completo: ambos. Não invente recursos ou preços.'
+    : ''
   const followUp=/^(?:e\s|para |pra |amanha|hoje|ontem|essa |esse |entao )|\b(?:isso|aquilo|reescreva|resuma|explica melhor|mais curto|meu nome)\b/.test(q)
   const writing=writingIntent(q)
   return [
