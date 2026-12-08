@@ -110,3 +110,11 @@ Os campos adicionais incluem unidade e GTIN tributáveis, fator de conversão, E
 O caixa emite notas de vendas presenciais internas de mercadorias. Se os tributos configurados alterarem o valor a pagar, revise a cobrança antes de emitir. Para NF-e, informe a identificação e o endereço do destinatário. Use uma série e numeração compatíveis com as notas já emitidas pela empresa.
 
 Em uma venda finalizada, abra **Emitir NF-e ou NFC-e**, escolha o modelo e o ambiente. Valide as operações em homologação antes de confirmar emissões de produção. A emissão reserva uma referência própria para evitar envio duplicado. Se o retorno for incerto, use **Consultar SEFAZ** no módulo fiscal para verificar a referência. Após uma rejeição confirmada, corrija os dados e transmita novamente para reaproveitar a mesma referência e número. XML e DANFE ficam disponíveis após confirmação do provedor. A integração depende de conta ativa e credenciamento fiscal por empresa.
+
+### Receber mercadorias de uma NF-e
+
+Abra **Estoque e serviços → Entradas por NF-e** com o perfil de administrador. Envie o XML autorizado do fornecedor ou informe a chave de acesso de 44 dígitos. A Orlevet confere o CNPJ completo do destinatário com o e-CNPJ A1 configurado em **NF-e e NFC-e → Configuração** e usa o certificado para consultar a Distribuição DF-e do Ambiente Nacional da SEFAZ.
+
+A entrada usa o XML de produção retornado pela SEFAZ. Se a consulta retornar apenas um resumo, verifique a liberação no Portal Nacional da NF-e e conclua a manifestação aplicável, se necessária. Depois consulte novamente. A Orlevet não registra manifestação do destinatário automaticamente.
+
+Após a validação, vincule cada item a uma mercadoria cadastrada e confira a quantidade física a receber, incluindo conversões de caixas, pacotes ou unidades fracionadas. A confirmação atualiza o estoque uma vez por chave e grava a movimentação e o XML oficial no histórico. A validação fica disponível por 20 minutos. Essa entrada movimenta o estoque e mantém os preços de venda e as contas a pagar da empresa.

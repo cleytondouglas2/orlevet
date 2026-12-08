@@ -115,8 +115,9 @@ async function stockPage(ctx,root) {
     '<p>Cadastre uma mercadoria para registrar a primeira entrada.</p>'
   const action=url.searchParams.get('acao')
   const showTools=action==='entrada'||action==='cadastrar'
-  const shortcuts=link('Cadastrar item',href(filter,page,'cadastrar')+'#form-produto','plus','primary')+
-    link('Dar entrada',href(filter,page,'entrada')+'#form-entrada','box')+link('Ver movimentações','#movimentacoes','clock')
+  const shortcuts=(fiscal?link('Entradas por NF-e',stock+'/notas','file','primary'):'')+
+    link('Cadastrar item',href(filter,page,'cadastrar')+'#form-produto','plus',fiscal?'secondary':'primary')+
+    link('Entrada manual',href(filter,page,'entrada')+'#form-entrada','box')+link('Ver movimentações','#movimentacoes','clock')
   return shell(ctx,'Estoque',`<div class="service-page stock-page"><header class="service-hero service-stock"><div><h1>Estoque e serviços</h1>
     <p>Encontre produtos pelo nome ou código, acompanhe os saldos e registre entradas.</p><div class="service-actions">${shortcuts}</div></div>
     <img src="/assets/operacao-estoque.webp" alt="" width="480" height="620" fetchpriority="high"></header>

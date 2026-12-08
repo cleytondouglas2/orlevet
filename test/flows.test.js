@@ -73,6 +73,18 @@ const mockFiscalProvider={
     return Buffer.from('<nfe/>')
   }
 }
+let returnedInvoice
+const distributionRequests=[]
+const mockDistribution={
+  inspect:(credentials,cnpj)=>{
+    assert.ok(credentials.pfx)
+    return {cnpj}
+  },
+  lookup:async request=>{
+    distributionRequests.push(request)
+    return returnedInvoice
+  }
+}
 let paymentStatus='pending'
 let wrongPaymentAmount=false
 let temporaryArgusFailure=false
@@ -105,7 +117,7 @@ before(async () => {
   adminToken=await issueClaim(db,id)
   await seedDemo(demoDb)
   server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,cardSigner:testCardSigner,documentSigner:testDocumentSigner,
-    publicProductLookup:mockProductLookup,argusGateway:mockArgus}).listen(0,'localhost')
+    publicProductLookup:mockProductLookup,argusGateway:mockArgus,distribution:mockDistribution}).listen(0,'localhost')
   await once(server,'listening')
   origin='http://localhost:'+server.address().port
 })
@@ -395,7 +407,7 @@ test('fiscal configuration is scoped and encrypted and both models transmit with
   try {
     const cert=join(temp,'test.pem'), key=join(temp,'test.key'), pfxFile=join(temp,'test.pfx')
     execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=Orlevet test',
-      '-keyout',key,'-out',cert],{stdio:'ignore'})
+      '-addext','subjectAltName=otherName:2.16.76.1.3.3;UTF8:11444777000161','-keyout',key,'-out',cert],{stdio:'ignore'})
     execFileSync('openssl',['pkcs12','-export','-inkey',key,'-in',cert,'-out',pfxFile,'-passout','pass:'+certPassword],{stdio:'ignore'})
     pfx=readFileSync(pfxFile).toString('base64')
   } finally { rmSync(temp,{recursive:true,force:true}) }
@@ -421,6 +433,10 @@ test('fiscal configuration is scoped and encrypted and both models transmit with
   assert.equal(sync.payload.csc_nfce_homologacao,'codigo-csc-de-teste')
   assert.equal(sync.payload.arquivo_certificado_base64,pfx)
   assert.equal(sync.payload.certificado_especifico,true)
+  assert.equal(sync.payload.serie_nfe_producao,'4')
+  assert.equal(sync.payload.proximo_numero_nfe_producao,'150')
+  assert.equal(sync.payload.serie_nfce_homologacao,'2')
+  assert.equal(sync.payload.proximo_numero_nfce_homologacao,'40')
   const fiscalCart=fiscal+'/venda/'+cartForFiscal
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
   for (const product of await all(db,`SELECT DISTINCT s.product_id,p.sku FROM sales s
@@ -575,6 +591,70 @@ test('the operation dashboard isolates its figures and routes a finished appoint
   assert.match(fiscal.text,/Esta venda contém serviços/)
   assert.doesNotMatch(fiscal.text,/Transmitir documento/)
   assert.equal((await submit(a+'/fiscal/venda/'+id,{model:'nfce',environment:'homologacao'},aSession)).status,409)
+})
+
+test('stock NF-e verifies the tenant and official XML, and receives authenticated items exactly once',async()=>{
+  const notes=a+'/estoque/notas'
+  const cnpj='11444777000161', unrelated='12345678000195'
+  const makeInvoice=(sequence,recipient=cnpj)=>{
+    const number=String(sequence).padStart(9,'0')
+    const stem='352612'+unrelated+'55'+'001'+number+'1'+'41234567'
+    const sum=[...stem].reverse().reduce((total,n,i)=>total+Number(n)*(2+i%8),0)
+    const check=11-sum%11
+    const key=stem+(check>=10?0:check)
+    const xml=`<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${key}"><ide>
+      <cUF>35</cUF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>${sequence}</nNF>
+      <dhEmi>2026-12-07T19:24:00-03:00</dhEmi><tpAmb>1</tpAmb></ide>
+      <emit><CNPJ>${unrelated}</CNPJ><xNome>Fornecedor de teste</xNome></emit><dest><CNPJ>${recipient}</CNPJ></dest>
+      <det nItem="1"><prod><cProd>FORN-A</cProd><cEAN>SEM GTIN</cEAN><xProd>Ração &amp; Pet</xProd><NCM>23091000</NCM>
+      <CFOP>5102</CFOP><uCom>UN</uCom><qCom>3.0000</qCom></prod></det>
+      <det nItem="2"><prod><cProd>FORN-B</cProd><cEAN>SEM GTIN</cEAN><xProd>Fardo de teste</xProd><NCM>23091000</NCM>
+      <CFOP>5102</CFOP><uCom>CX</uCom><qCom>1.5000</qCom></prod></det>
+      <total><ICMSTot><vNF>39.80</vNF></ICMSTot></total></infNFe></NFe>
+      <protNFe><infProt><tpAmb>1</tpAmb><chNFe>${key}</chNFe><nProt>135261234567891</nProt>
+      <digVal>abcd</digVal><cStat>100</cStat></infProt></protNFe></nfeProc>`
+    return {key,xml}
+  }
+  const upload=xml=>({source:'xml',xml:Buffer.from(xml).toString('base64')})
+  const {id:companyId}=await one(db,"SELECT id FROM companies WHERE slug='alpha'")
+  const {id:productId,stock,sku}=await one(db,"SELECT id,stock,sku FROM products WHERE company_id=? AND sku='P002'",companyId)
+  assert.match((await get(a+'/estoque',aSession)).text,/Entradas por NF-e/)
+  assert.equal((await get(notes,staffSession)).status,403)
+  assert.equal((await submit(notes+'/validar',{source:'key',access_key:'1'.repeat(44)},aSession,notes)).status,400)
+  assert.equal((await submit(notes+'/validar',upload(makeInvoice(81,unrelated).xml),aSession,notes)).status,409)
+  assert.equal(distributionRequests.length,0)
+  const first=makeInvoice(82)
+  returnedInvoice=makeInvoice(82,unrelated).xml
+  assert.equal((await submit(notes+'/validar',{source:'key',access_key:first.key},aSession,notes)).status,409)
+  returnedInvoice=first.xml
+  assert.equal((await submit(notes+'/validar',upload(first.xml.replace('3.0000','4.0000')),aSession,notes)).status,409)
+  const check=await submit(notes+'/validar',upload(first.xml),aSession,notes)
+  assert.equal(check.status,303,check.text)
+  const path=check.response.headers.get('location')
+  assert.equal((await get(path.replace(a,b),bSession)).status,404)
+  assert.equal((await get(path+'/xml',aSession)).status,404)
+  const review=await get(path,aSession)
+  assert.match(review.text,/Ração &amp; Pet/)
+  assert.match(review.text,/1,5 CX na NF-e/)
+  assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',productId)).stock,stock)
+  const verified_at=review.text.match(/name="verified_at" value="(\d+)"/)[1]
+  const csrf=review.text.match(/name="csrf" value="([^"]+)"/)[1]
+  const approval={csrf,verified_at,confirm_receipt:'1',sku_1:sku,units_1:'3',sku_2:sku,units_2:'12'}
+  assert.equal((await post(path+'/confirmar',{...approval,units_2:'1.5'},aSession)).status,400)
+  assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',productId)).stock,stock)
+  const confirms=await Promise.all([post(path+'/confirmar',approval,aSession),post(path+'/confirmar',approval,aSession)])
+  confirms.forEach(result=>assert.equal(result.status,303,result.text))
+  assert.equal((await one(db,'SELECT stock FROM products WHERE id=?',productId)).stock,stock+15)
+  assert.equal((await one(db,"SELECT count(*) AS count FROM stock_movements WHERE company_id=? AND description LIKE 'Entrada por NF-e 82%'",companyId)).count,1)
+  assert.equal((await get(path+'/xml',aSession)).text,first.xml)
+  assert.equal((await get(path.replace(a,b)+'/xml',bSession)).status,404)
+  assert.equal((await submit(notes+'/validar',{source:'key',access_key:first.key},aSession,notes)).response.headers.get('location'),path)
+  const second=makeInvoice(83)
+  returnedInvoice=second.xml
+  const keyCheck=await submit(notes+'/validar',{source:'key',access_key:second.key},aSession,notes)
+  assert.equal(keyCheck.status,303,keyCheck.text)
+  assert.equal((await one(db,'SELECT source FROM stock_invoice_receipts WHERE access_key=?',second.key)).source,'key')
+  assert.equal(distributionRequests.at(-1).cnpj,cnpj)
 })
 
 test('tax lookup uses tenant product profiles, exact public barcodes and official classification candidates',async ()=>{
