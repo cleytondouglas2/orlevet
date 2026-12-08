@@ -24,4 +24,4 @@ Confirme o deploy como `live` no Render. `/healthz` e `/login` devem responder, 
 
 ## Credenciais fiscais
 
-Defina `FISCAL_ENCRYPTION_KEY` como 32 bytes aleatórios, codificados em base64url, no ambiente do Render. Preserve essa chave no gerenciamento de segredos para manter acesso aos certificados e credenciais cifradas no banco. A configuração de cada emitente e o vínculo com a Focus NFe são feitos pelo administrador da empresa no módulo fiscal.
+Defina `FISCAL_ENCRYPTION_KEY` como 32 bytes aleatórios, codificados em base64url, no ambiente do Render. Preserve essa chave no gerenciamento de segredos para manter acesso aos certificados e credenciais cifradas no banco. O administrador configura cada emitente e o certificado A1 na Central Fiscal. A aplicação usa TLS mútuo para se conectar ao autorizador da UF, conforme o modelo e o ambiente. O e-CNPJ A1 e os segredos fiscais são armazenados criptografados. Valide a conectividade e a autorização de cada modelo com certificado e credenciamento reais em homologação.

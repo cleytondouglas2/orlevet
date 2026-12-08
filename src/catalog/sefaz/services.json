@@ -1,0 +1,686 @@
+{
+  "55": {
+    "authorities": {
+      "SVRS": {
+        "1": {
+          "authorize": "https://nfe.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        }
+      },
+      "AM": {
+        "1": {
+          "authorize": "https://nfe.sefaz.am.gov.br/services2/services/NfeAutorizacao4",
+          "receipt": "https://nfe.sefaz.am.gov.br/services2/services/NfeRetAutorizacao4",
+          "consult": "https://nfe.sefaz.am.gov.br/services2/services/NfeConsulta4",
+          "status": "https://nfe.sefaz.am.gov.br/services2/services/NfeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homnfe.sefaz.am.gov.br/services2/services/NfeAutorizacao4",
+          "receipt": "https://homnfe.sefaz.am.gov.br/services2/services/NfeRetAutorizacao4",
+          "consult": "https://homnfe.sefaz.am.gov.br/services2/services/NfeConsulta4",
+          "status": "https://homnfe.sefaz.am.gov.br/services2/services/NfeStatusServico4"
+        }
+      },
+      "BA": {
+        "1": {
+          "authorize": "https://nfe.sefaz.ba.gov.br/webservices/NFeAutorizacao4/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe.sefaz.ba.gov.br/webservices/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe.sefaz.ba.gov.br/webservices/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
+          "status": "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://hnfe.sefaz.ba.gov.br/webservices/NFeAutorizacao4/NFeAutorizacao4.asmx",
+          "receipt": "https://hnfe.sefaz.ba.gov.br/webservices/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
+          "consult": "https://hnfe.sefaz.ba.gov.br/webservices/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
+          "status": "https://hnfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
+        }
+      },
+      "GO": {
+        "1": {
+          "authorize": "https://nfe.sefaz.go.gov.br/nfe/services/NFeAutorizacao4",
+          "receipt": "https://nfe.sefaz.go.gov.br/nfe/services/NFeRetAutorizacao4",
+          "consult": "https://nfe.sefaz.go.gov.br/nfe/services/NFeConsultaProtocolo4",
+          "status": "https://nfe.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homolog.sefaz.go.gov.br/nfe/services/NFeAutorizacao4",
+          "receipt": "https://homolog.sefaz.go.gov.br/nfe/services/NFeRetAutorizacao4",
+          "consult": "https://homolog.sefaz.go.gov.br/nfe/services/NFeConsultaProtocolo4",
+          "status": "https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+        }
+      },
+      "SVAN": {
+        "1": {
+          "authorize": "https://www.sefazvirtual.fazenda.gov.br/NFeAutorizacao4/NFeAutorizacao4.asmx",
+          "receipt": "https://www.sefazvirtual.fazenda.gov.br/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
+          "consult": "https://www.sefazvirtual.fazenda.gov.br/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
+          "status": "https://www.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://hom.sefazvirtual.fazenda.gov.br/NFeAutorizacao4/NFeAutorizacao4.asmx",
+          "receipt": "https://hom.sefazvirtual.fazenda.gov.br/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
+          "consult": "https://hom.sefazvirtual.fazenda.gov.br/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
+          "status": "https://hom.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx"
+        }
+      },
+      "MG": {
+        "1": {
+          "authorize": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeAutorizacao4",
+          "receipt": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeRetAutorizacao4",
+          "consult": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeConsultaProtocolo4",
+          "status": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeAutorizacao4",
+          "receipt": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeRetAutorizacao4",
+          "consult": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeConsultaProtocolo4",
+          "status": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4"
+        }
+      },
+      "MS": {
+        "1": {
+          "authorize": "https://nfe.sefaz.ms.gov.br/ws/NFeAutorizacao4",
+          "receipt": "https://nfe.sefaz.ms.gov.br/ws/NFeRetAutorizacao4",
+          "consult": "https://nfe.sefaz.ms.gov.br/ws/NFeConsultaProtocolo4",
+          "status": "https://nfe.sefaz.ms.gov.br/ws/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeAutorizacao4",
+          "receipt": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeRetAutorizacao4",
+          "consult": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeConsultaProtocolo4",
+          "status": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeStatusServico4"
+        }
+      },
+      "MT": {
+        "1": {
+          "authorize": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeAutorizacao4",
+          "receipt": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeRetAutorizacao4",
+          "consult": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeConsulta4",
+          "status": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeAutorizacao4",
+          "receipt": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeRetAutorizacao4",
+          "consult": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeConsulta4",
+          "status": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4"
+        }
+      },
+      "PE": {
+        "1": {
+          "authorize": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeAutorizacao4",
+          "receipt": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeRetAutorizacao4",
+          "consult": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeConsultaProtocolo4",
+          "status": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeAutorizacao4",
+          "receipt": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeRetAutorizacao4",
+          "consult": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeConsultaProtocolo4",
+          "status": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4"
+        }
+      },
+      "PR": {
+        "1": {
+          "authorize": "https://nfe.sefa.pr.gov.br/nfe/NFeAutorizacao4",
+          "receipt": "https://nfe.sefa.pr.gov.br/nfe/NFeRetAutorizacao4",
+          "consult": "https://nfe.sefa.pr.gov.br/nfe/NFeConsultaProtocolo4",
+          "status": "https://nfe.sefa.pr.gov.br/nfe/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeAutorizacao4",
+          "receipt": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeRetAutorizacao4",
+          "consult": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeConsultaProtocolo4",
+          "status": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeStatusServico4"
+        }
+      },
+      "RS": {
+        "1": {
+          "authorize": "https://nfe.sefazrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe.sefazrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe.sefazrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfe.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        }
+      },
+      "SP": {
+        "1": {
+          "authorize": "https://nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
+          "receipt": "https://nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
+          "consult": "https://nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
+          "status": "https://nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx"
+        },
+        "2": {
+          "authorize": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
+          "receipt": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
+          "consult": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
+          "status": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx"
+        }
+      }
+    },
+    "states": {
+      "AC": {
+        "authority": "SVRS"
+      },
+      "AL": {
+        "authority": "SVRS"
+      },
+      "AM": {
+        "authority": "AM"
+      },
+      "AP": {
+        "authority": "SVRS"
+      },
+      "BA": {
+        "authority": "BA"
+      },
+      "CE": {
+        "authority": "SVRS"
+      },
+      "DF": {
+        "authority": "SVRS"
+      },
+      "ES": {
+        "authority": "SVRS"
+      },
+      "GO": {
+        "authority": "GO"
+      },
+      "MA": {
+        "authority": "SVAN"
+      },
+      "MG": {
+        "authority": "MG"
+      },
+      "MS": {
+        "authority": "MS"
+      },
+      "MT": {
+        "authority": "MT"
+      },
+      "PA": {
+        "authority": "SVRS"
+      },
+      "PB": {
+        "authority": "SVRS"
+      },
+      "PE": {
+        "authority": "PE"
+      },
+      "PI": {
+        "authority": "SVRS"
+      },
+      "PR": {
+        "authority": "PR"
+      },
+      "RJ": {
+        "authority": "SVRS"
+      },
+      "RN": {
+        "authority": "SVRS"
+      },
+      "RO": {
+        "authority": "SVRS"
+      },
+      "RR": {
+        "authority": "SVRS"
+      },
+      "RS": {
+        "authority": "RS"
+      },
+      "SC": {
+        "authority": "SVRS"
+      },
+      "SE": {
+        "authority": "SVRS"
+      },
+      "SP": {
+        "authority": "SP"
+      },
+      "TO": {
+        "authority": "SVRS"
+      }
+    }
+  },
+  "65": {
+    "authorities": {
+      "SVRS": {
+        "1": {
+          "authorize": "https://nfce.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfce.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfce.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfce.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        }
+      },
+      "AM": {
+        "1": {
+          "authorize": "https://nfce.sefaz.am.gov.br/nfce-services/services/NfeAutorizacao4",
+          "receipt": "https://nfce.sefaz.am.gov.br/nfce-services/services/NfeRetAutorizacao4",
+          "consult": "https://nfce.sefaz.am.gov.br/nfce-services/services/NfeConsulta4",
+          "status": "https://nfce.sefaz.am.gov.br/nfce-services/services/NfeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homnfce.sefaz.am.gov.br/nfce-services/services/NfeAutorizacao4",
+          "receipt": "https://homnfce.sefaz.am.gov.br/nfce-services/services/NfeRetAutorizacao4",
+          "consult": "https://homnfce.sefaz.am.gov.br/nfce-services/services/NfeConsulta4",
+          "status": "https://homnfce.sefaz.am.gov.br/nfce-services/services/NfeStatusServico4"
+        }
+      },
+      "GO": {
+        "1": {
+          "authorize": "https://nfe.sefaz.go.gov.br/nfe/services/NFeAutorizacao4",
+          "receipt": "https://nfe.sefaz.go.gov.br/nfe/services/NFeRetAutorizacao4",
+          "consult": "https://nfe.sefaz.go.gov.br/nfe/services/NFeConsultaProtocolo4",
+          "status": "https://nfe.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homolog.sefaz.go.gov.br/nfe/services/NFeAutorizacao4",
+          "receipt": "https://homolog.sefaz.go.gov.br/nfe/services/NFeRetAutorizacao4",
+          "consult": "https://homolog.sefaz.go.gov.br/nfe/services/NFeConsultaProtocolo4",
+          "status": "https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+        }
+      },
+      "MG": {
+        "1": {
+          "authorize": "https://nfce.fazenda.mg.gov.br/nfce/services/NFeAutorizacao4",
+          "receipt": "https://nfce.fazenda.mg.gov.br/nfce/services/NFeRetAutorizacao4",
+          "consult": "https://nfce.fazenda.mg.gov.br/nfce/services/NFeConsultaProtocolo4",
+          "status": "https://nfce.fazenda.mg.gov.br/nfce/services/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://hnfce.fazenda.mg.gov.br/nfce/services/NFeAutorizacao4",
+          "receipt": "https://hnfce.fazenda.mg.gov.br/nfce/services/NFeRetAutorizacao4",
+          "consult": "https://hnfce.fazenda.mg.gov.br/nfce/services/NFeConsultaProtocolo4",
+          "status": "https://hnfce.fazenda.mg.gov.br/nfce/services/NFeStatusServico4"
+        }
+      },
+      "MS": {
+        "1": {
+          "authorize": "https://nfce.sefaz.ms.gov.br/ws/NFeAutorizacao4",
+          "receipt": "https://nfce.sefaz.ms.gov.br/ws/NFeRetAutorizacao4",
+          "consult": "https://nfce.sefaz.ms.gov.br/ws/NFeConsultaProtocolo4",
+          "status": "https://nfce.sefaz.ms.gov.br/ws/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://hom.nfce.sefaz.ms.gov.br/ws/NFeAutorizacao4",
+          "receipt": "https://hom.nfce.sefaz.ms.gov.br/ws/NFeRetAutorizacao4",
+          "consult": "https://hom.nfce.sefaz.ms.gov.br/ws/NFeConsultaProtocolo4",
+          "status": "https://hom.nfce.sefaz.ms.gov.br/ws/NFeStatusServico4"
+        }
+      },
+      "MT": {
+        "1": {
+          "authorize": "https://nfce.sefaz.mt.gov.br/nfcews/services/NfeAutorizacao4",
+          "receipt": "https://nfce.sefaz.mt.gov.br/nfcews/services/NfeRetAutorizacao4",
+          "consult": "https://nfce.sefaz.mt.gov.br/nfcews/services/NfeConsulta4",
+          "status": "https://nfce.sefaz.mt.gov.br/nfcews/services/NfeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homologacao.sefaz.mt.gov.br/nfcews/services/NfeAutorizacao4",
+          "receipt": "https://homologacao.sefaz.mt.gov.br/nfcews/services/NfeRetAutorizacao4",
+          "consult": "https://homologacao.sefaz.mt.gov.br/nfcews/services/NfeConsulta4",
+          "status": "https://homologacao.sefaz.mt.gov.br/nfcews/services/NfeStatusServico4"
+        }
+      },
+      "PR": {
+        "1": {
+          "authorize": "https://nfce.sefa.pr.gov.br/nfce/NFeAutorizacao4",
+          "receipt": "https://nfce.sefa.pr.gov.br/nfce/NFeRetAutorizacao4",
+          "consult": "https://nfce.sefa.pr.gov.br/nfce/NFeConsultaProtocolo4",
+          "status": "https://nfce.sefa.pr.gov.br/nfce/NFeStatusServico4"
+        },
+        "2": {
+          "authorize": "https://homologacao.nfce.sefa.pr.gov.br/nfce/NFeAutorizacao4",
+          "receipt": "https://homologacao.nfce.sefa.pr.gov.br/nfce/NFeRetAutorizacao4",
+          "consult": "https://homologacao.nfce.sefa.pr.gov.br/nfce/NFeConsultaProtocolo4",
+          "status": "https://homologacao.nfce.sefa.pr.gov.br/nfce/NFeStatusServico4"
+        }
+      },
+      "RS": {
+        "1": {
+          "authorize": "https://nfce.sefazrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfce.sefazrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfce.sefazrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfce.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://nfce-homologacao.sefazrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfce-homologacao.sefazrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfce-homologacao.sefazrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfce-homologacao.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        }
+      },
+      "SP": {
+        "1": {
+          "authorize": "https://nfce.fazenda.sp.gov.br/ws/NFeAutorizacao4.asmx",
+          "receipt": "https://nfce.fazenda.sp.gov.br/ws/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfce.fazenda.sp.gov.br/ws/NFeConsultaProtocolo4.asmx",
+          "status": "https://nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx"
+        },
+        "2": {
+          "authorize": "https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeAutorizacao4.asmx",
+          "receipt": "https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeRetAutorizacao4.asmx",
+          "consult": "https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeConsultaProtocolo4.asmx",
+          "status": "https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx"
+        }
+      }
+    },
+    "states": {
+      "AC": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.sefaznet.ac.gov.br/nfce/qrcode",
+          "publicConsult": "https://www.sefaznet.ac.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.hml.sefaznet.ac.gov.br/nfce/qrcode",
+          "publicConsult": "https://www.sefaznet.ac.gov.br/nfce/consulta"
+        }
+      },
+      "AL": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://nfce.sefaz.al.gov.br/QRCode/consultarNFCe.jsp",
+          "publicConsult": "https://www.sefaz.al.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://nfce.sefaz.al.gov.br/QRCode/consultarNFCe.jsp",
+          "publicConsult": "https://www.sefaz.al.gov.br/nfce/consulta"
+        }
+      },
+      "AM": {
+        "authority": "AM",
+        "1": {
+          "qr": "https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp",
+          "publicConsult": "https://www.sefaz.am.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "https://sistemas.sefaz.am.gov.br/nfceweb-hom/consultarNFCe.jsp",
+          "publicConsult": "https://www.sefaz.am.gov.br/nfce/consulta"
+        }
+      },
+      "AP": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "https://www.sefaz.ap.gov.br/nfce/nfcep.php",
+          "publicConsult": "https://www.sefaz.ap.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "https://www.sefaz.ap.gov.br/nfcehml/nfce.php",
+          "publicConsult": "https://www.sefaz.ap.gov.br/nfce/consulta"
+        }
+      },
+      "BA": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://nfe.sefaz.ba.gov.br/servicos/nfce/qrcode.aspx",
+          "publicConsult": "http://www.sefaz.ba.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://hnfe.sefaz.ba.gov.br/servicos/nfce/qrcode.aspx",
+          "publicConsult": "http://hinternet.sefaz.ba.gov.br/nfce/consulta"
+        }
+      },
+      "CE": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://nfce.sefaz.ce.gov.br/pages/ShowNFCe.html",
+          "publicConsult": "https://www.sefaz.ce.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://nfceh.sefaz.ce.gov.br/pages/ShowNFCe.html",
+          "publicConsult": "https://www.sefaz.ce.gov.br/nfce/consulta"
+        }
+      },
+      "DF": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.fazenda.df.gov.br/nfce/qrcode",
+          "publicConsult": "https://www.fazenda.df.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://dec.fazenda.df.gov.br/ConsultarNFCe.aspx",
+          "publicConsult": "https://www.fazenda.df.gov.br/nfce/consulta"
+        }
+      },
+      "ES": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://app.sefaz.es.gov.br/ConsultaNFCe/qrcode.aspx",
+          "publicConsult": "https://www.sefaz.es.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://homologacao.sefaz.es.gov.br/ConsultaNFCe/qrcode.aspx",
+          "publicConsult": "https://www.sefaz.es.gov.br/nfce/consulta"
+        }
+      },
+      "GO": {
+        "authority": "GO",
+        "1": {
+          "qr": "https://nfeweb.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe",
+          "publicConsult": "https://www.sefaz.go.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "https://nfewebhomolog.sefaz.go.gov.br/nfeweb/sites/nfce/danfeNFCe",
+          "publicConsult": "https://www.nfce.go.gov.br/post/ver/214413/consulta-nfc-e-homologacao"
+        }
+      },
+      "MA": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.nfce.sefaz.ma.gov.br/portal/consultarNFCe.jsp",
+          "publicConsult": "https://www.sefaz.ma.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.hom.nfce.sefaz.ma.gov.br/portal/consultarNFCe.jsp",
+          "publicConsult": "https://www.sefaz.ma.gov.br/nfce/consulta"
+        }
+      },
+      "MG": {
+        "authority": "MG",
+        "1": {
+          "qr": "https://portalsped.fazenda.mg.gov.br/portalnfce/sistema/qrcode.xhtml",
+          "publicConsult": "https://portalsped.fazenda.mg.gov.br/portalnfce"
+        },
+        "2": {
+          "qr": "https://portalsped.fazenda.mg.gov.br/portalnfce/sistema/qrcode.xhtml",
+          "publicConsult": "https://hportalsped.fazenda.mg.gov.br/portalnfce"
+        }
+      },
+      "MS": {
+        "authority": "MS",
+        "1": {
+          "qr": "http://www.dfe.ms.gov.br/nfce/qrcode",
+          "publicConsult": "http://www.dfe.ms.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.dfe.ms.gov.br/nfce/qrcode",
+          "publicConsult": "http://www.dfe.ms.gov.br/nfce/consulta"
+        }
+      },
+      "MT": {
+        "authority": "MT",
+        "1": {
+          "qr": "http://www.sefaz.mt.gov.br/nfce/consultanfce",
+          "publicConsult": "http://www.sefaz.mt.gov.br/nfce/consultanfce"
+        },
+        "2": {
+          "qr": "http://homologacao.sefaz.mt.gov.br/nfce/consultanfce",
+          "publicConsult": "http://homologacao.sefaz.mt.gov.br/nfce/consultanfce"
+        }
+      },
+      "PA": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "https://appnfc.sefa.pa.gov.br/portal/view/consultas/nfce/nfceForm.seam",
+          "publicConsult": "https://www.sefa.pa.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "https://appnfc.sefa.pa.gov.br/portal-homologacao/view/consultas/nfce/nfceForm.seam",
+          "publicConsult": "https://www.sefa.pa.gov.br/nfce/consulta"
+        }
+      },
+      "PB": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.sefaz.pb.gov.br/nfce",
+          "publicConsult": "https://www.sefaz.pb.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.sefaz.pb.gov.br/nfcehom",
+          "publicConsult": "https://www.sefaz.pb.gov.br/nfcehom"
+        }
+      },
+      "PE": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://nfce.sefaz.pe.gov.br/nfce/consulta",
+          "publicConsult": "https://nfce.sefaz.pe.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://nfcehomolog.sefaz.pe.gov.br/nfce/consulta",
+          "publicConsult": "https://nfce.sefaz.pe.gov.br/nfce/consulta"
+        }
+      },
+      "PI": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.sefaz.pi.gov.br/nfce/qrcode",
+          "publicConsult": "https://www.sefaz.pi.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.sefaz.pi.gov.br/nfce/qrcode",
+          "publicConsult": "https://www.sefaz.pi.gov.br/nfce/consulta"
+        }
+      },
+      "PR": {
+        "authority": "PR",
+        "1": {
+          "qr": "http://www.fazenda.pr.gov.br/nfce/qrcode",
+          "publicConsult": "http://www.fazenda.pr.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.fazenda.pr.gov.br/nfce/qrcode",
+          "publicConsult": "http://www.fazenda.pr.gov.br/nfce/consulta"
+        }
+      },
+      "RJ": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode",
+          "publicConsult": "https://www.fazenda.rj.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www4.fazenda.rj.gov.br/consultaNFCe/QRCode",
+          "publicConsult": "https://www.fazenda.rj.gov.br/nfce/consulta"
+        }
+      },
+      "RN": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://nfce.set.rn.gov.br/consultarNFCe.aspx",
+          "publicConsult": "https://www.set.rn.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://hom.nfce.set.rn.gov.br/consultarNFCe.aspx",
+          "publicConsult": "https://www.set.rn.gov.br/nfce/consulta"
+        }
+      },
+      "RO": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.nfce.sefin.ro.gov.br/consultanfce/consulta.jsp",
+          "publicConsult": "https://www.sefin.ro.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.nfce.sefin.ro.gov.br/consultanfce/consulta.jsp",
+          "publicConsult": "https://www.sefin.ro.gov.br/nfce/consulta"
+        }
+      },
+      "RR": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "https://www.sefaz.rr.gov.br/servlet/qrcode",
+          "publicConsult": "https://www.sefaz.rr.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://200.174.88.103:8080/nfce/servlet/qrcode",
+          "publicConsult": "https://www.sefaz.rr.gov.br/nfce/consulta"
+        }
+      },
+      "RS": {
+        "authority": "RS",
+        "1": {
+          "qr": "https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx",
+          "publicConsult": "https://www.sefaz.rs.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx",
+          "publicConsult": "https://www.sefaz.rs.gov.br/nfce/consulta"
+        }
+      },
+      "SC": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "https://sat.sef.sc.gov.br/nfce/consulta",
+          "publicConsult": "https://sat.sef.sc.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "https://hom.sat.sef.sc.gov.br/nfce/consulta",
+          "publicConsult": "https://hom.sat.sef.sc.gov.br/nfce/consulta"
+        }
+      },
+      "SE": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.nfce.se.gov.br/nfce/qrcode",
+          "publicConsult": "http://www.nfce.se.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://www.hom.nfe.se.gov.br/nfce/qrcode",
+          "publicConsult": "http://www.hom.nfe.se.gov.br/nfce/consulta"
+        }
+      },
+      "SP": {
+        "authority": "SP",
+        "1": {
+          "qr": "https://www.nfce.fazenda.sp.gov.br/qrcode",
+          "publicConsult": "https://www.nfce.fazenda.sp.gov.br/consulta"
+        },
+        "2": {
+          "qr": "https://www.homologacao.nfce.fazenda.sp.gov.br/qrcode",
+          "publicConsult": "https://www.homologacao.nfce.fazenda.sp.gov.br/consulta"
+        }
+      },
+      "TO": {
+        "authority": "SVRS",
+        "1": {
+          "qr": "http://www.sefaz.to.gov.br/nfce/qrcode",
+          "publicConsult": "https://www.sefaz.to.gov.br/nfce/consulta"
+        },
+        "2": {
+          "qr": "http://homologacao.sefaz.to.gov.br/nfce/qrcode",
+          "publicConsult": "http://homologacao.sefaz.to.gov.br/nfce/consulta.jsf"
+        }
+      }
+    }
+  }
+}

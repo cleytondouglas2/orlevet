@@ -97,7 +97,9 @@ Clique em **Tico** no canto inferior direito para pedir ajuda com o caixa, agend
 
 ## NF-e e NFC-e
 
-O administrador da empresa configura o emitente em **NF-e e NFC-e**. Informe os dados cadastrais e fiscais, o ID da empresa e o token de gestão de uma conta ativa na Focus NFe, o certificado A1 em PFX/P12 e sua senha. Cadastre o CSC e seu identificador em cada ambiente para NFC-e, e escolha a série e o número inicial por modelo e ambiente. Grave e use **Sincronizar certificado e CSC** para enviar a configuração ao provedor. O envio fica restrito ao CNPJ conferido na conta do provedor.
+O administrador configura o emitente em **NF-e e NFC-e → Configuração**. Informe o CNPJ, a inscrição estadual, o regime, o endereço e o código IBGE do município. Envie o e-CNPJ A1 em PFX/P12 e a senha. Defina série e numeração inicial separadamente para NF-e e NFC-e, em homologação e produção. O emissor assina o XML e se conecta diretamente ao autorizador da UF. Para operar em produção, a empresa precisa de credenciamento na SEFAZ para o modelo emitido.
+
+A NFC-e on-line usa por padrão o QR Code 3.0. Se o autorizador orientar o uso da versão 2.0, selecione-a e informe o CSC e o identificador do ambiente. Cadastre os dados de responsável técnico e CSRT quando exigidos pela UF. **Consultar disponibilidade da SEFAZ** testa a conexão com o certificado, sem emitir documento.
 
 Em **Estoque e serviços**, digite o nome ou leia o código de barras no cadastro de uma mercadoria. A busca encontra fichas fiscais do próprio estabelecimento, consulta a identificação disponível no [Open Pet Food Facts](https://world.openpetfoodfacts.org/) e usa o [Open Food Facts](https://world.openfoodfacts.org/) como alternativa para código de barras. O catálogo público recebe somente o nome ou código consultado. A ficha da empresa pode ser aberta ou usada como referência para preencher a tributação. As bases públicas de identificação têm cobertura variável.
 
@@ -109,7 +111,9 @@ Os campos adicionais incluem unidade e GTIN tributáveis, fator de conversão, E
 
 O caixa emite notas de vendas presenciais internas de mercadorias. Se os tributos configurados alterarem o valor a pagar, revise a cobrança antes de emitir. Para NF-e, informe a identificação e o endereço do destinatário. Use uma série e numeração compatíveis com as notas já emitidas pela empresa.
 
-Em uma venda finalizada, abra **Emitir NF-e ou NFC-e**, escolha o modelo e o ambiente. Valide as operações em homologação antes de confirmar emissões de produção. A emissão reserva uma referência própria para evitar envio duplicado. Se o retorno for incerto, use **Consultar SEFAZ** no módulo fiscal para verificar a referência. Após uma rejeição confirmada, corrija os dados e transmita novamente para reaproveitar a mesma referência e número. XML e DANFE ficam disponíveis após confirmação do provedor. A integração depende de conta ativa e credenciamento fiscal por empresa.
+Em uma venda finalizada, abra **Emitir NF-e ou NFC-e**, escolha o modelo e o ambiente. Na NF-e, informe identificação, endereço e código IBGE do município do destinatário. Valide os fluxos fiscais da empresa em homologação antes da primeira nota de produção. Após autorização da SEFAZ, baixe o XML protocolado e o DANFE na Central Fiscal.
+
+Se o envio ficar sem resposta, use **Consultar SEFAZ** na nota. Quando a SEFAZ confirmar que o documento não foi localizado, a ação de reenvio usa o mesmo XML assinado e a mesma chave. Após uma rejeição confirmada, corrija os dados e transmita novamente. Consulte relatórios ou assessoria fiscal para confirmar a sequência ao migrar de outro emissor, sobretudo quando a mesma série continuar sendo usada.
 
 ### Receber mercadorias de uma NF-e
 

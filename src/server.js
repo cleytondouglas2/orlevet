@@ -9,9 +9,10 @@ import { seedDemo } from './seed.js'
 import { clinicalFields, recordsPage } from './records.js'
 import { commerceAction, commercePage, editProductPage } from './commerce.js'
 import { pdvProducts, pendingDiscounts, salesAction, salesPage } from './sales.js'
-import { fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
+import { checkFiscalService, fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
 import { inspectCompanyCertificate, sefazDistribution } from './sefaz-distribution.js'
+import { sefazIssuer } from './sefaz-soap.js'
 import { receiveStockInvoice, stockInvoice, stockInvoicePath, verifyStockInvoice } from './stock-invoices.js'
 import { stockInvoiceReview, stockInvoicesPage } from './stock-invoice-pages.js'
 import { landingPage } from './landing.js'
@@ -725,7 +726,7 @@ async function companyRoutes(ctx,path) {
     }
     missing()
   }
-  const fiscal=path.match(/^fiscal(?:\/(configurar|sincronizar|consultar|produto|venda|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
+  const fiscal=path.match(/^fiscal(?:\/(configurar|verificar-servico|consultar|reenviar|produto|venda|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
   if (fiscal) {
     if (role!=='owner' || ctx.demo) forbidden()
     const [,action,target,kind]=fiscal
@@ -737,8 +738,11 @@ async function companyRoutes(ctx,path) {
     if (method==='GET' && (!action || (['produto','venda'].includes(action) && key && !kind))) {
       return html(ctx,await fiscalPage(ctx,action,key,errors))
     }
-    if (method==='POST' && !kind && ((['configurar','sincronizar'].includes(action) && !key) ||
-      (['consultar','produto','venda'].includes(action) && key))) {
+    if (method==='POST'&&action==='verificar-servico'&&!key&&!kind) {
+      return html(ctx,await fiscalPage(ctx,null,null,errors,await checkFiscalService(ctx,errors)))
+    }
+    if (method==='POST' && !kind && ((action==='configurar' && !key) ||
+      (['consultar','reenviar','produto','venda'].includes(action) && key))) {
       return redirect(ctx,await fiscalAction(ctx,action,key,errors))
     }
     missing()
@@ -1066,7 +1070,7 @@ async function serveVaccineLabel(ctx,pet,id,errors) {
 
 export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,
   cardSigner=standardCardSigner, documentSigner=standardDocumentSigner, argusGateway=argusPay(), paymentKey=billingKey(),
-  distribution={...sefazDistribution(),inspect:inspectCompanyCertificate} }) {
+  distribution={...sefazDistribution(),inspect:inspectCompanyCertificate}, sefaz=sefazIssuer() }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -1083,7 +1087,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,documentSigner,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,distribution,user:null }
+      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,distribution,sefaz,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method) && !(req.method==='HEAD'&&!base&&ticoAudio.has(ctx.route))) throw new RequestError(405,'Método inválido.')

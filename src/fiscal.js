@@ -2,12 +2,14 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { createSecureContext } from 'node:tls'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, chip, csrf, dataTable, e, empty, field, flash, icon, link } from './view.js'
-import { FiscalProviderError } from './fiscal-provider.js'
 import { money } from './sales.js'
 import { fiscalItemData, fiscalReady, productProfile, saveProductProfile } from './product-fiscal.js'
 import { editProductPage } from './commerce.js'
 import { fiscalHero, fiscalLayout, fiscalPanel } from './fiscal-layout.js'
-import { DistributionError, inspectCompanyCertificate } from './sefaz-distribution.js'
+import { DistributionError, inspectCompanyCertificate, ufCodes } from './sefaz-distribution.js'
+import { authorityFor } from './sefaz-soap.js'
+import { fiscalDateTime, prepareInvoice } from './sefaz-invoice.js'
+import { authorityOptions, certificateFor, consultDirect, transmitSigned } from './fiscal-authorization.js'
 
 const environments=['homologacao','producao']
 const models=['nfce','nfe']
@@ -21,11 +23,12 @@ const issuerFields=[
 ]
 const statuses={
   transmitindo:'Em transmissão',processando_autorizacao:'Em processamento',autorizado:'Autorizada',
-  erro_autorizacao:'Rejeitada pela SEFAZ',cancelado:'Cancelada',rejeitado:'Rejeitada pela API',indeterminado:'Aguardando consulta'
+  erro_autorizacao:'Rejeitada pela SEFAZ',cancelado:'Cancelada',rejeitado:'Rejeitada pelo emissor anterior',indeterminado:'Aguardando consulta',
+  denegado:'Denegada',nao_localizada:'Não localizada pela SEFAZ'
 }
-const retryable = status => ['erro_autorizacao','rejeitado'].includes(status)
+const retryable = status => status==='erro_autorizacao'
 const statusLabel=row=>chip(statuses[row.status]||'Aguardando consulta',row.status==='autorizado'?'green':
-  ['erro_autorizacao','rejeitado','cancelado'].includes(row.status)?'rose':'amber')
+  ['erro_autorizacao','rejeitado','cancelado','denegado'].includes(row.status)?'rose':'amber')
 const rootFor=ctx=>ctx.base+'/empresa/'+ctx.company.slug+'/fiscal'
 
 function fiscalKey() {
@@ -77,7 +80,7 @@ export async function loadSettings(ctx) {
 const protectedField=(label,name,max=250)=>field(label,name,{type:'password',max,autocomplete:'new-password'})
 const formOf=(ctx,path,body,extra='')=>`<form class="stack" method="post" action="${e(path)}" ${extra}>${csrf(ctx)}${body}</form>`
 const actionOf=(ctx,path,label)=>formOf(ctx,path,button(label,'check'))
-const secretNames=['admin_token','pfx_password','csc_homologacao','csc_producao']
+const secretNames=['pfx_password','csc_homologacao','csc_producao','csrt_homologacao','csrt_producao']
 const badge=(stored)=>stored?chip('Gravado','green'):chip('Pendente','amber')
 const requiredIssuerFields=new Set(['cnpj','nome','inscricao_estadual','logradouro','numero','bairro','municipio','cep'])
 
@@ -88,23 +91,23 @@ function setupForm(ctx,root,settings) {
   const emitter=fiscalPanel('Dados do emitente','Use os dados da inscrição estadual cadastrada na SEFAZ.',
     grid(issuerFields.map(([key,label,max])=>field(label,key,{max,required:requiredIssuerFields.has(key),value:profile[key]})).join('')+
       field('UF','uf',{required:true,value:profile.uf,choices:UFs.map(uf=>[uf,uf])})+
+      field('Código IBGE do município','codigo_municipio',{max:7,value:profile.codigo_municipio,inputmode:'numeric'})+
       field('Regime tributário','regime_tributario',{required:true,value:profile.regime_tributario,choices:[
         ['1','Simples Nacional'],['2','Simples Nacional com excesso de sublimite'],['3','Regime Normal'],['4','Microempreendedor Individual (MEI)']
       ]})+field('Natureza da operação','natureza',{max:60,required:true,value:profile.natureza}),'cols-3'))
-  const certificate=fiscalPanel('Certificado e credenciais','O certificado A1 identifica a empresa na SEFAZ. A emissão usa a conta Focus NFe.',
-    grid(`<section class="fiscal-secret" id="certificado"><header><h3>Certificado A1</h3>${badge(info.pfx)}</header>
+  const certificate=fiscalPanel('Certificado digital','Use o e-CNPJ A1 do emitente para assinar e transmitir o XML diretamente à SEFAZ.',
+    `<section class="fiscal-secret" id="certificado"><header><h3>Certificado A1</h3>${badge(info.pfx)}</header>
+      <div class="fiscal-form-grid">
       <label class="field"><span>Arquivo PFX ou P12</span><input type="file" accept=".pfx,.p12" data-fiscal-certificate></label>
       <input type="hidden" name="pfx" data-fiscal-certificate-data>
-      ${protectedField('Senha do certificado A1','pfx_password',128)}
+      ${protectedField('Senha do certificado A1','pfx_password',128)}</div>
       ${profile.certificate_valid_until?`<p class="fiscal-hint">Validade ${e(new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'}).format(profile.certificate_valid_until))}</p>`:''}
-      <p class="fiscal-hint">Envie o arquivo e a senha para cadastrar ou substituir o certificado.</p></section>
-      <section class="fiscal-secret"><header><h3>Conta Focus NFe</h3>${badge(info.admin_token&&profile.provider_id)}</header>
-      ${field('ID da empresa na Focus NFe','provider_id',{value:profile.provider_id,max:10,inputmode:'numeric'})}
-      ${protectedField('Token de gestão da empresa','admin_token')}
-      <p class="fiscal-hint">Obrigatórios para sincronizar e emitir. A entrada por NF-e consulta a SEFAZ com o certificado A1.</p></section>`))
-  const numbering=fiscalPanel('Séries, numeração e CSC','Defina as sequências de NF-e e NFC-e por ambiente. O CSC é exigido para NFC-e.',
+      <p class="fiscal-hint">Envie o arquivo e a senha para cadastrar ou substituir o certificado.</p></section>`)
+  const numbering=fiscalPanel('Séries, numeração e CSC','Defina as sequências de NF-e e NFC-e por ambiente. No QR Code 2.0, informe o par de credenciais CSC da SEFAZ.',
     `<div class="fiscal-grid">${environments.map(env=>`<section class="fiscal-numbering"><header><h3>${names[env]}</h3>
       ${chip(env==='producao'?'Valor fiscal':'Ambiente de testes',env==='producao'?'green':'violet')}</header>
+      ${field('QR Code da NFC-e','qr_version_'+env,{required:true,value:profile['qr_version_'+env]||'3',
+        choices:[['3','Versão 3.0 · emissão on-line'],['2','Versão 2.0 · com CSC']]})}
       ${grid(field('Identificador do CSC','id_csc_'+env,{max:6,value:profile['id_csc_'+env],inputmode:'numeric'})+
         protectedField('Código CSC','csc_'+env,80))}
       ${info['csc_'+env]?'<p class="fiscal-hint">CSC gravado. Deixe o campo em branco para mantê-lo.</p>':''}
@@ -112,9 +115,19 @@ function setupForm(ctx,root,settings) {
         field('Série '+names[model],'serie_'+model+'_'+env,{required:true,value:profile['serie_'+model+'_'+env]||'1',max:3,inputmode:'numeric'})+
         field('Número inicial '+names[model],'numero_'+model+'_'+env,{required:true,value:profile['numero_'+model+'_'+env]||'1',max:9,inputmode:'numeric'})
       )).join('')}</section>`).join('')}</div>`)
-  return formOf(ctx,root+'/configurar',emitter+certificate+numbering+
+  const technical=`<details class="fiscal-panel"><summary>Responsável técnico e CSRT, quando exigidos pela UF</summary>
+    ${grid(field('CNPJ do responsável técnico','tech_cnpj',{max:18,value:profile.tech_cnpj})+
+      field('Nome de contato','tech_contact',{max:60,value:profile.tech_contact})+
+      field('E-mail técnico','tech_email',{max:60,type:'email',value:profile.tech_email})+
+      field('Telefone com DDD','tech_phone',{max:20,value:profile.tech_phone,inputmode:'tel'}))}
+    ${environments.map(env=>grid(field('ID do CSRT em '+names[env],'id_csrt_'+env,{max:2,value:profile['id_csrt_'+env],inputmode:'numeric'})+
+      protectedField('CSRT em '+names[env],'csrt_'+env,80))).join('')}</details>`
+  return formOf(ctx,root+'/configurar',emitter+certificate+numbering+technical+
     `<div class="fiscal-actions">${button('Salvar configuração','check')}</div>`,'data-fiscal-form')
 }
+
+const listFields=`id,cart_id,model,environment,series,number,status,authority_code,authority_message,access_key,
+  sefaz_key,xml_path,danfe_path,CASE WHEN authorized_xml IS NOT NULL THEN 1 ELSE 0 END AS authorized`
 
 function documentTable(ctx,root,docs) {
   return docs.length?dataTable(['Venda','Documento','Ambiente','Série/número','Situação','Ações'],docs.map(d=>[
@@ -122,27 +135,36 @@ function documentTable(ctx,root,docs) {
     statusLabel(d)+(d.authority_code?`<small>Código ${e(d.authority_code)}</small>`:'')+
       (d.authority_message?`<small>${e(d.authority_message)}</small>`:''),
     `<div class="stack">${actionOf(ctx,root+'/consultar/'+d.id,'Consultar SEFAZ')}
-    ${d.access_key?`<small class="fiscal-key">${e(d.access_key)}</small>`:''}
-    <div class="fiscal-actions">${d.xml_path?link('XML',root+'/arquivo/'+d.id+'/xml','arrow'):''}
-    ${d.danfe_path?link('DANFE',root+'/arquivo/'+d.id+'/danfe','arrow'):''}</div></div>`
+    ${d.access_key||d.sefaz_key?`<small class="fiscal-key">${e(d.access_key||d.sefaz_key)}</small>`:''}
+    ${d.status==='nao_localizada'?formOf(ctx,root+'/reenviar/'+d.id,
+      `<label class="check-field"><input type="checkbox" name="confirm_retry" value="1" required> Reenviar o mesmo XML de ${names[d.environment].toLowerCase()}</label>`+
+      button('Reenviar mesma nota','arrow')):''}
+    <div class="fiscal-actions">${d.authorized||d.xml_path?link('XML',root+'/arquivo/'+d.id+'/xml','arrow'):''}
+    ${d.status!=='cancelado'&&(d.authorized||d.danfe_path)?link('DANFE',root+'/arquivo/'+d.id+'/danfe','arrow'):''}</div></div>`
   ])):empty('clock','Nenhum documento encontrado','Os documentos aparecem aqui após a transmissão. Confira também os filtros selecionados.')
 }
 
 const expiredCertificate=settings=>Boolean(settings?.profile.certificate_valid_until&&settings.profile.certificate_valid_until<Date.now())
-const canEmit=(settings,model,env)=>Boolean(settings?.synced_at&&!expiredCertificate(settings)&&settings.credentials['token_'+env]&&
-  (model==='nfe'||settings.credentials['csc_'+env]&&settings.profile['id_csc_'+env]))
+const cityMatches=(code,uf)=>/^\d{7}$/.test(code||'')&&code.startsWith(ufCodes[uf])
+function issueMissing(settings,model,env) {
+  if (!settings?.credentials.pfx) return 'Cadastre o e-CNPJ A1 da empresa.'
+  if (expiredCertificate(settings)) return 'Substitua o certificado A1 vencido.'
+  if (!cityMatches(settings.profile.codigo_municipio,settings.profile.uf)) return 'Informe o código IBGE do município do emitente.'
+  if (!authorityFor(settings.profile.uf,model,env)) return 'O autorizador da UF ainda não está disponível.'
+  if (model==='nfce'&&settings.profile['qr_version_'+env]==='2'&&
+    !(settings.credentials['csc_'+env]&&settings.profile['id_csc_'+env])) return 'Informe código e identificador do CSC para o QR Code 2.0.'
+  return ''
+}
+const canEmit=(settings,model,env)=>!issueMissing(settings,model,env)
 
 function transmissionStatus(ctx,root,settings) {
-  return fiscalPanel('Prontidão para emissão','Os estados abaixo refletem a configuração local e a sincronização com a Focus NFe. A SEFAZ confirma a autorização a cada envio.',
+  return fiscalPanel('Prontidão para emissão','A Orlevet assina o XML com o e-CNPJ A1 e transmite diretamente ao autorizador da UF. O credenciamento é feito pela SEFAZ.',
     `<div class="fiscal-readiness">${environments.map(env=>`<article><header><h3>${names[env]}</h3>
       ${chip(env==='producao'?'Valor fiscal':'Teste',env==='producao'?'green':'violet')}</header>
       ${models.map(model=>{
-        const ready=canEmit(settings,model,env)
-        return `<div class="fiscal-model-row"><strong>${names[model]}</strong>${ready?chip('Configurada','green'):chip('Pendente','amber')}
-          <p>${ready?'Série '+settings.profile['serie_'+model+'_'+env]+' · Numeração inicial '+settings.profile['numero_'+model+'_'+env]:
-            expiredCertificate(settings)?'Substitua o certificado A1 vencido.':
-            !settings?.synced_at?'Salve e sincronize certificado e conta de emissão.':
-            !settings.credentials['token_'+env]?'Token de emissão indisponível neste ambiente.':'Informe código e identificador do CSC.'}</p></div>`
+        const reason=issueMissing(settings,model,env)
+        return `<div class="fiscal-model-row"><strong>${names[model]}</strong>${reason?chip('Pendente','amber'):chip('Dados prontos','green')}
+          <p>${e(reason||'Série '+settings.profile['serie_'+model+'_'+env]+' · Numeração inicial '+settings.profile['numero_'+model+'_'+env]+' · Autorizador '+authorityFor(settings.profile.uf,model,env).name)}</p></div>`
       }).join('')}</article>`).join('')}</div><div class="fiscal-actions">${link('Configurar emissão',root+'?aba=configurar','settings')}</div>`)
 }
 async function saleFiscalPage(ctx,root,id,errors,message) {
@@ -153,7 +175,7 @@ async function saleFiscalPage(ctx,root,id,errors,message) {
     all(db,`SELECT p.name,p.item_type,f.profile FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
       LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE s.company_id=? AND s.cart_id=? ORDER BY s.id`,company.id,id),
     loadSettings(ctx),
-    all(db,'SELECT * FROM fiscal_documents WHERE company_id=? AND cart_id=? ORDER BY id DESC',company.id,id)
+    all(db,`SELECT ${listFields} FROM fiscal_documents WHERE company_id=? AND cart_id=? ORDER BY id DESC`,company.id,id)
   ])
   const includesService=lines.some(row=>row.item_type==='service')
   const incomplete=lines.filter(row=>!fiscalReady(JSON.parse(row.profile||'{}'),settings?.profile.regime_tributario))
@@ -162,6 +184,7 @@ async function saleFiscalPage(ctx,root,id,errors,message) {
   const buyerAddress=`<fieldset data-buyer-address><legend>Endereço e inscrição estadual para NF-e</legend><div class="fiscal-form-grid">
     ${requiredNfe('Logradouro','buyer_street',{max:60})}${requiredNfe('Número','buyer_number',{max:10})}
     ${requiredNfe('Bairro','buyer_district',{max:60})}${requiredNfe('Município','buyer_city',{max:60})}
+    ${requiredNfe('Código IBGE do município','buyer_city_code',{max:7,inputmode:'numeric'})}
     ${requiredNfe('UF','buyer_state',{value:settings?.profile.uf,choices:UFs.map(uf=>[uf,uf])})}
     ${requiredNfe('CEP','buyer_zip',{max:9,inputmode:'numeric'})}
     ${requiredNfe('Indicador de inscrição estadual','buyer_ie_type',{value:'9',choices:[
@@ -180,7 +203,7 @@ async function saleFiscalPage(ctx,root,id,errors,message) {
     <p class="fiscal-hint" data-issue-requirements role="status"></p>
     <button class="button primary" data-submit-invoice>${icon('arrow')}Transmitir documento</button>`,
     'data-fiscal-issue '+models.flatMap(model=>environments.map(env=>`data-${model}${env}="${canEmit(settings,model,env)}"`)).join(' '))
-  const unavailable=!ready?link('Configurar e sincronizar emitente',root+'?aba=configurar','settings'):
+  const unavailable=!ready?link('Configurar emitente na SEFAZ',root+'?aba=configurar','settings'):
     incomplete.length?`<p>Complete a ficha fiscal de ${e(incomplete.map(p=>p.name).join(', '))} para emitir.</p>
       ${link('Revisar cadastro fiscal',root+'?aba=produtos','box')}`:form
   const body=includesService?'<p>Esta venda contém serviços. Use o emissor de NFS-e aplicável à empresa. A NF-e e a NFC-e deste módulo usam vendas compostas apenas por mercadorias.</p>':unavailable
@@ -190,7 +213,7 @@ async function saleFiscalPage(ctx,root,id,errors,message) {
     fiscalPanel('Documentos da venda','A autorização e eventuais rejeições aparecem após o retorno da SEFAZ.',documentTable(ctx,root,docs)))
 }
 
-export async function fiscalPage(ctx,path,id,errors) {
+export async function fiscalPage(ctx,path,id,errors,serviceCheck) {
   const root=rootFor(ctx)
   const stock=root.replace(/\/fiscal$/,'/estoque')
   const {db,company,url}=ctx
@@ -199,19 +222,21 @@ export async function fiscalPage(ctx,path,id,errors) {
   if (path==='venda') return saleFiscalPage(ctx,root,id,errors,message)
   const tabs={inicio:['Visão geral','grid'],documentos:['Notas emitidas','file'],produtos:['Produtos','box'],configurar:['Configuração','settings']}
   const requested=url.searchParams.get('aba')
-  const active=Object.hasOwn(tabs,requested)?requested:requested==='certificado'?'configurar':'inicio'
+  const active=serviceCheck?'configurar':Object.hasOwn(tabs,requested)?requested:requested==='certificado'?'configurar':'inicio'
   const settings=await loadSettings(ctx)
   const tabUrl=key=>root+(key==='inicio'?'':'?aba='+key)
   const nav=`<nav class="fiscal-tabs" aria-label="Central fiscal">${Object.entries(tabs).map(([key,[label,symbol]])=>
     `<a href="${tabUrl(key)}"${active===key?' aria-current="page"':''}>${icon(symbol)}${e(label)}</a>`).join('')}</nav>`
   let content
-  const syncEnabled=settings?.credentials.admin_token&&settings.credentials.pfx&&settings.profile.provider_id
-  const syncState=settings?.synced_at?`Configuração sincronizada em ${new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(settings.synced_at)}.`:
-    'Sincronize o emitente após salvar a configuração usada na emissão.'
   if (active==='configurar') {
-    content=fiscalPanel('Sincronização da emissão',syncState,
-      syncEnabled?actionOf(ctx,root+'/sincronizar','Sincronizar certificado e CSC'):
-      '<p>Cadastre o certificado A1, o ID da empresa na Focus NFe e o token de gestão para liberar a sincronização.</p>')+setupForm(ctx,root,settings)
+    const serviceMessage=serviceCheck?`<p class="fiscal-${serviceCheck.code==='107'?'note':'error'}" role="status">
+      ${e(names[serviceCheck.model]+' · '+names[serviceCheck.environment]+' · '+serviceCheck.code+' '+serviceCheck.message)}</p>`:''
+    const test=settings?.credentials.pfx?formOf(ctx,root+'/verificar-servico',`<div class="fiscal-form-grid">
+      ${field('Modelo','model',{required:true,value:serviceCheck?.model||'nfe',choices:models.map(key=>[key,names[key]])})}
+      ${field('Ambiente','environment',{required:true,value:serviceCheck?.environment||'homologacao',choices:environments.map(key=>[key,names[key]])})}</div>
+      ${button('Consultar disponibilidade da SEFAZ','activity')}`):'<p>Cadastre o certificado A1 para testar a conexão com o autorizador.</p>'
+    content=fiscalPanel('Conexão com a SEFAZ','Consulte o serviço com o certificado. Este teste verifica a conexão e não emite nota.',
+      serviceMessage+test)+setupForm(ctx,root,settings)
   } else if (active==='produtos') {
     const products=await all(db,`SELECT p.id,p.name,p.sku,f.profile FROM products p
       LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=? AND p.item_type='goods' ORDER BY p.name`,company.id)
@@ -227,7 +252,7 @@ export async function fiscalPage(ctx,path,id,errors) {
     const conditions=[]
     if (environments.includes(env)) { conditions.push('environment=?');params.push(env) }
     if (models.includes(model)) { conditions.push('model=?');params.push(model) }
-    const docs=await all(db,`SELECT * FROM fiscal_documents WHERE company_id=?${conditions.map(clause=>' AND '+clause).join('')}
+    const docs=await all(db,`SELECT ${listFields} FROM fiscal_documents WHERE company_id=?${conditions.map(clause=>' AND '+clause).join('')}
       ORDER BY id DESC LIMIT 50`,...params)
     const filter=`<form class="fiscal-filter" method="get" action="${root}"><input type="hidden" name="aba" value="documentos">
       ${field('Modelo','modelo',{value:model,choices:models.map(key=>[key,names[key]])})}
@@ -235,7 +260,7 @@ export async function fiscalPage(ctx,path,id,errors) {
       ${button('Filtrar','search')}${link('Limpar',tabUrl('documentos'),'x')}</form>`
     content=fiscalPanel('Histórico de transmissão','Até 50 documentos recentes para os filtros escolhidos.',filter+documentTable(ctx,root,docs))
   } else {
-    const docs=await all(db,'SELECT * FROM fiscal_documents WHERE company_id=? ORDER BY id DESC LIMIT 5',company.id)
+    const docs=await all(db,`SELECT ${listFields} FROM fiscal_documents WHERE company_id=? ORDER BY id DESC LIMIT 5`,company.id)
     content=transmissionStatus(ctx,root,settings)+fiscalPanel('Documentos recentes','Comece a emissão pela página de uma venda finalizada.',
       documentTable(ctx,root,docs)+`<div class="fiscal-actions">${link('Ver todas as notas',tabUrl('documentos'),'file')}</div>`)
   }
@@ -255,12 +280,14 @@ function invoicePayload(form,sale,items,profile,model,environment,series,number,
   if (nfe) {
     const uf=select(form,'buyer_state',UFs)
     const cep=digits(value(form,'buyer_zip',9,true))
+    const cityCode=value(form,'buyer_city_code',7,true)
     const ie=select(form,'buyer_ie_type',['1','2','9'])
-    if (uf!==profile.uf || !/^\d{8}$/.test(cep)) bad('Este fluxo de NF-e exige endereço na UF do emitente e CEP válido.')
+    if (uf!==profile.uf || !/^\d{8}$/.test(cep) || !cityMatches(cityCode,uf))
+      bad('Informe município com código IBGE e CEP válidos na UF do emitente.')
     Object.assign(buyer,{
       logradouro_destinatario:value(form,'buyer_street',60,true),numero_destinatario:value(form,'buyer_number',10,true),
       bairro_destinatario:value(form,'buyer_district',60,true),municipio_destinatario:value(form,'buyer_city',60,true),
-      uf_destinatario:uf,cep_destinatario:cep,pais_destinatario:'Brasil',indicador_inscricao_estadual_destinatario:Number(ie),
+      uf_destinatario:uf,codigo_municipio_destinatario:cityCode,cep_destinatario:cep,pais_destinatario:'Brasil',indicador_inscricao_estadual_destinatario:Number(ie),
       ...(ie==='1'?{inscricao_estadual_destinatario:value(form,'buyer_ie',15,true)}:{})
     })
   }
@@ -283,20 +310,20 @@ function invoicePayload(form,sale,items,profile,model,environment,series,number,
       valor_bruto:item.quantity*item.unit_price/100,valor_desconto:item.discount/100}
   })
   return {
-    cnpj_emitente:profile.cnpj,nome_emitente:profile.nome,inscricao_estadual_emitente:profile.inscricao_estadual,
+    cnpj_emitente:profile.cnpj,nome_emitente:profile.nome,nome_fantasia_emitente:profile.nome_fantasia,inscricao_estadual_emitente:profile.inscricao_estadual,
     regime_tributario_emitente:profile.regime_tributario,logradouro_emitente:profile.logradouro,numero_emitente:profile.numero,
-    bairro_emitente:profile.bairro,municipio_emitente:profile.municipio,uf_emitente:profile.uf,cep_emitente:profile.cep,
-    natureza_operacao:profile.natureza,data_emissao:new Date().toISOString(),tipo_documento:1,finalidade_emissao:1,
+    bairro_emitente:profile.bairro,municipio_emitente:profile.municipio,codigo_municipio_emitente:profile.codigo_municipio,uf_emitente:profile.uf,cep_emitente:profile.cep,
+    natureza_operacao:profile.natureza,data_emissao:fiscalDateTime(profile.uf),tipo_documento:1,finalidade_emissao:1,
     presenca_comprador:1,modalidade_frete:9,local_destino:1,consumidor_final:1,
     serie:String(series),numero:String(number),valor_produtos:gross/100,valor_desconto:discount/100,valor_total:sale.amount/100,
-    ...buyer,
+    ...buyer,troco:sale.payment_code==='01'&&Number.isSafeInteger(sale.cash_received)?Math.max(0,sale.cash_received-sale.amount)/100:0,
     formas_pagamento:[{forma_pagamento:sale.payment_code,valor_pagamento:sale.amount/100,
       ...(['03','04'].includes(sale.payment_code)?{tipo_integracao:'2'}:{})}],
     items:fiscalItems
   }
 }
 
-async function updateDocument(ctx,row,data) {
+async function updateLegacyDocument(ctx,row,data) {
   if (data.ref!==row.reference || documentValue(String(data.cnpj_emitente||''))!==row.issuer ||
       !['processando_autorizacao','autorizado','erro_autorizacao','cancelado'].includes(data.status)) return false
   const authorized=['autorizado','cancelado'].includes(data.status)
@@ -336,12 +363,24 @@ export async function fiscalAction(ctx,path,id,errors) {
     profile.uf=select(form,'uf',UFs)
     profile.regime_tributario=Number(select(form,'regime_tributario',['1','2','3','4']))
     profile.natureza=value(form,'natureza',60,true)
-    const providerId=value(form,'provider_id',10)
-    profile.provider_id=providerId?numeric(providerId):null
+    profile.codigo_municipio=value(form,'codigo_municipio',7)
+    if (profile.codigo_municipio&&!cityMatches(profile.codigo_municipio,profile.uf)) bad('O código IBGE do município deve corresponder à UF do emitente.')
+    profile.tech_cnpj=documentValue(value(form,'tech_cnpj',18))
+    profile.tech_contact=value(form,'tech_contact',60)
+    profile.tech_email=value(form,'tech_email',60)
+    profile.tech_phone=digits(value(form,'tech_phone',20))
+    if (Object.entries(profile).some(([key,entry])=>key.startsWith('tech_')&&entry) &&
+      (!validCnpj(profile.tech_cnpj)||profile.tech_contact.length<2||!/^\S+@\S+\.\S+$/.test(profile.tech_email)||
+        !/^\d{10,14}$/.test(profile.tech_phone))) bad('Complete CNPJ, nome, e-mail e telefone com DDD do responsável técnico.')
     for (const env of environments) {
       const cscId=value(form,'id_csc_'+env,6)
       if (cscId && !/^\d{1,6}$/.test(cscId)) bad('Informe um identificador numérico para o CSC.')
       profile['id_csc_'+env]=cscId
+      profile['qr_version_'+env]=form.has('qr_version_'+env)?select(form,'qr_version_'+env,['2','3']):'3'
+      const csrtId=value(form,'id_csrt_'+env,2)
+      if (csrtId&&(!profile.tech_cnpj||!/^\d{1,2}$/.test(csrtId)||Number(csrtId)<1))
+        bad('Informe os dados do responsável técnico e um identificador válido para o CSRT.')
+      profile['id_csrt_'+env]=csrtId
       for (const model of models) {
         const series=numeric(form.get('serie_'+model+'_'+env))
         const number=numeric(form.get('numero_'+model+'_'+env))
@@ -352,7 +391,7 @@ export async function fiscalAction(ctx,path,id,errors) {
     }
     await transaction(db,async()=>{
       const prior=await loadSettings(ctx)
-      if (prior && (prior.profile.cnpj!==profile.cnpj || prior.profile.provider_id!==profile.provider_id) &&
+      if (prior && prior.profile.cnpj!==profile.cnpj &&
           await one(db,'SELECT 1 FROM fiscal_documents WHERE company_id=? LIMIT 1',company.id))
         conflict('O emitente vinculado a documentos fiscais existentes não pode ser alterado.')
       const credentials={...prior?.credentials}
@@ -381,8 +420,13 @@ export async function fiscalAction(ctx,path,id,errors) {
           throw error
         }
       }
-      delete credentials.token_homologacao
-      delete credentials.token_producao
+      delete credentials.admin_token
+      for (const env of environments) {
+        if (profile['qr_version_'+env]==='2'&&!(credentials['csc_'+env]&&Number(profile['id_csc_'+env])>0))
+          bad('Cadastre o CSC e o identificador da NFC-e em '+names[env]+' para usar o QR Code 2.0.')
+        if (profile['id_csrt_'+env]&&!credentials['csrt_'+env]) bad('Informe o CSRT vinculado ao identificador de '+names[env]+'.')
+        if (!profile['id_csrt_'+env]) delete credentials['csrt_'+env]
+      }
       await run(db,`INSERT INTO fiscal_settings(company_id,profile,secrets,updated_at) VALUES (?,?,?,?)
         ON CONFLICT(company_id) DO UPDATE SET profile=excluded.profile,secrets=excluded.secrets,updated_at=excluded.updated_at,synced_at=NULL`,
         company.id,JSON.stringify(profile),seal(company.id,credentials),Date.now())
@@ -391,95 +435,47 @@ export async function fiscalAction(ctx,path,id,errors) {
     return root+'?aba=configurar&salvo#certificado'
   }
   const settings=await loadSettings(ctx)
-  if (path==='sincronizar') {
-    if (!settings?.profile.provider_id || !settings.credentials.admin_token || !settings.credentials.pfx) bad('Cadastre o ID da empresa na Focus NFe, o token de gestão e o certificado A1 para sincronizar.')
-    const {profile,credentials}=settings
-    let certificate
-    try { certificate=inspectCompanyCertificate(credentials,profile.cnpj) }
-    catch (error) {
-      if (error instanceof DistributionError) conflict(error.message)
-      throw error
-    }
-    const payload=Object.fromEntries(issuerFields.map(([key])=>[key,profile[key]]))
-    Object.assign(payload,{uf:profile.uf,regime_tributario:profile.regime_tributario,habilita_nfe:true,habilita_nfce:true,
-      certificado_especifico:true,arquivo_certificado_base64:credentials.pfx,senha_certificado:credentials.pfx_password})
-    for (const env of environments) {
-      if (Boolean(credentials['csc_'+env])!==Boolean(profile['id_csc_'+env])) bad('Informe código e identificador do CSC juntos em cada ambiente.')
-      if (credentials['csc_'+env]) {
-        payload['csc_nfce_'+env]=credentials['csc_'+env]
-        payload['id_token_nfce_'+env]=Number(profile['id_csc_'+env])
-      }
-    }
-    let updated
-    const nextNumbers={}
-    try {
-      const account=await fiscalProvider.company(credentials.admin_token,profile.provider_id)
-      if (documentValue(String(account.cnpj||''))!==profile.cnpj) conflict('O CNPJ configurado não corresponde à empresa na Focus NFe.')
-      for (const env of environments) {
-        for (const model of models) {
-          const suffix=model+'_'+env
-          const series=profile['serie_'+suffix]
-          const providerNext=Number(account['proximo_numero_'+suffix])
-          const nextAtProvider=Number(account['serie_'+suffix])===series&&Number.isInteger(providerNext)&&providerNext>0?providerNext:1
-          const documents=await one(db,`SELECT COALESCE(MAX(number),0) AS last FROM fiscal_documents
-            WHERE issuer=? AND environment=? AND model=? AND series=?`,profile.cnpj,env,model,series)
-          // Leave the number under the provider's control when it already has a higher sequence for this series.
-          const next=Math.max(documents.last+1,nextAtProvider,profile['numero_'+suffix])
-          if (next>999999999) conflict('A numeração da série de '+names[model]+' em '+names[env]+' chegou ao limite.')
-          nextNumbers['numero_'+suffix]=next
-          payload['serie_'+suffix]=String(series)
-          if (Number(account['serie_'+suffix])!==series||next>nextAtProvider) payload['proximo_numero_'+suffix]=String(next)
-        }
-      }
-      updated=await fiscalProvider.sync(credentials.admin_token,profile.provider_id,payload)
-      if (updated.cnpj&&documentValue(String(updated.cnpj))!==profile.cnpj) conflict('A Focus NFe retornou outro CNPJ após a sincronização.')
-    } catch(error) {
-      if (!(error instanceof FiscalProviderError) && error.status) throw error
-      conflict('A Focus NFe não confirmou a sincronização. Confira as credenciais e os dados do emitente.')
-    }
-    const tokens={token_producao:updated.token_producao,token_homologacao:updated.token_homologacao}
-    if (!tokens.token_producao && !tokens.token_homologacao) conflict('A Focus NFe não retornou tokens de emissão para esta empresa.')
-    await transaction(db,async()=>{
-      const saved=await run(db,'UPDATE fiscal_settings SET secrets=?,synced_at=?,profile=? WHERE company_id=? AND updated_at=?',
-        seal(company.id,{...credentials,...tokens}),Date.now(),
-        JSON.stringify({...profile,...nextNumbers,certificate_valid_until:certificate.validUntil}),company.id,settings.updated_at)
-      if (!saved.changes) conflict('A configuração mudou durante a sincronização. Sincronize a versão atual.')
-      await audit(db,company.id,user.id,'Certificado e configurações fiscais sincronizados',company.id)
-    })
-    return root+'?aba=configurar&salvo'
-  }
-  if (!settings?.synced_at) conflict('Sincronize a configuração fiscal antes de continuar.')
-  if (path==='consultar') {
+  if (path==='consultar'||path==='reenviar') {
     const row=await one(db,'SELECT * FROM fiscal_documents WHERE company_id=? AND id=?',company.id,id)
     if (!row) missing()
-    const token=settings.credentials['token_'+row.environment]
-    if (!token) conflict('Token de emissão indisponível para este ambiente.')
-    let result
-    try { result=await fiscalProvider.consult(row.environment,token,row.model,row.reference) }
-    catch { conflict('A Focus NFe ainda não confirmou esta referência. Consulte novamente antes de nova emissão.') }
-    if (!await updateDocument(ctx,row,result)) conflict('A resposta não confirma o documento solicitado.')
+    if (path==='consultar') {
+      if (row.sefaz_key) await consultDirect(ctx,row,settings,errors)
+      else {
+        const token=settings?.credentials['token_'+row.environment]
+        if (!token) conflict('Este documento foi emitido antes da integração direta. O token histórico de consulta não está disponível.')
+        let result
+        try { result=await fiscalProvider.consult(row.environment,token,row.model,row.reference) }
+        catch { conflict('O emissor anterior ainda não confirmou esta referência.') }
+        if (!await updateLegacyDocument(ctx,row,result)) conflict('A resposta não confirma o documento solicitado.')
+      }
+    } else {
+      if (form.get('confirm_retry')!=='1') bad('Confirme o reenvio do mesmo XML.')
+      const options=authorityOptions(row,settings,errors)
+      const lastSent=Date.now()
+      await transaction(db,async()=>{
+        const moved=await run(db,`UPDATE fiscal_documents SET status='transmitindo',last_sent_at=?,updated_at=?,
+          receipt=NULL,authority_code=NULL,authority_message=NULL WHERE company_id=? AND id=? AND status='nao_localizada' AND last_sent_at=?`,
+          lastSent,lastSent,company.id,id,row.last_sent_at)
+        if (!moved.changes) conflict('Consulte a situação atual antes de reenviar a nota.')
+        await audit(db,company.id,user.id,'Reenvio do mesmo XML assinado à SEFAZ',id)
+      })
+      await transmitSigned(ctx,{...row,last_sent_at:lastSent},options)
+    }
     return root+'?aba=documentos&salvo'
   }
   const model=select(form,'model',models)
   const environment=select(form,'environment',environments)
   if (environment==='producao' && form.get('confirm_production')!=='1') bad('Confirme o envio em produção antes de transmitir.')
-  if (expiredCertificate(settings)) conflict('O certificado A1 está vencido. Substitua e sincronize antes de emitir.')
-  if (!settings.profile.certificate_valid_until) {
-    try { inspectCompanyCertificate(settings.credentials,settings.profile.cnpj) }
-    catch (error) {
-      if (error instanceof DistributionError) conflict(error.message)
-      throw error
-    }
-  }
-  const token=settings.credentials['token_'+environment]
-  if (!canEmit(settings,model,environment)) conflict('Configure o token de emissão e, para NFC-e, o CSC deste ambiente.')
+  const pendingReason=issueMissing(settings,model,environment)
+  if (pendingReason) conflict(pendingReason)
+  const cert=certificateFor(settings,errors,true)
   const pending=await transaction(db,async()=>{
-    const latest=await one(db,'SELECT updated_at,synced_at FROM fiscal_settings WHERE company_id=?',company.id)
-    if (latest?.updated_at!==settings.updated_at||latest?.synced_at!==settings.synced_at) conflict('A configuração fiscal mudou. Reabra a venda.')
+    const latest=await one(db,'SELECT updated_at FROM fiscal_settings WHERE company_id=?',company.id)
+    if (latest?.updated_at!==settings.updated_at) conflict('A configuração fiscal mudou. Reabra a venda.')
     const sale=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=? AND closed_at IS NOT NULL',company.id,id)
     if (!sale) missing()
     const existing=await one(db,'SELECT * FROM fiscal_documents WHERE company_id=? AND cart_id=? AND environment=?',company.id,id,environment)
-    if (existing && (!retryable(existing.status) || existing.model!==model || existing.issuer!==settings.profile.cnpj))
+    if (existing && (!existing.sefaz_key||!retryable(existing.status)||existing.model!==model||existing.issuer!==settings.profile.cnpj||existing.sefaz_uf!==settings.profile.uf))
       conflict('A venda já tem documento neste ambiente. Consulte a referência existente antes de tentar emitir novamente.')
     const items=await all(db,`SELECT s.quantity,s.unit_price,s.discount,p.label,p.sku,f.profile AS tax,g.item_type,g.gtin
       FROM sales s JOIN sales_cart_items p ON p.company_id=s.company_id AND p.cart_id=s.cart_id AND p.product_id=s.product_id AND p.removed_at IS NULL
@@ -497,39 +493,63 @@ export async function fiscalAction(ctx,path,id,errors) {
     const number=existing?.number ?? Math.max(seq.last+1,profile['numero_'+model+'_'+environment])
     if (number>999999999) conflict('A numeração da série chegou ao limite.')
     const payload=invoicePayload(form,sale,items,profile,model,environment,series,number,errors)
+    const prepared=await prepareInvoice(payload,profile,settings.credentials,cert,model,environment,bad)
     const reference=existing?.reference ?? 'orlevet-'+randomBytes(16).toString('hex')
     const now=Date.now()
+    const data=[prepared.key,profile.uf,prepared.signed,prepared.digest,prepared.lot,now]
+    let rowId
     if (existing) {
-      await run(db,'UPDATE fiscal_documents SET status=?,authority_code=NULL,authority_message=NULL,updated_at=? WHERE company_id=? AND id=?',
-        'transmitindo',now,company.id,existing.id)
-      await audit(db,company.id,user.id,'Nova tentativa com a mesma referência fiscal',existing.id)
-      return {id:existing.id,reference,issuer:profile.cnpj,model,environment,number,series,payload}
+      rowId=existing.id
+      await run(db,`UPDATE fiscal_documents SET status='transmitindo',authority_code=NULL,authority_message=NULL,updated_at=?,
+        sefaz_key=?,sefaz_uf=?,signed_xml=?,digest=?,lot=?,last_sent_at=?,receipt=NULL WHERE company_id=? AND id=?`,now,...data,company.id,rowId)
+      await audit(db,company.id,user.id,'Nota corrigida e assinada para nova transmissão direta',rowId)
+    } else {
+      rowId=await insertId(db,`INSERT INTO fiscal_documents(company_id,cart_id,model,environment,issuer,series,number,reference,
+        status,created_at,updated_at,sefaz_key,sefaz_uf,signed_xml,digest,lot,last_sent_at)
+        VALUES (?,?,?,?,?,?,?,?,'transmitindo',?,?,?,?,?,?,?,?)`,company.id,id,model,environment,profile.cnpj,series,number,reference,now,now,...data)
+      await audit(db,company.id,user.id,'Transmissão direta à SEFAZ solicitada',rowId)
     }
-    const rowId=await insertId(db,`INSERT INTO fiscal_documents(company_id,cart_id,model,environment,issuer,series,number,reference,status,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,company.id,id,model,environment,profile.cnpj,series,number,reference,'transmitindo',now,now)
-    await audit(db,company.id,user.id,'Transmissão fiscal solicitada',rowId)
-    return {id:rowId,reference,issuer:profile.cnpj,model,environment,number,series,payload}
+    return {id:rowId,sefaz_key:prepared.key,sefaz_uf:profile.uf,signed_xml:prepared.signed,digest:prepared.digest,lot:prepared.lot,last_sent_at:now}
   })
-  try {
-    const response=await fiscalProvider.emit(environment,token,model,pending.reference,pending.payload)
-    if (!await updateDocument(ctx,pending,response)) throw new FiscalProviderError(502)
-  } catch(error) {
-    if (error instanceof FiscalProviderError && error.result && await updateDocument(ctx,pending,error.result))
-      return root+'/venda/'+id+'?salvo'
-    const status=error instanceof FiscalProviderError&&[400,401,403,422].includes(error.statusCode)?'rejeitado':'indeterminado'
-    await run(db,'UPDATE fiscal_documents SET status=?,updated_at=? WHERE company_id=? AND id=? AND status=?',status,Date.now(),company.id,pending.id,'transmitindo')
-  }
+  await transmitSigned(ctx,pending,{key:pending.sefaz_key,uf:pending.sefaz_uf,model,environment,cert})
   return root+'/venda/'+id+'?salvo'
+}
+
+export async function checkFiscalService(ctx,errors) {
+  const settings=await loadSettings(ctx)
+  const model=errors.select(ctx.form,'model',models)
+  const environment=errors.select(ctx.form,'environment',environments)
+  const uf=settings?.profile.uf
+  if (!authorityFor(uf,model,environment)) errors.conflict('Configure a UF do emitente antes de consultar o serviço.')
+  const cert=certificateFor(settings,errors)
+  try {
+    const result=await ctx.sefaz.status({model,environment,uf,cert})
+    return {model,environment,code:result.code,message:result.message}
+  } catch {
+    errors.conflict('A conexão com o autorizador não foi confirmada. Confira a disponibilidade da SEFAZ e o certificado A1.')
+  }
 }
 
 export async function fiscalDownload(ctx,id,kind,errors) {
   const row=await one(ctx.db,'SELECT * FROM fiscal_documents WHERE company_id=? AND id=?',ctx.company.id,id)
-  const path=row&&(kind==='xml'?row.xml_path:row.danfe_path)
-  if (!path || !row.access_key) errors.missing()
+  if (!row?.access_key||kind==='danfe'&&row.status==='cancelado') errors.missing()
+  const name=names[row.model]+'-'+row.series+'-'+row.number+(kind==='xml'?'.xml':'.pdf')
+  const type=kind==='xml'?'application/xml':'application/pdf'
+  if (row.sefaz_key) {
+    if (!row.authorized_xml) errors.missing()
+    if (kind==='xml') return {blob:row.authorized_xml,name,type}
+    try {
+      const { DANFCe, DANFe }=await import('node-sped-pdf')
+      const render=row.model==='nfce'?DANFCe:DANFe
+      const blob=await render({xml:row.authorized_xml,creditos:false})
+      return {blob,name,type}
+    } catch { errors.conflict('O DANFE não pôde ser gerado. O XML autorizado está disponível para download.') }
+  }
+  const path=kind==='xml'?row.xml_path:row.danfe_path
+  if (!path) errors.missing()
   const settings=await loadSettings(ctx)
   const token=settings?.credentials['token_'+row.environment]
-  if (!token) errors.conflict('Token indisponível para baixar o documento.')
+  if (!token) errors.conflict('O token histórico do emissor anterior não está disponível para baixar o arquivo.')
   const blob=await ctx.fiscalProvider.download(row.environment,token,path).catch(()=>errors.conflict('Arquivo fiscal temporariamente indisponível.'))
-  return {blob,name:names[row.model]+'-'+row.series+'-'+row.number+(kind==='xml'?'.xml':'.pdf'),
-    type:kind==='xml'?'application/xml':'application/pdf'}
+  return {blob,name,type}
 }

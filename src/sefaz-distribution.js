@@ -11,11 +11,11 @@ const portal='http://www.portalfiscal.inf.br/nfe'
 const service=portal+'/wsdl/NFeDistribuicaoDFe'
 const soap='http://www.w3.org/2003/05/soap-envelope'
 const endpoint='https://www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx'
-const ufCodes={RO:'11',AC:'12',AM:'13',RR:'14',PA:'15',AP:'16',TO:'17',MA:'21',PI:'22',CE:'23',RN:'24',PB:'25',PE:'26',AL:'27',SE:'28',BA:'29',
+export const ufCodes={RO:'11',AC:'12',AM:'13',RR:'14',PA:'15',AP:'16',TO:'17',MA:'21',PI:'22',CE:'23',RN:'24',PB:'25',PE:'26',AL:'27',SE:'28',BA:'29',
   MG:'31',ES:'32',RJ:'33',SP:'35',PR:'41',SC:'42',RS:'43',MS:'50',MT:'51',GO:'52',DF:'53'}
 const utf8=new TextDecoder('utf-8',{fatal:true})
 const roots=readFileSync(new URL('./trust/icp-brasil-root.pem',import.meta.url),'utf8')
-const clientCa=[...getCACertificates('default'),roots]
+export const sefazClientCa=[...getCACertificates('default'),roots]
 
 export class DistributionError extends Error {
   constructor(message,code) {
@@ -115,11 +115,11 @@ export function decodeInvoice(bytes) {
   catch { throw new DistributionError('Envie o XML da NF-e codificado em UTF-8.') }
 }
 
-export function inspectCompanyCertificate(credentials,cnpj,now=Date.now()) {
+export function inspectCompanyCertificate(credentials,cnpj,now=Date.now(),forSigning=false) {
   if (!credentials?.pfx||typeof credentials.pfx_password!=='string')
     throw new DistributionError('Cadastre um certificado digital A1 e a senha em Central fiscal → Certificado.')
   const pfx=Buffer.from(credentials.pfx,'base64')
-  let holder,leaf
+  let holder,leaf,signingKey
   try {
     const {asn1,pki}=forge
     const bundle=forge.pkcs12.pkcs12FromAsn1(asn1.fromDer(forge.util.createBuffer(pfx)),true,credentials.pfx_password)
@@ -128,6 +128,7 @@ export function inspectCompanyCertificate(credentials,cnpj,now=Date.now()) {
     const key=keys.length===1?keys[0].key:null
     leaf=key?.n&&certs.find(({cert})=>cert.publicKey.n?.compareTo(key.n)===0&&cert.publicKey.e?.compareTo(key.e)===0)?.cert
     if (!leaf) throw new Error()
+    if (forSigning) signingKey=pki.privateKeyToPem(key)
     const san=leaf.getExtension({id:'2.5.29.17'})
     const names=san?asn1.fromDer(san.value).value:[]
     const company=names.find(name=>{
@@ -141,15 +142,16 @@ export function inspectCompanyCertificate(credentials,cnpj,now=Date.now()) {
     throw new DistributionError('Não foi possível abrir o certificado A1. Confira o PFX/P12 e a senha.')
   }
   if (!/^\d{14}$/.test(cnpj)||holder!==cnpj)
-    throw new DistributionError('Use o e-CNPJ A1 com o mesmo CNPJ completo do destinatário cadastrado na Central fiscal.')
+    throw new DistributionError('Use o e-CNPJ A1 com o mesmo CNPJ completo cadastrado na Central fiscal.')
   if (now<+leaf.validity.notBefore||now>+leaf.validity.notAfter)
     throw new DistributionError('O certificado digital da empresa está fora do período de validade.')
-  return {pfx,passphrase:credentials.pfx_password,validUntil:+leaf.validity.notAfter}
+  return {pfx,passphrase:credentials.pfx_password,validUntil:+leaf.validity.notAfter,
+    ...(forSigning?{signingKey,certificate:forge.pki.certificateToPem(leaf)}:{})}
 }
 
 function exchange(payload,cert) {
   return new Promise((resolve,reject)=>{
-    const req=request(endpoint,{method:'POST',agent:false,pfx:cert.pfx,passphrase:cert.passphrase,ca:clientCa,minVersion:'TLSv1.2',
+    const req=request(endpoint,{method:'POST',agent:false,pfx:cert.pfx,passphrase:cert.passphrase,ca:sefazClientCa,minVersion:'TLSv1.2',
       signal:AbortSignal.timeout(14000),headers:{'Content-Type':'application/soap+xml; charset=utf-8; action="'+service+'/nfeDistDFeInteresse"',
         'Content-Length':Buffer.byteLength(payload)}},async response=>{
       try {

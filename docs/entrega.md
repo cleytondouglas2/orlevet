@@ -7,7 +7,7 @@
 | Clínica | Central veterinária com abas de agenda, internações, medicações, prontuários e vacinação. Inclui sinais vitais, alertas, reforços, autoria clínica e carteira digital em PDF assinada com e-CPF A1 | Emissão de receitas assinadas, anexos, odontograma, nutrição e formulários por especialidade |
 | Especialidades | Filas de banho e tosa, exames, internação e hotel ou creche. Inclui leitos e vagas, etapas, histórico e boletins compartilhados | Anestesia, cirurgia, laboratório integrado, laudos digitais, protocolos terapêuticos e reservas antecipadas de hospedagem |
 | Loja e PDV | Catálogo com publicação por mercadoria, pedidos para retirada, cobrança no PDV, baixa de estoque no pagamento, retirada registrada, caixa autorizado e descontos por aprovação | Carrinho de múltiplos produtos no portal, reserva de estoque, checkout online, delivery, trocas, estornos e fidelidade |
-| Financeiro | Fluxo realizado, contas a pagar e receber, vencimentos, liquidação vinculada ao caixa, PDV com meios de pagamento registrados e emissão de NF-e e NFC-e via Focus | Parcelamento, conciliação bancária e de cartões, DRE, pagamentos online e NFS-e |
+| Financeiro | Fluxo realizado, contas a pagar e receber, vencimentos, liquidação vinculada ao caixa, PDV com meios de pagamento registrados e emissão direta de NF-e e NFC-e na SEFAZ | Parcelamento, conciliação bancária e de cartões, DRE, pagamentos online e NFS-e |
 | Tutor | Solicitação de horário, agenda com remarcações, acompanhamento de pedidos, download da carteira de vacinação assinada, peso e atualizações liberadas | Consentimentos assinados, chat, vídeo, notificações push, orçamentos e pagamentos pelo portal |
 | Inteligência | Radar com filas reais, previsão de vendas ou atendimentos e projeção de reposição a partir do histórico. Tico oferece ajuda contextual com áudio | Copiloto clínico, IA financeira conversacional, recepção multicanal, automações configuráveis, transcrição, base de conhecimento e agentes com aprovação |
 | Expansão | Publicação por empresa com logomarca, paleta e catálogo | Domínio próprio, telemedicina, táxi pet, planos, franquias, white label e API pública |
@@ -17,7 +17,7 @@
 
 | Serviço | Situação |
 | --- | --- |
-| NF-e e NFC-e | Fluxo implementado via Focus NFe. Cada empresa habilita credenciais, certificado A1, CSC e numeração, e homologa a emissão com seu perfil fiscal. |
+| NF-e e NFC-e | Emissão direta na SEFAZ com XML assinado, consulta por chave e download do XML autorizado e DANFE. Cada empresa configura o e-CNPJ A1, a numeração e os códigos exigidos pelo autorizador e homologa seu perfil fiscal. |
 | Pix, cartão, boleto e conciliação | O sistema registra meios manuais de pagamento. Recebimento online e conciliação exigem provedores e homologação. |
 | Mensagens e notificações | O portal exibe os estados e boletins. E-mail, WhatsApp, SMS e push dependem de credenciais e consentimento aplicável. |
 | Carteira de vacinação assinada | PDF com assinatura criptográfica via e-CPF A1 RSA e cadeia ICP-Brasil. Consulta de revogação em tempo real e carimbo de tempo de autoridade pendentes. |
