@@ -172,13 +172,17 @@
           message(live.text,true,live.url,live.label)
           poseFrame('sit')
           if (voice&&window.speechSynthesis&&window.SpeechSynthesisUtterance) {
-            stopAudio()
-            window.speechSynthesis.cancel()
-            const phrase=new SpeechSynthesisUtterance(live.text)
-            phrase.lang='pt-BR'
-            phrase.pitch=1.45
-            phrase.rate=.96
-            window.speechSynthesis.speak(phrase)
+            const localVoice=window.speechSynthesis.getVoices().find(candidate=>candidate.localService&&/^pt\b/i.test(candidate.lang))
+            if (localVoice) {
+              stopAudio()
+              window.speechSynthesis.cancel()
+              const phrase=new SpeechSynthesisUtterance(live.text)
+              phrase.voice=localVoice
+              phrase.lang=localVoice.lang
+              phrase.pitch=1.45
+              phrase.rate=.96
+              window.speechSynthesis.speak(phrase)
+            }
           }
           return
         } catch { message('Au! A consulta da empresa não abriu agora.',true,root+'/parceiro','Abrir Portal do Parceiro');return }
