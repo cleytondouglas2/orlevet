@@ -20,6 +20,7 @@
     const root=context.root||''
     let introClip='intro'
     let voice=false, audioRequest=0, poseTimer, introTimer, speech, pendingAnswer, pendingAudio, cachedAudio
+    let introPlayed=false
     const history=[]
     const api=(context.chatCsrf?root:'')+'/tico'
     function post(path,fields,signal) {
@@ -395,12 +396,19 @@
     launcher.addEventListener('click',()=>{
       if (!chat.hidden) return closeChat()
       openChat()
-      if (voice) speak(lastReply)
+      if (!introPlayed) {
+        introPlayed=true
+        stopAudio()
+        poseFrame('bark','sit',850)
+        // Start during the click, so Safari can play without waiting for the AI.
+        playClip('intro-bark',audioRequest)
+      } else if (voice) speak(lastReply)
     })
     widget.querySelector('[data-tico-close]').addEventListener('click',closeChat)
     widget.querySelector('[data-tico-welcome-dismiss]').addEventListener('click',()=>{welcome.hidden=true})
     widget.querySelector('[data-tico-intro-talk]').addEventListener('click',()=>{
       openChat(voiceControl)
+      introPlayed=true
       setVoice(true)
       speak({clip:introClip,text:intro})
     })

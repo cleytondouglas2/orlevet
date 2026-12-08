@@ -219,6 +219,9 @@ test('Tico voice clips support the byte ranges used by mobile audio players',asy
     assert.equal(file.headers.get('content-type'),'audio/mpeg',name)
     assert.ok(Number(file.headers.get('content-length'))>1000,name)
   }
+  const bark=await fetch(origin+'/assets/tico-audio/intro-bark.mp3',{headers:{Range:'bytes=0-31'}})
+  assert.equal(bark.status,206)
+  assert.equal(bark.headers.get('content-type'),'audio/mpeg')
   const url=origin+'/assets/tico-audio/intro.mp3'
   const full=await fetch(url)
   const clip=Buffer.from(await full.arrayBuffer())
