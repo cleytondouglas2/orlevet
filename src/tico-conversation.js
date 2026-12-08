@@ -139,6 +139,8 @@ function quickAnswer(ctx,question,intent) {
     return {text:'Au! Aqui é o Tico. Como posso te ajudar com a Orlevet?'}
   if (/^(?:(?:me )?conte|conta|pode contar|me diga) (?:uma )?piada(?: curta)? (?:sobre |de |com )?(?:um )?(?:cachorro|cao|cachorros)$/.test(q))
     return {text:'Au! Por que o cachorro virou DJ? Porque sabia dar play no latido!'}
+  if (/^(?:que|qual) nome (?:eu )?(?:posso dar|devo dar|voce sugere) (?:a|para|pra) (?:(?:um|uma|meu|minha|o|a) )?(?:cachorr[oa]|cao|cadela|gat[oa]|pet)(?: [a-z]+){0,2}$/.test(q))
+    return {text:'Au! Que tal Nino, Pipoca ou Bento? Se o seu pet é preto, Ônix ou Sombra também combinam.',petName:true}
   if (ctx.company||unrelatedToGuide(q)) return null
   if (/\b(?:nfs e|nfse|notas? (?:fisca(?:l|is) )?de servicos?)\b/.test(q))
     return {text:'Para notas de serviço (NFS-e), use o emissor aplicável à empresa. A Central Fiscal da Orlevet emite NF-e e NFC-e para vendas de mercadorias.'}
@@ -252,8 +254,9 @@ export function ticoConversation(engine) {
       }
       const {question,history}=conversationHistory(form,bad)
       const intent=scopedIntent(question,history)
+      const direct=quickAnswer(ctx,question,intent)
       const medical=medicalAnswer(normalize(question))
-      const reply=medical?{text:medical}:quickAnswer(ctx,question,intent)||await trustedReadout(ctx,intent)
+      const reply=medical&&!direct?.petName?{text:medical}:direct||await trustedReadout(ctx,intent)
       let text=reply?.text
       if (!text) {
         try {

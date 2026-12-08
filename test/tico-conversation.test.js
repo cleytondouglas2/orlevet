@@ -121,6 +121,7 @@ test('Tico answers the reported questions and plan FAQs even without its AI runt
   for (const [q,expected] of [
     ['Qual seu nome?',/Meu nome é Tico/],
     ['Me conte uma piada curta sobre cachorro',/latido/],
+    ['Que nome posso dar a um cachorro preto?',/Ônix/],
     ['Como funciona a carteira de vacinação digital?',/carteira de vacinação pode ser compartilhada/],
     ['Emite nota fiscal ?',/NF-e e NFC-e.*Pet Shop e Completo/],
     ['Emite nota fiscal de serviço?',/NFS-e.*emissor aplicável/],
