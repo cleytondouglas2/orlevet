@@ -1,5 +1,5 @@
-const CACHE = 'orlevet-public-v2'
-const assets = ['/assets/app.css?v=2','/assets/app.js?v=2','/assets/icon.svg','/assets/icon-192.png','/assets/icon-512.png','/assets/dog.jpg']
+const CACHE = 'orlevet-public-v3'
+const assets = ['/assets/app.css?v=3','/assets/app.js?v=3','/assets/icon.svg','/assets/icon-192.png','/assets/icon-512.png','/assets/dog.jpg']
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(assets)))
 })

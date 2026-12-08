@@ -6,11 +6,50 @@ document.querySelector('.theme-toggle')?.addEventListener('click', () => {
 })
 const workspace = document.querySelector('.workspace')
 const toggle = document.querySelector('.nav-toggle')
-toggle?.addEventListener('click', () => {
-  const mobile = matchMedia('(max-width: 760px)').matches
-  const isOpen = workspace.classList.toggle(mobile ? 'menu-open' : 'collapsed')
-  toggle.setAttribute('aria-expanded', String(mobile ? isOpen : !isOpen))
-})
+const mobileNavigation = matchMedia('(max-width: 760px)')
+const sidebar = document.querySelector('#sidebar')
+const main = document.querySelector('.workspace-main')
+function syncNavigation() {
+  const mobile = mobileNavigation.matches
+  const open = mobile ? workspace.classList.contains('menu-open') : !workspace.classList.contains('collapsed')
+  const label = mobile ? (open ? 'Fechar menu' : 'Abrir menu') : (open ? 'Recolher menu' : 'Expandir menu')
+  toggle.setAttribute('aria-expanded', String(open))
+  toggle.setAttribute('aria-label', label)
+  toggle.title = label
+  sidebar.inert = mobile && !open
+  main.inert = mobile && open
+}
+function closeMobileNavigation() {
+  if (!workspace?.classList.contains('menu-open')) return
+  workspace.classList.remove('menu-open')
+  toggle.focus()
+  syncNavigation()
+}
+if (toggle && sidebar && main) {
+  toggle.addEventListener('click', () => {
+    if (!mobileNavigation.matches) {
+      workspace.classList.toggle('collapsed')
+      syncNavigation()
+    } else if (workspace.classList.contains('menu-open')) {
+      closeMobileNavigation()
+    } else {
+      workspace.classList.add('menu-open')
+      syncNavigation()
+      const current = sidebar.querySelector('nav a[aria-current="page"]') || sidebar.querySelector('nav a')
+      current?.focus()
+    }
+  })
+  workspace.querySelector('.menu-scrim')?.addEventListener('click', () => closeMobileNavigation())
+  mobileNavigation.addEventListener('change', () => {
+    workspace.classList.remove('menu-open')
+    if (mobileNavigation.matches && sidebar.contains(document.activeElement)) toggle.focus()
+    syncNavigation()
+  })
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeMobileNavigation()
+  })
+  syncNavigation()
+}
 const search = document.querySelector('#quick-search')
 const input = document.querySelector('#quick-input')
 const results = document.querySelector('#quick-results')
@@ -29,6 +68,7 @@ function filterPages() {
 }
 function openSearch() {
   if (!search || search.open) return
+  closeMobileNavigation()
   search.showModal()
   filterPages()
   input.focus()

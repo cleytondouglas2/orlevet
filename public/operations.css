@@ -9,8 +9,6 @@
   --ops-blue:#bbd3ff;--ops-blue-soft:#2e3d62;--ops-amber:#ffd096;--ops-amber-soft:#513a29}
 .tenant-workspace :is(h1,h2,h3){font-family:var(--ops-display)}
 .tenant-workspace .sidebar{background:var(--ops-dark);border-color:var(--ops-line);color:var(--ops-on-dark);padding:20px 13px 12px}
-.tenant-workspace .sidebar .brand{color:var(--ops-on-dark);margin-bottom:23px}
-.tenant-workspace .wordmark>span{color:#c4aaff}
 .tenant-workspace .space-picker{background:var(--ops-panel);border-color:var(--ops-line);margin-bottom:21px}
 .tenant-workspace .space-picker small,.tenant-workspace .profile small{color:var(--ops-dim)}
 .tenant-workspace[style] .space-icon{color:#e8dcff;background:color-mix(in srgb,var(--tenant) 42%,var(--ops-panel))}
@@ -23,7 +21,6 @@
 .tenant-workspace .profile{border-color:var(--ops-line)}
 .tenant-workspace .profile .avatar{background:#4c3869;color:#f2e8ff}
 .tenant-workspace .profile .logout{color:var(--ops-dim);background:var(--ops-panel)}
-.tenant-workspace .topbar{min-height:61px}
 .tenant-workspace .content{padding-top:22px}
 .tenant-workspace .card{border-radius:16px}
 .tenant-workspace .section h2{font-size:1.15rem}
@@ -118,4 +115,3 @@
   .ops-bars.many-days .ops-bar:nth-child(even) small{visibility:hidden}}
 @media(prefers-reduced-motion:reduce){.ops-metric{transition:none}.ops-metric:hover{transform:none}}
 @media(min-width:761px){.tenant-workspace.collapsed .sidebar{padding-inline:8px}}
-@media(max-width:760px){.tenant-workspace .topbar{min-height:58px}.tenant-workspace:not(.menu-open) .sidebar{visibility:hidden}}

@@ -64,7 +64,7 @@ O PDF pode ser conferido em um leitor compatível ou no VALIDAR do ITI. A emiss�
 
 ## Interface e demonstração
 
-Use **Ctrl+K** ou **⌘+K** para buscar páginas do menu. O cabeçalho permite recolher a barra lateral ou trocar o tema. A instalação da PWA depende do suporte do navegador e de HTTPS. As informações privadas são carregadas via rede.
+Use **Ctrl+K** ou **⌘+K** para buscar páginas do menu. A marca **Orlevet** no cabeçalho volta ao início do espaço. O botão **Menu** recolhe a barra lateral no computador e abre a navegação no celular. No celular, toque fora do menu para fechar. A instalação da PWA depende do suporte do navegador e de HTTPS. As informações privadas são carregadas via rede.
 
 Em **Demonstração**, alterne entre **Ver superadmin** e **Ver painel da empresa** para testar a publicação do site. Use dados fictícios e endereços `@example.test`. As alterações ficam na base compartilhada da demonstração. Convites reais são gerados apenas no ambiente privado.
 

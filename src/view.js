@@ -24,7 +24,6 @@ const icons = {
   logout: '<path d="M10 17l5-5-5-5m5 5H3m9-8h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"/>',
   moon: '<path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
-  menu: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   spark: '<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/>',
   activity: '<path d="M2 13h5l3-8 4 14 3-6h5"/>',
   alert: '<path d="M12 3 2 20h20L12 3Zm0 6v4m0 3h.01"/>',
@@ -69,9 +68,9 @@ export function billingControl(ctx,root,appointment) {
 
 export function layout(title, inside, { publicPage = false, styles = [], scripts = [], assistant } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=2">
+  <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=3">
   ${styles.map(path=>`<link rel="stylesheet" href="${e(path)}">`).join('')}
-  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=2"></script>
+  ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=3"></script>
   ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}${ticoAssets}<title>${e(title)} · Orlevet</title></head><body>${inside}${ticoWidget(assistant)}</body></html>`
 }
 
@@ -100,9 +99,10 @@ export function shell(ctx, title, content, assets) {
   const vetSpace=clinical&&(path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
   const section=assets?.clinicalSection||(path.startsWith(root+'/prontuario/')?'prontuarios':null)
   const layoutAssets={...assets,assistant:ticoContext(ctx,Boolean(vetSpace)),
-    styles:[...(operational?['/assets/operations.css']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[])],
+    styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[])],
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
+  const home=vetSpace?vetRoot:company?root:base+(user.superadmin?'/admin':'/espacos')
   const nav = company?.role === 'tutor'
     ? `<div class="nav-group"><span class="group-label">MEU PORTAL</span>
         ${navItem('Meus animais','paw',root,ctx)}
@@ -137,7 +137,12 @@ export function shell(ctx, title, content, assets) {
         ? `<div class="nav-group"><span class="group-label">PLATAFORMA</span>${navItem('Empresas','building',base+'/admin',ctx)}${navItem('Auditoria','shield',base+'/auditoria',ctx)}</div>`
         : navItem('Meus espaços','building',base+'/espacos',ctx)
   return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace${operational?' tenant-workspace':''}${vetSpace?' veterinary-workspace':''}" ${company?`style="--tenant:${e(company.color)}"`:''}>
-    <aside class="sidebar" id="sidebar"><a class="brand" href="${vetSpace?e(vetRoot):operational?e(root):base||'/'}">${brand}</a>
+    <header class="topbar"><div class="toolbar topbar-leading">
+      <button class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir menu" title="Abrir menu">
+        <span class="nav-glyph" aria-hidden="true"><i></i><i></i><i></i></span><span class="nav-caption">Menu</span></button>
+      <a class="brand topbar-brand" href="${e(home)}" aria-label="Orlevet, início">${brand}</a></div>
+    <div class="toolbar topbar-tools">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria?aba=medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search aria-label="Buscar páginas">${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
+    <aside class="sidebar" id="sidebar">
     <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(vetSpace?'activity':company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(vetSpace?'Área clínica':company?.kind || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
     <nav aria-label="Menu principal">${nav}</nav>
     <div class="sidebar-bottom">${vetSpace?navItem('Painel da empresa','building',root+'/operacao',ctx):''}${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
@@ -145,9 +150,8 @@ export function shell(ctx, title, content, assets) {
       <div class="profile"><span class="avatar">${monogram(user.name)}</span><div><strong>${e(user.name)}</strong><small>${e(vetSpace?'CRMV '+company.crmv:({owner:'Administrador',staff:'Equipe',tutor:'Tutor'})[company?.role] || (user.superadmin?'Superadministrador':'Minha conta'))}</small></div>
       <form action="${base}/sair" method="post">${csrf(ctx)}<button class="icon-button logout" aria-label="Sair" title="Sair">${icon('logout')}</button></form></div>
     </div></aside>
-    <div class="workspace-main"><header class="topbar"><div class="toolbar"><button class="icon-button nav-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Alternar menu">${icon('menu')}</button><span class="crumb">${e(company?.name || 'Orlevet')} ${icon('chevron')} <strong>${e(title)}</strong></span></div>
-    <div class="toolbar">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria?aba=medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search>${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
-    <main id="main" class="content">${ctx.demo?`<div class="demo-label"><span><i></i> Modo demonstração · dados fictícios</span><div class="demo-actions"><a href="${ctx.base+(user.superadmin?'/como-empresa':'/como-admin')}">${user.superadmin?'Ver painel da empresa':'Ver superadmin'} ${icon('diagonal')}</a><a href="/">Acessar minha conta ${icon('diagonal')}</a></div></div>`:''}${content}<footer>Orlevet <span>${vetSpace?'Central veterinária':'Gestão veterinária e pet shop'}</span></footer></main></div>
+    <div class="menu-scrim" aria-hidden="true"></div>
+    <div class="workspace-main"><main id="main" class="content">${ctx.demo?`<div class="demo-label"><span><i></i> Modo demonstração · dados fictícios</span><div class="demo-actions"><a href="${ctx.base+(user.superadmin?'/como-empresa':'/como-admin')}">${user.superadmin?'Ver painel da empresa':'Ver superadmin'} ${icon('diagonal')}</a><a href="/">Acessar minha conta ${icon('diagonal')}</a></div></div>`:''}${content}<footer>Orlevet <span>${vetSpace?'Central veterinária':'Gestão veterinária e pet shop'}</span></footer></main></div>
     <dialog id="quick-search"><form method="dialog"><button class="icon-button" aria-label="Fechar busca">×</button></form><label class="field"><span>Buscar páginas</span><input type="search" placeholder="Ex.: agenda, tutores…" id="quick-input"></label><div id="quick-results"></div></dialog>
   </div>`,layoutAssets)
 }
