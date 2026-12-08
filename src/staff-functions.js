@@ -42,6 +42,7 @@ const careCase=/^cuidados\/atendimento\/\d+(?:\/(?:avancar|anotar|cancelar))?$/
 export function allowsCompanyRoute(company,path,area) {
   if (company.role!=='staff'||path===''||path==='logo') return true
   const code=functionOf(company)
+  if (/^tico\/(conversa|voz)$/.test(path)) return functionChoices(company).includes(code)&&(code!=='veterinary'||isClinicalOperator(company))
   if (code==='reception') {
     return ['operacao','operacao/ao-vivo','parceiro','mobilidade','agenda','solicitacoes','pacientes','tutores','pdv','vendas','pedidos','whatsapp','automacoes'].some(prefix=>at(path,prefix))||
       (company.reviewer_id&&at(path,'retaguarda'))||patientAdministrative.test(path)

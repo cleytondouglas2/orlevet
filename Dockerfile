@@ -1,7 +1,16 @@
+FROM node:24-bookworm-slim AS tico-runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/install-tico-runtime.sh /usr/local/bin/install-tico-runtime
+RUN sh /usr/local/bin/install-tico-runtime /opt/tico
+
 FROM node:24-bookworm-slim
-ENV NODE_ENV=production PORT=3000 DATABASE_PATH=/app/data/orlevet.sqlite
+ENV NODE_ENV=production PORT=3000 DATABASE_PATH=/app/data/orlevet.sqlite TICO_RUNTIME_ROOT=/opt/tico
 WORKDIR /app
-RUN mkdir -p /app/data && chown node:node /app/data
+RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/data && chown node:node /app/data
+COPY --from=tico-runtime /opt/tico /opt/tico
 COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY --chown=node:node src ./src

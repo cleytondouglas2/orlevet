@@ -37,6 +37,7 @@
 .tico-next{margin-top:5px}
 .tico-message{padding:7px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;border-top:1px solid #f1e9f8}
 .tico-audio-status{grid-column:1/-1;padding:3px 5px;color:#792b20;font-size:.74rem}
+.tico-audio-status[data-tico-thinking]{color:#543490}
 .tico-message input {width:100%;min-width:0;min-height:35px;background:#fff;border:1px solid #d9cfe8;border-radius:7px;color:#251a37;padding:6px}
 .tico-message button,.tico-welcome button[data-tico-intro-talk]{background:#503391;border:0;color:white;border-radius:7px;padding:4px 8px;font-size:.76rem;font-weight:680}
 .tico-welcome{width:min(245px,calc(100vw - 27px));padding:8px 10px;font-size:.79rem}

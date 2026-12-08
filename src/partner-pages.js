@@ -8,7 +8,7 @@ import { benchmarkData, referralData } from './partner-network.js'
 import { companyPets, journeys, liveOperation, recoveryData, waitlistData, tutorClient } from './partner-care.js'
 import { cash, costing, isVet, localDay, matchingCarts, moneyAlerts, partnerRoot, recentCarts, simulate, stockData } from './partner-finance.js'
 
-export const partnerAssets={styles:['/assets/partner.css?v=1'],scripts:['/assets/partner.js?v=1']}
+export const partnerAssets={styles:['/assets/partner.css?v=1'],scripts:['/assets/partner.js?v=2']}
 export const hidden=(key,value)=>`<input type="hidden" name="${e(key)}" value="${e(value)}">`
 export const money=cents=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 export const optionList=(rows,format)=>rows.map(row=>[row.id,format(row)])
@@ -273,12 +273,11 @@ async function recoveryPage(ctx,services) {
 }
 
 function copilotPage(ctx) {
-  return panel('Pergunte sobre a operação',`<form class="partner-form" data-partner-copilot="${partnerRoot(ctx)}/tico">
-    ${input('Sua pergunta','q',{max:180,placeholder:'Quais horários estão atrasados hoje?'})}${button('Perguntar ao Tico','paw')}</form>
-    <div class="partner-copilot-result" aria-live="polite"></div>
+  return panel('Pergunte sobre a operação',`<form class="partner-form" data-partner-copilot>
+    ${input('Sua pergunta','q',{max:450,placeholder:'Quais horários estão atrasados hoje?'})}${button('Perguntar ao Tico','paw')}</form>
     <div class="partner-actions">${['Resumo de hoje','Horários para encaixe',...(cash(ctx)&&retailModule(ctx.company)?['Mostrar Pix','Lotes perto do vencimento']:[]),'Preparar mensagem de retorno'].map(q=>
       `<button class="button secondary" type="button" data-partner-question="${e(q)}">${e(q)}</button>`).join('')}</div>`,
-    'O Tico consulta a operação da sua empresa. Ele abre as fontes e prepara rascunhos para sua equipe revisar.')
+    'Converse com o Tico sobre a operação. Ative o áudio no assistente para ouvir as respostas.')
 }
 
 const sectionPage={visao:overview,agenda:agendaPage,caixa:financePage,estoque:stockPage,margem:marginPage,simulador:simulationPage,

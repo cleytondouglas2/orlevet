@@ -30,7 +30,9 @@ Os testes levantam um servidor temporário e usam bancos isolados em memória. A
 
 As falas do Tico foram sintetizadas localmente em português brasileiro com Chatterbox Multilingual, usando a referência de timbre original do personagem. As gravações usam pausas mais suaves, variação de entonação e os textos do catálogo em `src/catalog/tico-voice.json`. A reprodução começa pelo botão **Ouvir o Tico**. [Modelo Chatterbox Multilingual](https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX)
 
-Para ler respostas que consultam dados da empresa, o navegador usa uma voz local em português brasileiro, quando disponível. Nos demais dispositivos, o Tico avisa por áudio que os dados estão na conversa.
+Na janela do Tico, perguntas livres passam pelo modelo local LFM2.5-350M, e a leitura das respostas é criada com Piper em português brasileiro. A voz do aparelho pode assumir a leitura se a síntese do servidor falhar. Toque em **Ouvir resposta** para repetir uma fala. O navegador conserva as mensagens recentes enquanto a página está aberta. A Orlevet mantém em memória os textos autorizados para gerar áudio por até 15 minutos. As consultas numéricas usam dados da empresa e permissões verificadas pelo servidor.
+
+A imagem Docker inclui os modelos com versões e somas de verificação fixas. Em desenvolvimento Linux x86-64, execute `sh scripts/install-tico-runtime.sh /caminho/do/tico` e defina `TICO_RUNTIME_ROOT` para esse caminho. O modelo de conversa está sujeito aos termos de uso comercial da licença LFM. [Licença do modelo](https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/blob/657e078c94084481950a2d555a941481f715536b/LICENSE)
 
 Os truques usam trechos editados de gravações com licença CC0.
 

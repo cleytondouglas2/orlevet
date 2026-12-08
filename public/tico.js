@@ -9,6 +9,7 @@
     const voiceControl=widget.querySelector('[data-tico-voice]')
     const audio=widget.querySelector('[data-tico-audio]')
     const audioStatus=widget.querySelector('[data-tico-audio-status]')
+    const thinking=widget.querySelector('[data-tico-thinking]')
     const log=widget.querySelector('[data-tico-log]')
     const input=widget.querySelector('[name=question]')
     const topicsBox=widget.querySelector('[data-tico-topics]')
@@ -18,67 +19,74 @@
       scratch:'/assets/tico-scratch.webp',bark:'/assets/tico-bark.webp'}
     const root=context.root||''
     let introClip='intro'
-    let voice=false, audioRequest=0, poseTimer, introTimer, speech, pendingAnswer
+    let voice=false, audioRequest=0, poseTimer, introTimer, speech, pendingAnswer, pendingAudio, cachedAudio
+    const history=[]
+    const api=(context.chatCsrf?root:'')+'/tico'
+    function post(path,fields,signal) {
+      return fetch(api+'/'+path,{method:'POST',signal,body:new URLSearchParams({
+        ...(context.chatCsrf?{csrf:context.chatCsrf}:{}),...fields
+      })})
+    }
     let topics=[]
-    const topic=(clip,label,regex,route)=>({clip,label,regex,route})
-    const account=topic('sign-in','Entrar',/entr|log|conta|senha|convite|acess/,'/login')
-    const visits=topic('visits','Visitas conectadas',/qr|check.?in|chegada|totem|chamada|etiqueta/,root+'/mobilidade')
-    const calendar=(label,href)=>topic('calendar',label,/agend|horario|reserv|remarc|consulta|marcar/,href)
+    const topic=(clip,label,route)=>({clip,label,route})
+    const account=topic('sign-in','Entrar','/login')
+    const visits=topic('visits','Visitas conectadas',root+'/mobilidade')
+    const calendar=(label,href)=>topic('calendar',label,href)
 
     if (context.kind==='veterinary') {
       introClip='intro-vet'
       const vet=root+'/veterinaria?aba='
       topics=[visits,
         calendar('Agenda clínica',vet+'agenda'),
-        topic('vet-records','Prontuários',/pacient|pet|animal|tutor|prontuar/,vet+'prontuarios'),
-        topic('vet-hospital','Internações',/intern|leito|alta/,vet+'internacoes'),
-        topic('vet-medication','Horários de medicação',/medic|dose|vermif/,vet+'medicacoes'),
-        topic('vet-vaccines','Vacinação',/vacin|reforc|carteira/,vet+'vacinas'),
-        topic('vet-tests','Exames',/exame|laborator|amostra/,root+'/cuidados?area=lab')
+        topic('vet-records','Prontuários',vet+'prontuarios'),
+        topic('vet-hospital','Internações',vet+'internacoes'),
+        topic('vet-medication','Horários de medicação',vet+'medicacoes'),
+        topic('vet-vaccines','Vacinação',vet+'vacinas'),
+        topic('vet-tests','Exames',root+'/cuidados?area=lab')
       ]
     } else if (context.kind==='department') {
       const grooming=context.department==='grooming'
       introClip=grooming?'intro-grooming':'intro-boarding'
       topics=[visits,
-        topic('department',grooming?'Banho e tosa':'Hotelzinho e creche',/pet|banho|tosa|hotel|creche|hosped|etapa/,root+'/cuidados?area='+context.department),
+        topic('department',grooming?'Banho e tosa':'Hotelzinho e creche',root+'/cuidados?area='+context.department),
         calendar('Agenda do setor',root+'/agenda'),
-        topic('requests','Solicitações de agenda',/solicit|pedido/,root+'/solicitacoes')
+        topic('requests','Solicitações de agenda',root+'/solicitacoes')
       ]
     } else if (context.kind==='workspace') {
       introClip=context.duty==='reception'?'intro-reception':context.retail?'intro-workspace':'intro-clinic'
       topics=[visits,
-        topic(context.retail?'agenda':'calendar','Organizar a agenda',/agend|horario|reserv|remarc|consulta|marcar/,root+'/agenda'),
-        topic('patients','Encontrar pacientes',/pacient|pet|animal|tutor|prontuar/,root+'/pacientes')
+        topic(context.retail?'agenda':'calendar','Organizar a agenda',root+'/agenda'),
+        topic('patients','Encontrar pacientes',root+'/pacientes')
       ]
       if (context.retail) topics.push(
-        topic('cash','Abrir ou fechar caixa',/fech|troco|caix|permiss|autoriz/,root+'/pdv/caixa'),
-        topic('pdv','Lançar venda no PDV',/pdv|vend|itens|carrinh|pagament/,root+'/pdv')
+        topic('cash','Abrir ou fechar caixa',root+'/pdv/caixa'),
+        topic('pdv','Lançar venda no PDV',root+'/pdv')
       )
       if (context.role==='owner') {
-        if (context.retail) topics.push(topic('stock','Consultar estoque',/estoqu|produt|racao|mercadoria|sku|ncm|cest|barcode|codig/,root+'/estoque'))
-        if (context.retail&&!context.demo) topics.push(topic('invoices','Emitir nota fiscal',/nota|fisc|nf-e|nfc|cfop|cst|csosn/,root+'/fiscal'))
-        if (context.subscription) topics.push(topic('subscription','Minha assinatura',/assina|mensal|plano|renov/,root+'/assinatura'))
-        topics.push(topic('team','Equipe e acessos',/equipe|operador|funcionari/,root+'/equipe'))
+        if (context.retail) topics.push(topic('stock','Consultar estoque',root+'/estoque'))
+        if (context.retail&&!context.demo) topics.push(topic('invoices','Emitir nota fiscal',root+'/fiscal'))
+        if (context.subscription) topics.push(topic('subscription','Minha assinatura',root+'/assinatura'))
+        topics.push(topic('team','Equipe e acessos',root+'/equipe'))
       }
-      if (context.retail&&(context.role==='owner'||context.review)) topics.push(topic('discount','Aprovar desconto',/descont|retaguarda/,root+'/retaguarda'))
+      if (context.retail&&(context.role==='owner'||context.review)) topics.push(topic('discount','Aprovar desconto',root+'/retaguarda'))
     } else if (context.kind==='site') {
       introClip='intro-site'
       topics=[account]
-      if (context.services) topics.unshift(topic('services','Ver serviços',/servic|banho|consulta|tosa|vacina/,'#servicos'))
-      if (context.contact) topics.push(topic('contact','Ver contato',/contat|endere|telefon|ligar/,'#contato'))
+      if (context.services) topics.unshift(topic('services','Ver serviços','#servicos'))
+      if (context.contact) topics.push(topic('contact','Ver contato','#contato'))
     } else if (context.kind==='tutor') {
       introClip='intro-tutor'
-      topics=[topic('tutor-visits','Chegada e retirada',/qr|chegada|retirada|senha|busca|totem/,root+'/mobilidade'),
-        topic('pets','Meus pets',/pet|anim|pacient|consult|atend|histor/,root)]
+      topics=[topic('tutor-visits','Chegada e retirada',root+'/mobilidade'),
+        topic('pets','Meus pets',root)]
     } else if (context.kind==='admin') {
-      topics=[topic('admin','Gerenciar empresas',/empresa|cadast|public|site|liber/,root+'/admin')]
+      topics=[topic('admin','Gerenciar empresas',root+'/admin')]
     } else if (context.kind==='subscription') {
-      topics=[topic('renew','Renovar acesso',/pix|assina|mensal|plano|renov/,root+'/assinatura')]
+      topics=[topic('renew','Renovar acesso',root+'/assinatura')]
     } else if (context.kind==='account') {
-      topics=[topic('spaces','Meus espaços',/espac|empresa|login|acess/,root+'/espacos')]
+      topics=[topic('spaces','Meus espaços',root+'/espacos')]
     } else {
-      topics=[account,topic('try','Testar por 7 dias',/teste|gratis|cadastro|plano|assina/,'/cadastro'),
-        topic('product','Conhecer a Orlevet',/recurs|orlevet|pet|agend|venda|sistem|funcion/,'/divulgacao#recursos')]
+      topics=[account,topic('try','Testar por 7 dias','/cadastro'),
+        topic('product','Conhecer a Orlevet','/divulgacao#recursos')]
     }
     const agendaAssistant=root+'/parceiro/tico/agendar'
     const lines=window.orlevetTicoVoice
@@ -124,6 +132,8 @@
     }
     function stopAudio() {
       audioRequest++
+      pendingAudio?.abort()
+      pendingAudio=null
       audio.pause()
       if (speech) {
         speech=null
@@ -141,6 +151,7 @@
     function audioFailed(request) {
       if (request!==audioRequest||!voice) return
       setVoice(false)
+      audioStatus.textContent='O áudio não tocou. Toque em Ouvir o Tico para tentar de novo.'
       audioStatus.hidden=false
     }
     function playClip(clip,request) {
@@ -150,36 +161,76 @@
       else audio.currentTime=0
       audio.play().catch(()=>audioFailed(request))
     }
-    function speak(reply) {
+    function reportAudio(request,text) {
+      if (request!==audioRequest||!voice) return
+      audioStatus.textContent=text
+      audioStatus.hidden=false
+    }
+    function playReplyAudio(url,request) {
+      const retry='Toque em Ouvir resposta na mensagem para reproduzir.'
+      audio.onerror=()=>reportAudio(request,retry)
+      if (audio.getAttribute('src')!==url||audio.error) audio.src=url
+      else audio.currentTime=0
+      audio.play().catch(()=>reportAudio(request,retry))
+    }
+    function speakOnDevice(text,request) {
+      if (!window.speechSynthesis||!window.SpeechSynthesisUtterance) return false
+      const voices=window.speechSynthesis.getVoices().filter(candidate=>candidate.localService&&/^pt[-_]br$/i.test(candidate.lang))
+      if (!voices.length) return false
+      const phrase=new SpeechSynthesisUtterance(text)
+      phrase.voice=voices.find(candidate=>candidate.default)||voices[0]
+      phrase.lang='pt-BR'
+      phrase.pitch=1.06
+      phrase.rate=.97
+      speech=phrase
+      phrase.onend=()=>{if (speech===phrase) speech=null}
+      phrase.onerror=()=>{
+        if (speech!==phrase) return
+        speech=null
+        reportAudio(request,'Não consegui reproduzir esta fala. Toque em Ouvir resposta para tentar de novo.')
+      }
+      window.speechSynthesis.speak(phrase)
+      return true
+    }
+    async function speak(reply) {
       stopAudio()
       if (!voice||!reply) return
       const request=audioRequest
       audioStatus.hidden=true
-      if (reply.live&&window.speechSynthesis&&window.SpeechSynthesisUtterance) {
-        const choices=window.speechSynthesis.getVoices().filter(candidate=>candidate.localService&&/^pt[-_]br$/i.test(candidate.lang))
-        const brazilian=choices.find(candidate=>/felipe|antonio|daniel|male/i.test(candidate.name))||choices.find(candidate=>candidate.default)||choices[0]
-        if (brazilian) {
-          const phrase=new SpeechSynthesisUtterance(reply.text.replace(/^(?:Au[!.]\s*)/i,'').replace(/\bPix\b/g,'Píks'))
-          phrase.voice=brazilian
-          phrase.lang='pt-BR'
-          phrase.pitch=1.1
-          phrase.rate=.96
-          speech=phrase
-          phrase.onend=()=>{if (speech===phrase) speech=null}
-          phrase.onerror=()=>{
-            if (speech!==phrase||request!==audioRequest) return
-            speech=null
-            playClip(reply.clip,request)
-          }
-          window.speechSynthesis.speak(phrase)
-          return
-        }
+      if (!reply.token) {
+        if (reply.clip) playClip(reply.clip,request)
+        return
       }
-      playClip(reply.clip,request)
+      if (cachedAudio?.token===reply.token) return playReplyAudio(cachedAudio.url,request)
+      const controller=new AbortController()
+      pendingAudio=controller
+      try {
+        const response=await post('voz',{token:reply.token},controller.signal)
+        if (!response.ok||response.redirected||!response.headers.get('content-type')?.startsWith('audio/wav')) throw new Error()
+        const file=await response.blob()
+        if (controller.signal.aborted||request!==audioRequest) return
+        if (cachedAudio) URL.revokeObjectURL(cachedAudio.url)
+        cachedAudio={token:reply.token,url:URL.createObjectURL(file)}
+        playReplyAudio(cachedAudio.url,request)
+      } catch {
+        if (!controller.signal.aborted&&request===audioRequest&&!speakOnDevice(reply.text,request))
+          reportAudio(request,'Áudio indisponível no momento. Use Ouvir resposta para tentar de novo.')
+      } finally {
+        if (pendingAudio===controller) pendingAudio=null
+      }
     }
     function answer(reply,route,label) {
       lastReply=reply
-      message(reply.text,true,route,label)
+      const bubble=message(reply.text,true,route,label)
+      if (reply.token) {
+        const listen=document.createElement('button')
+        listen.type='button'
+        listen.className='tico-next'
+        listen.textContent='Ouvir resposta'
+        listen.addEventListener('click',()=>{setVoice(true);speak(reply)})
+        bubble.append(listen)
+        log.scrollTop=log.scrollHeight
+      }
       speak(reply)
     }
     function message(text,agent=true,route,title) {
@@ -202,15 +253,17 @@
     async function respond(question,selected) {
       pendingAnswer?.abort()
       pendingAnswer=null
+      thinking.hidden=true
       message(question,false)
       const normalized=question.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+      const command=normalized.replace(/\b(?:tico|por favor|para mim|pra mim)\b/g,'').replace(/^[\s,!?.]+|[\s,!?.]+$/g,'')
       const trick=!selected&&[
-        [/\b(lat[ea]|latido|latir|au[- ]au)\b/,'bark'],
-        [/\b(pul[ae]|pular|pulinho|truque)\b/,'jump'],
-        [/\b(sent[ae]|sentar|sentado)\b/,'sit'],
-        [/\b(coc[ae]|cocar|coceira)\b/,'scratch'],
-        [/\b(rabinho|balanca|abana)\b/,'idle']
-      ].find(([pattern])=>pattern.test(normalized)&&normalized.split(/\s+/).length<=6)
+        [/^(?:late|lata|latir|da um latido|au[- ,]+au)$/,'bark'],
+        [/^(?:pula|pule|pular|pulinho|da um pulinho|faz um truque)$/,'jump'],
+        [/^(?:senta|sente|sentar|sentado)$/,'sit'],
+        [/^(?:coce|coca|se coca|se coce|cocar)$/,'scratch'],
+        [/^(?:rabinho|balanca o rabinho|abana o rabinho)$/,'idle']
+      ].find(([pattern])=>pattern.test(command))
       if (!trick&&!selected&&context.scheduleCsrf&&/\b(?:agend[ae]|agendar|marque|marcar|encaixe|encaixar)\b/.test(normalized)&&
         !/^(?:mostre|quais|quantos|consulte|onde|como)\b/.test(normalized)) {
         const bubble=message('Posso preparar o agendamento. Confira o paciente e escolha um horário antes de confirmar.')
@@ -232,30 +285,39 @@
         log.scrollTop=log.scrollHeight
         return
       }
-      if (!trick&&!selected&&context.copilot&&/resumo|hoje|atras|encaix|mostrar pix|mostr[ae] os pix|concili|vencim|rascunh|preparar mensage/.test(normalized)) {
+      if (!trick&&!selected) {
         const controller=new AbortController()
         pendingAnswer=controller
+        thinking.hidden=false
         stopAudio()
         try {
-          const response=await fetch(root+'/parceiro/tico?'+new URLSearchParams({q:question}),{signal:controller.signal})
-          if (!response.ok||response.redirected) throw new Error()
-          const live=await response.json()
+          const response=await post('conversa',{q:question,history:JSON.stringify(history)},controller.signal)
+          if (response.redirected||!response.headers.get('content-type')?.includes('application/json')) throw new Error()
+          const result=await response.json()
           if (controller.signal.aborted) return
           poseFrame('sit')
-          answer({clip:'live-ready',text:live.text,live:true},live.url,live.label)
+          if (!response.ok) {
+            answer({text:result.error||lines['live-error']})
+            return
+          }
+          if (typeof result.text!=='string'||typeof result.token!=='string') throw new Error()
+          history.push({role:'user',text:question},{role:'assistant',text:result.text})
+          if (history.length>8) history.splice(0,2)
+          answer({text:result.text,token:result.token},result.url,result.label)
         } catch {
-          if (!controller.signal.aborted) answer({clip:'live-error',text:lines['live-error']},root+'/parceiro','Abrir Portal do Parceiro')
+          if (!controller.signal.aborted) answer({clip:'live-error',text:lines['live-error']})
         } finally {
-          if (pendingAnswer===controller) pendingAnswer=null
+          if (pendingAnswer===controller) {
+            pendingAnswer=null
+            thinking.hidden=true
+          }
         }
         return
       }
-      const match=selected||topics.find(item=>item.regex.test(normalized))
-      const greeting=/\b(oi|ola|au|bom dia|boa tarde|boa noite)\b/.test(normalized)
-      const clip=trick?.[1]||match?.clip||(greeting?introClip:'help')
+      const clip=trick?.[1]||selected.clip
       if (trick) poseFrame(clip,'sit',clip==='scratch'?1560:1280)
       else poseFrame('sit')
-      answer({clip,text:lines[clip]},trick?undefined:match?.route,match?.label)
+      answer({clip,text:lines[clip]},trick?undefined:selected.route,selected?.label)
     }
     function openChat(focusTarget=input) {
       clearTimeout(introTimer)
@@ -273,6 +335,8 @@
       launcher.setAttribute('aria-label','Abrir conversa com Tico')
       stopAudio()
       pendingAnswer?.abort()
+      pendingAnswer=null
+      thinking.hidden=true
       poseFrame('idle')
       launcher.focus({preventScroll:true})
     }
@@ -307,6 +371,12 @@
       setVoice(!voice)
       if (voice) speak(lastReply)
     })
+    document.addEventListener('tico:perguntar',event=>{
+      const question=String(event.detail||'').trim().slice(0,450)
+      if (!question) return
+      openChat()
+      respond(question)
+    })
     widget.querySelector('[data-tico-form]').addEventListener('submit',event=>{
       event.preventDefault()
       const question=input.value.trim()
@@ -333,6 +403,11 @@
     const refreshPose=()=>poseFrame(chat.hidden?'idle':'sit')
     document.addEventListener('visibilitychange',refreshPose)
     motion.addEventListener('change',refreshPose)
-    window.addEventListener('pagehide',()=>{pendingAnswer?.abort();stopAudio()})
+    window.addEventListener('pagehide',()=>{
+      pendingAnswer?.abort()
+      stopAudio()
+      if (cachedAudio) URL.revokeObjectURL(cachedAudio.url)
+      cachedAudio=null
+    })
   }
 }

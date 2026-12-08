@@ -1,0 +1,152 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+
+export class TicoRuntimeError extends Error {
+  constructor(status,message) {
+    super(message)
+    this.status=status
+  }
+}
+
+function localPort() {
+  return new Promise((resolve,reject)=>{
+    const server=createServer()
+    server.once('error',reject)
+    server.listen(0,'127.0.0.1',()=>{
+      const {port}=server.address()
+      server.close(error=>error?reject(error):resolve(port))
+    })
+  })
+}
+
+function wav(pcm) {
+  const header=Buffer.alloc(44)
+  header.write('RIFF',0)
+  header.writeUInt32LE(36+pcm.length,4)
+  header.write('WAVEfmt ',8)
+  header.writeUInt32LE(16,16)
+  header.writeUInt16LE(1,20)
+  header.writeUInt16LE(1,22)
+  // A slight pitch lift in the conversational voice matches the character.
+  const samplingRate=23400
+  header.writeUInt32LE(samplingRate,24)
+  header.writeUInt32LE(samplingRate*2,28)
+  header.writeUInt16LE(2,32)
+  header.writeUInt16LE(16,34)
+  header.write('data',36)
+  header.writeUInt32LE(pcm.length,40)
+  return Buffer.concat([header,pcm])
+}
+
+function ticoSilence() {
+  return new TicoRuntimeError(503,'Au! Não consegui responder agora. Tenta de novo daqui a pouquinho.')
+}
+
+export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
+  if (!root) return null
+  const llama=join(root,'llama','llama-server')
+  const language=join(root,'model.gguf')
+  const piper=join(root,'piper','piper')
+  const voice=join(root,'voice.onnx')
+  const config=voice+'.json'
+  if (![llama,language,piper,voice,config].every(existsSync)) return null
+  let jobs=0
+  let tail=Promise.resolve()
+
+  // The text and speech processes take turns to fit the small production instance.
+  function schedule(work,signal) {
+    if (jobs>=3) throw new TicoRuntimeError(503,'Au! Tô respondendo outras conversas agora. Tenta de novo em instantes.')
+    jobs+=1
+    const operation=tail.then(()=>{
+      signal?.throwIfAborted()
+      return work()
+    })
+    tail=operation.catch(()=>{}).finally(()=>{jobs-=1})
+    return operation
+  }
+
+  async function generate(messages,signal) {
+    if (process.memoryUsage().rss>225*1024*1024) throw ticoSilence()
+    const port=await localPort()
+    const origin='http://127.0.0.1:'+port
+    const key=randomBytes(24).toString('base64url')
+    const headers={Authorization:'Bearer '+key,'Content-Type':'application/json'}
+    const child=spawn(llama,['--model',language,'--host','127.0.0.1','--port',String(port),'--api-key',key,
+      '--ctx-size','1280','--batch-size','24','--ubatch-size','24','--threads','1','--threads-batch','1','--parallel','1',
+      '--no-repack','--cache-ram','0','--no-warmup','--no-webui','--log-disable'],{stdio:'ignore'})
+    let exited=false
+    const closed=new Promise(resolve=>{
+      const done=()=>{exited=true;resolve()}
+      child.once('close',done)
+      child.once('error',done)
+    })
+    try {
+      for (;;) {
+        if (exited) throw ticoSilence()
+        signal.throwIfAborted()
+        try {
+          const probe=await fetch(origin+'/health',{headers,signal:AbortSignal.any([signal,AbortSignal.timeout(1000)])})
+          await probe.body?.cancel()
+          if (probe.ok) break
+        } catch { /* The local model is still starting. */ }
+        await delay(120,undefined,{signal})
+      }
+      const model=await fetch(origin+'/v1/chat/completions',{method:'POST',headers,signal,body:JSON.stringify({
+        messages,stream:false,temperature:0.35,top_p:0.88,max_tokens:92,repeat_penalty:1.12
+      })})
+      if (!model.ok) {
+        await model.body?.cancel()
+        throw ticoSilence()
+      }
+      const response=await model.json()
+      const text=response?.choices?.[0]?.message?.content
+      if (typeof text!=='string'||!text.trim()) throw ticoSilence()
+      return text
+    } finally {
+      if (!exited) {
+        child.kill('SIGTERM')
+        const force=setTimeout(()=>{if (!exited) child.kill('SIGKILL')},800)
+        force.unref()
+        await closed
+        clearTimeout(force)
+      }
+    }
+  }
+
+  function synthesize(text,signal) {
+    return new Promise((resolve,reject)=>{
+      const child=spawn(piper,['--model',voice,'--config',config,'--output-raw','--sentence-silence','0.16','--length-scale','1.07'],
+        {stdio:['pipe','pipe','ignore'],signal,env:{...process.env,OMP_NUM_THREADS:'1'}})
+      const chunks=[]
+      let bytes=0
+      child.stdout.on('data',chunk=>{
+        bytes+=chunk.length
+        if (bytes>1800000) child.kill('SIGKILL')
+        else chunks.push(chunk)
+      })
+      child.stdin.on('error',()=>{})
+      child.on('error',reject)
+      child.once('close',status=>{
+        if (status!==0||bytes<1024||bytes%2||bytes>1800000) return reject(ticoSilence())
+        resolve(wav(Buffer.concat(chunks,bytes)))
+      })
+      const spoken=text.replace(/\bPix\b/g,'píquis').replace(/\bPDV\b/g,'pê dê vê').replace(/\bOrlevet\b/g,'Orlevéti')
+      child.stdin.end(spoken+'\n')
+    })
+  }
+
+  return {
+    answer(messages,signal) {
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(42000)])
+      return schedule(()=>generate(messages,limit),limit)
+    },
+    voice(text,signal) {
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(32000)])
+      return schedule(()=>synthesize(text,limit),limit)
+    }
+  }
+}

@@ -55,6 +55,8 @@ import { automationRoute } from './operation-rules.js'
 import { handleWhatsappWebhook, metaWhatsApp, phoneNumber } from './whatsapp.js'
 import { whatsappRoute } from './whatsapp-pages.js'
 import { startOperationalWorker } from './operational-worker.js'
+import { ticoConversation } from './tico-conversation.js'
+import { createTicoEngine } from './tico-runtime.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -168,13 +170,13 @@ async function webhookBody(req) {
   }
   return Buffer.concat(chunks)
 }
-async function formBody(req) {
+async function formBody(req,limit=1500000) {
   if (!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) throw new RequestError(415,'Formato de formulário inválido.')
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size>1500000) {
+    if (size>limit) {
       req.resume()
       throw new RequestError(413,'Envio acima do limite permitido.')
     }
@@ -211,6 +213,17 @@ function sendConnected(ctx,result) {
   if (result.jpeg) return reply(ctx,200,result.jpeg,'image/jpeg')
   if (result.offlineShell) return reply(ctx,200,result.html,'text/html; charset=utf-8',{'Cache-Control':'public, max-age=300'})
   return html(ctx,result.html)
+}
+async function sendTico(ctx,action) {
+  try {
+    const result=await ctx.ticoRequest(ctx,action,{bad,missing})
+    if (result.audio) return reply(ctx,200,result.audio,'audio/wav',{'Content-Length':result.audio.length})
+    return reply(ctx,200,JSON.stringify(result.json),'application/json; charset=utf-8')
+  } catch (error) {
+    if (ctx.res.destroyed) return
+    if (!error.status) throw error
+    return reply(ctx,error.status,JSON.stringify({error:error.message}),'application/json; charset=utf-8')
+  }
 }
 function replyAudio(ctx,file) {
   const type='audio/mpeg'
@@ -283,8 +296,10 @@ async function routes(ctx) {
 
   if (method==='POST') {
     if (req.headers.origin!==ctx.origin && !(ctx.allowLoopback && req.headers.origin===ctx.internalOrigin)) forbidden()
-    ctx.form=await formBody(req)
+    ctx.form=await formBody(req,/\/tico\/(conversa|voz)$/.test(route)?14000:1500000)
   }
+  const publicTico=!demo&&method==='POST'&&route.match(/^\/tico\/(conversa|voz)$/)
+  if (publicTico) return sendTico(ctx,publicTico[1])
   if (!demo&&isPublicVisitPath(route)) return sendConnected(ctx,await publicVisitRoute(ctx,{bad,conflict,missing}))
 
   if (!demo && route==='/cadastro') {
@@ -504,6 +519,11 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  const tico=method==='POST'&&path.match(/^tico\/(conversa|voz)$/)
+  if (tico) {
+    ctx.ticoServices=planServices
+    return sendTico(ctx,tico[1])
+  }
   const ticoAgenda=path.match(/^parceiro\/tico\/agendar(?:\/(buscar|confirmar))?$/)
   if (ticoAgenda&&method===(ticoAgenda[1]?'POST':'GET')) {
     const action={buscar:'preview',confirmar:'commit'}[ticoAgenda[1]]
@@ -1195,9 +1215,11 @@ async function serveVaccineLabel(ctx,pet,id,errors) {
 
 export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,
   cardSigner=standardCardSigner, documentSigner=standardDocumentSigner, argusGateway=argusPay(), paymentKey=billingKey(),
-  distribution={...sefazDistribution(),inspect:inspectCompanyCertificate}, sefaz=sefazIssuer(), whatsappGateway=metaWhatsApp() }) {
+  distribution={...sefazDistribution(),inspect:inspectCompanyCertificate}, sefaz=sefazIssuer(), whatsappGateway=metaWhatsApp(),
+  ticoEngine=createTicoEngine() }) {
+  const ticoRequest=ticoConversation(ticoEngine)
   const server=createServer(async (req,res)=>{
-    res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+    res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
     // Keep invitation paths out of referrers without suppressing Origin on form POSTs.
     res.setHeader('Referrer-Policy','strict-origin')
@@ -1215,7 +1237,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,documentSigner,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,distribution,sefaz,whatsappGateway,user:null }
+      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,distribution,sefaz,whatsappGateway,ticoRequest,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method) && !(req.method==='HEAD'&&!base&&ticoAudio.has(ctx.route))) throw new RequestError(405,'Método inválido.')
