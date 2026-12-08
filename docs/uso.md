@@ -156,3 +156,11 @@ No recebimento, selecione o pet e um item do catálogo ou um saldo já pago. Os 
 Na carteira de vacinação, escolha uma vacina da espécie do paciente ou informe o nome do rótulo. O catálogo é uma referência de registro, sem indicação automática de produto, dose ou reforço. Confira a disponibilidade e a bula aplicável. As referências do catálogo são WSAVA (cães e gatos), AAEP/Merck (equinos), Merck (furões e aves de criação) e VMD (coelhos).
 
 No **Estoque**, use **Modelos de produtos pet** para preencher o nome de uma mercadoria. Informe o SKU, preço e demais dados do item comercial; o estoque começa zerado até a entrada ser registrada.
+
+### Opções do novo agendamento
+
+Na **Agenda → Novo agendamento**, escolha o paciente e o serviço. O formulário abre as opções do catálogo para banho e tosa ou hospedagem, a lista de vacinas da espécie, o campo de queixa da consulta, exames e cirurgias, ou o tipo e endereço do atendimento domiciliar. Use **Outro item** para registrar uma opção que não conste na lista.
+
+Em **Agenda → Configurar retornos**, o proprietário define 1 ou 2 retornos por pet no mês. O retorno é vinculado a uma consulta concluída do mesmo pet e deve ser marcado até 30 dias depois dela. Cancelamentos e faltas não ocupam o limite mensal.
+
+Na agenda diária, **Receber pet** abre o setor de banho e tosa ou hospedagem com o item escolhido. Na agenda clínica, a equipe pode abrir a aplicação na carteira de vacinação ou encaminhar o exame para sua fila. Agendar vacina não registra aplicação nem gera cobrança por si só.

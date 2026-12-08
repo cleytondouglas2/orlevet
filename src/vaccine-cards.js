@@ -1,3 +1,4 @@
+import {handoff} from './agenda-detail.js'
 import { attempt, digest, requireClinicalIdentity } from './auth.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, displayDate, displayTime, once } from './care.js'
@@ -84,6 +85,9 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
     one(ctx.db,'SELECT certificate_cpf_proof IS NOT NULL AS ready FROM veterinarians WHERE company_id=? AND user_id=? AND enabled=1',ctx.company.id,ctx.user.id),
     one(ctx.db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',ctx.company.id,pet.client_id)
   ])
+  const requested=ctx.url.searchParams.get('agenda')
+  const candidate=/^\d{1,12}$/.test(requested||'')?await handoff(ctx,Number(requested),'Vacinação'):null
+  const scheduled=candidate&&candidate.pet_id===pet.id&&!candidate.dose_id&&(!candidate.veterinarian_id||candidate.veterinarian_id===ctx.user.id||ctx.company.role==='owner')?candidate:null
   const activeCard=cards.find(item=>item.client_id===pet.client_id&&!item.revoked_at)
   const photoPath=id=>path+'/rotulo/'+id
   const rows=vaccineBlocks(vaccines,{photoPath,labelEditor:d=>`<details class="vax-photo-edit"><summary>${d.has_label?'Trocar foto do rótulo':'Anexar foto do rótulo'}</summary>
@@ -115,7 +119,7 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
       ctx.url.searchParams.has('retirada')?'Carteira retirada do portal.':ctx.url.searchParams.has('vacina-registrada')?'Vacina registrada na carteira.':
       ctx.url.searchParams.has('foto-salva')?'Foto do rótulo salva. Emita uma nova via assinada para incluir a foto no PDF.':'')+
     vaccineOverview(vaccines)+
-    (ctx.url.searchParams.has('registrar')?`<section id="registrar-vacina" class="vet-anchor">${card('Registrar aplicação',vaccineForm(ctx,path+'/vacina',pet))}</section>`:'')+
+    (ctx.url.searchParams.has('registrar')?`<section id="registrar-vacina" class="vet-anchor">${card('Registrar aplicação',vaccineForm(ctx,path+'/vacina',pet,scheduled))}</section>`:'')+
     `<section class="vax-applications"><h2>Vacinas aplicadas</h2>${rows}</section>`+
     (vaccines.length?`<div class="vax-wallet-actions"><div><strong>${activeCard?'Última via assinada':'Gerar carteira'}</strong>
       <span>${activeCard?e(activeCard.certificate_holder)+' · CRMV '+e(activeCard.crmv)+' · '+e(displayTime(activeCard.created_at)):'Use o e-CPF A1 para publicar a via assinada no portal do tutor.'}</span></div>

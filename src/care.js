@@ -1,3 +1,4 @@
+import {handoff} from './agenda-detail.js'
 import {vaccineOptions} from './catalog/pet-vaccines.js'
 import {serviceSelection} from './pet-catalog.js'
 import { clinicalModule, retailModule } from './plans.js'
@@ -5,7 +6,7 @@ import { allowsCareKind } from './staff-functions.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { requireClinicalIdentity } from './auth.js'
 import { readVaccineLabel } from './vaccine-label.js'
-import { attachCareToVisit, closeLinkedVisit, retailCase } from './connected-visits.js'
+import { attachCareToVisit, closeLinkedVisit, retailCase, ensureVisit, visitByCode } from './connected-visits.js'
 
 export const workflows = {
   grooming: { name:'Banho e tosa', icon:'paw', stages:['Recebido','Em banho','Secagem','Tosa','Finalização','Pronto para retirada','Entregue'] },
@@ -139,8 +140,14 @@ export async function careAction(ctx,action,id,errors) {
         if (await one(db,'SELECT id FROM care_cases WHERE company_id=? AND space_id=? AND finished_at IS NULL',company.id,space)) conflict('Esse espaço já está ocupado.')
         if (await one(db,'SELECT id FROM care_cases WHERE company_id=? AND pet_id=? AND kind=? AND finished_at IS NULL',company.id,pet.id,kind)) conflict('Este paciente já está nesta fila.')
       }
+      const service=({grooming:'Banho e tosa',boarding:'Hospedagem',lab:'Exame'})[kind]
+      const linked=form.get('appointment')?numeric(form.get('appointment')):form.get('visit')?(await visitByCode(ctx,form.get('visit'),errors)).appointment_id:null
+      const scheduled=linked&&service?await handoff(ctx,linked,service):null
+      if(linked&&(!scheduled||scheduled.pet_id!==pet.id)) conflict('O agendamento não está disponível para este paciente e serviço.')
+      if(kind==='lab'&&scheduled?.veterinarian_id&&scheduled.veterinarian_id!==user.id&&company.role!=='owner') forbidden()
+      if(scheduled?.product_id&&!form.get('service_product')&&!form.get('use_package')) form.set('service_product',String(scheduled.product_id))
       const selected=await serviceSelection(ctx,kind,pet,errors)
-      const title=selected?selected.lines[0].name:value(form,'title',100,true)
+      const title=selected?selected.lines[0].name:(value(form,'title',120)||scheduled?.item||value(form,'title',120,true))
       const internal=value(form,'internal_note',1600)
       const target=await insertId(db,`INSERT INTO care_cases(company_id,pet_id,client_id,space_id,kind,title,created_at)
         VALUES (?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,space,kind,title,now)
@@ -148,7 +155,7 @@ export async function careAction(ctx,action,id,errors) {
         VALUES (?,?,?,0,?,?)`,company.id,target,user.id,internal,now)
       if (selected) await run(db,'INSERT INTO pet_case_catalog(company_id,case_id,lines,total,package_case_id,package_product_id) VALUES (?,?,?,?,?,?)',
         company.id,target,JSON.stringify(selected.lines),selected.total,selected.debit?.case||null,selected.debit?.id||null)
-      await attachCareToVisit(ctx,form.get('visit'),{id:target,kind,petId:pet.id},errors)
+      await attachCareToVisit(ctx,form.get('visit')||(linked?await ensureVisit(ctx,'appointment',linked,errors):null),{id:target,kind,petId:pet.id},errors)
       await audit(db,company.id,user.id,'Atendimento aberto em '+flow.name,target)
       return root+'/cuidados/atendimento/'+target+'?salvo'
     }
@@ -170,7 +177,11 @@ export async function careAction(ctx,action,id,errors) {
       const chosen=value(form,'catalog_vaccine',100)
       if (chosen&&!vaccineOptions(pet.species,pet.breed).includes(chosen)) bad('Selecione uma vacina do catálogo desta espécie.')
       if (chosen&&custom) bad('Selecione uma vacina do catálogo ou preencha o nome manualmente.')
-      const name=custom||chosen
+      const appt=form.get('vaccine_appointment')?numeric(form.get('vaccine_appointment')):null
+      const scheduled=appt?await handoff(ctx,appt,'Vacinação'):null
+      if(appt&&(!scheduled||scheduled.pet_id!==pet.id||scheduled.dose_id||scheduled.veterinarian_id&&scheduled.veterinarian_id!==user.id&&company.role!=='owner'))
+        conflict('A vacinação agendada não está disponível para este paciente.')
+      const name=custom||chosen||scheduled?.item
       if (!name) bad('Selecione ou informe o nome da vacina.')
       const applied=value(form,'applied_on',10,true)
       const due=value(form,'due_on',10)
@@ -185,6 +196,8 @@ export async function careAction(ctx,action,id,errors) {
       const photo=await readVaccineLabel(form,errors)
       const saved=await insertId(db,`INSERT INTO preventive_doses(company_id,pet_id,client_id,author_id,crmv,name,vaccine_key,manufacturer,batch,expires_on,applied_on,due_on,created_at,label_image)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,user.id,company.crmv,name,vaccineKey,value(form,'manufacturer',90,true),batch,expiry,applied,due||null,now,photo)
+      if(appt) await run(db,`INSERT INTO appointment_detail(company_id,appointment_id,dose_id) VALUES (?,?,?)
+        ON CONFLICT(company_id,appointment_id) DO UPDATE SET dose_id=excluded.dose_id`,company.id,appt,saved)
       await audit(db,company.id,user.id,'Aplicação preventiva registrada',saved)
     }
     return root+'/cuidados/paciente/'+pet.id+'?salvo'

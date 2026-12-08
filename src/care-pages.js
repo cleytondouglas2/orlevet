@@ -1,3 +1,4 @@
+import {handoff} from './agenda-detail.js'
 import {brl,catalogItems,packageBalances} from './pet-catalog.js'
 import {vaccineOptions} from './catalog/pet-vaccines.js'
 import { clinicalModule } from './plans.js'
@@ -12,10 +13,11 @@ import { issueTag, pickupForm, scaleControl, visitAssets } from './visit-pages.j
 export const extensionAssets={styles:['/assets/extension.css?v=1']}
 export const operationField=()=>`<input type="hidden" name="operation" value="${token()}">`
 export const startForm=(ctx,route,fields)=>`<form method="post" action="${e(route)}" class="stack">${csrf(ctx)}${operationField()}${fields}</form>`
-export const vaccineForm=(ctx,action,pet)=>startForm(ctx,action,
+export const vaccineForm=(ctx,action,pet,scheduled)=>startForm(ctx,action,
+  (scheduled?`<input type="hidden" name="vaccine_appointment" value="${scheduled.id}"><p>Prevista na agenda: ${e(scheduled.item||'vacinação')}.</p>`:'')+
   (vaccineOptions(pet?.species,pet?.breed).length?field('Vacinas do catálogo','catalog_vaccine',{
-    choices:vaccineOptions(pet.species,pet.breed).map(name=>[name,name])
-  }):'')+field('Outra vacina (nome no rótulo)','name',{max:100,required:!vaccineOptions(pet?.species,pet?.breed).length})+
+    choices:vaccineOptions(pet.species,pet.breed).map(name=>[name,name]),value:scheduled?.item
+  }):'')+field('Outra vacina (nome no rótulo)','name',{max:100,value:scheduled?.item&&!vaccineOptions(pet?.species,pet?.breed).includes(scheduled.item)?scheduled.item:'',required:!vaccineOptions(pet?.species,pet?.breed).length&&!scheduled})+
   '<p>Selecione a vacina ou digite o nome do rótulo. A indicação e o reforço são definidos pelo veterinário.</p>'+
   field('Fabricante','manufacturer',{required:true,max:90})+
   field('Lote','batch',{required:true,max:50})+field('Validade do lote','expires_on',{type:'date',required:true})+
@@ -99,19 +101,22 @@ async function servicePage(ctx,kind) {
     ['Prontos para retirada',stages.at(-1).cases.length,'green','check']]
   const metrics=`<div class="service-metrics">${counts.map(([label,count,tone,symbol])=>`<article class="service-metric service-tone-${tone}">
     <span>${icon(symbol)}</span><div><strong>${count}</strong><small>${label}</small></div></article>`).join('')}</div>`
+  const appointment=url.searchParams.get('agendamento')
+  const scheduled=/^\d{1,12}$/.test(appointment||'')?await handoff(ctx,Number(appointment),boarding?'Hospedagem':'Banho e tosa'):null
   const purchasable=catalog.filter(i=>i.active&&i.category!=='extra')
   const extras=catalog.filter(i=>i.active&&i.category==='extra')
   const selection=(purchasable.length||balances.length)?`
-    ${purchasable.length?field('Serviço ou pacote','service_product',{choices:purchasable.map(i=>[i.id,i.name+' · '+brl(i.price)])}):''}
+    ${purchasable.length?field('Serviço ou pacote','service_product',{choices:purchasable.map(i=>[i.id,i.name+' · '+brl(i.price)]),value:scheduled?.product_id}):''}
     ${purchasable.length?field('Quantidade do serviço avulso','service_quantity',{type:'number',value:1}):''}
     ${balances.length?field('Usar um saldo já pago','use_package',{choices:balances.map(i=>[i.case+':'+i.id,(patients.find(p=>p.id===i.pet)?.name||'Pet')+' · '+i.name+' ('+i.left+' disponíveis) · '+i.package])}):''}
     ${extras.length?`<fieldset class="service-choice-grid"><legend>Adicionais</legend>${extras.map(i=>`<label><input type="checkbox" name="service_extras" value="${i.id}"> ${e(i.name)} · ${e(brl(i.price))}</label>`).join('')}</fieldset>`:''}`:''
   const start=(!boarding||free.length)&&patients.length?startForm(ctx,root+'/abrir',`<input type="hidden" name="kind" value="${kind}">
+    ${scheduled?`<input type="hidden" name="appointment" value="${scheduled.id}"><p>Agendado: ${e(scheduled.item||flow.name)}</p>`:''}
     ${url.searchParams.has('visita')?`<input type="hidden" name="visit" value="${e(url.searchParams.get('visita'))}">`:''}
-    ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:url.searchParams.get('patient')})}
+    ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:scheduled?.pet_id||url.searchParams.get('patient')})}
     ${boarding?field('Vaga disponível','space',{choices:free.map(s=>[s.id,s.name]),required:true,value:url.searchParams.get('vaga')}):''}
     ${selection}
-    ${field('Descrição para atendimento fora do catálogo','title',{max:100,required:!selection,placeholder:'Preencha se não selecionar um item'})}
+    ${field('Descrição para atendimento fora do catálogo','title',{max:120,value:scheduled&&!scheduled.product_id?scheduled.item:'',required:!selection&&!scheduled?.item,placeholder:'Preencha se não selecionar um item'})}
     ${field('Observação para a equipe','internal_note',{max:1600,multiline:true})}${button(boarding?'Confirmar entrada':'Receber para o serviço','check')}`):
     `<p>${patients.length?'Não há vagas disponíveis neste momento.':'Cadastre um paciente para registrar a entrada.'}</p>`+
     (patients.length?'':link('Cadastrar paciente',careRoot(ctx)+'/pacientes/novo','plus'))
@@ -166,11 +171,15 @@ export async function carePage(ctx) {
     ])):empty('check','Sem reforços nessa janela','As datas informadas na carteira de vacinação alimentam esta fila.'))+'</div>':'')
   if (!area) return shell(ctx,'Central de cuidados',headline('Central de cuidados','Acompanhe cada paciente, da prevenção à alta.')+saved(ctx)+modes+overview,extensionAssets)
   const free=spaces.filter(s=>s.active&&!s.case_id)
+  const appointment=url.searchParams.get('agendamento')
+  const labBooking=area==='lab'&&/^\d{1,12}$/.test(appointment||'')?await handoff(ctx,Number(appointment),'Exame'):null
+  const planned=labBooking&&(!labBooking.veterinarian_id||labBooking.veterinarian_id===ctx.user.id||company.role==='owner')?labBooking:null
   const start=(!flow.space||free.length)&&patients.length?startForm(ctx,root+'/abrir',`<input type="hidden" name="kind" value="${area}">
+    ${planned?`<input type="hidden" name="appointment" value="${planned.id}">`: ''}
     ${url.searchParams.has('visita')?`<input type="hidden" name="visit" value="${e(url.searchParams.get('visita'))}">`:''}
-    ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:url.searchParams.get('patient')})}
+    ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:planned?.pet_id||url.searchParams.get('patient')})}
     ${flow.space?field(flow.space,'space',{choices:free.map(s=>[s.id,s.name]),required:true}):''}
-    ${field(area==='lab'?'Nome do exame':'Identificação do atendimento','title',{max:100,required:true,placeholder:flow.name})}
+    ${field(area==='lab'?'Nome do exame':'Identificação do atendimento','title',{max:120,value:planned?.item,required:true,placeholder:flow.name})}
     ${field('Observação interna','internal_note',{max:1600,multiline:true})}${button('Iniciar atendimento','plus')}`):
     `<p>${!patients.length?'Cadastre um paciente para iniciar um atendimento.':`Disponibilize um${area==='boarding'?'a':''} ${flow.space.toLowerCase()} para iniciar um atendimento.`}</p>`
   const board=card('Fila de '+flow.name.toLocaleLowerCase('pt-BR'),cases.length?dataTable(['Paciente','Atendimento','Etapa','Entrada',''],cases.map(item=>[

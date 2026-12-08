@@ -88,6 +88,7 @@ const fixtureTypes = new Map([
   ['/assets/fieldwork-offline.js','application/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/operacao-grooming.webp','image/webp'], ['/assets/operacao-boarding.webp','image/webp'],
+  ['/assets/agenda-detail.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-estoque.webp','image/webp'], ['/assets/service-panels.css','text/css; charset=utf-8'],
   ['/assets/extension.css','text/css; charset=utf-8'],
   ['/assets/veterinary.css','text/css; charset=utf-8'], ['/assets/veterinary.js','text/javascript; charset=utf-8'],
@@ -534,6 +535,14 @@ async function companyRoutes(ctx,path) {
     if (report.file) return reply(ctx,200,report.file,report.type,
       {'Content-Disposition':`attachment; filename="${report.filename}"`,'Cache-Control':'private, no-store'})
     return html(ctx,report.html)
+  }
+  if (method==='POST'&&path==='agenda/configurar-retornos') {
+    if (role!=='owner'||!clinicalModule(company)) forbidden()
+    const limit=Number(select(form,'return_limit',['1','2']))
+    await run(db,`INSERT INTO appointment_preferences(company_id,return_limit) VALUES (?,?)
+      ON CONFLICT(company_id) DO UPDATE SET return_limit=excluded.return_limit`,id,limit)
+    await audit(db,id,user.id,'Limite de retornos atualizado',limit)
+    return redirect(ctx,root+'/agenda?salvo')
   }
   const tico=method==='POST'&&path.match(/^tico\/(conversa|voz)$/)
   if (tico) {

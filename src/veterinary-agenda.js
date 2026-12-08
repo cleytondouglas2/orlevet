@@ -1,3 +1,4 @@
+import {agendaFields,saveAppointmentDetail,checkReturn} from './agenda-detail.js'
 import { clinicalModule, retailAppointmentServices } from './plans.js'
 import { requireClinicalIdentity } from './auth.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
@@ -36,11 +37,13 @@ export async function bookAppointment(ctx,errors,services,{clinical=false}={}) {
       await requireClinicalIdentity(ctx,errors)
       if (!await once(ctx,errors)) return
     }
-    if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',company.id,pet)) errors.missing()
+    const patient=await one(db,'SELECT id,species,breed,client_id FROM pets WHERE company_id=? AND id=?',company.id,pet)
+    if (!patient) errors.missing()
     const service=errors.select(form,'service',clinical?services.filter(isClinicalVisit):services)
     const professional=clinical?user:await assignedProfessional(ctx,errors,service)
-    const id=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)',
-      company.id,pet,service,professional.name,date,professional.id)
+    const id=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id,booked_client_id) VALUES (?,?,?,?,?,?,?)',
+      company.id,pet,service,professional.name,date,professional.id,patient.client_id)
+    await saveAppointmentDetail(ctx,id,service,patient,date,errors)
     await audit(db,company.id,user.id,'Atendimento agendado',id)
   })
   return date.slice(0,10)
@@ -65,8 +68,8 @@ export async function veterinaryAgenda(ctx,day,scope,services) {
   const root=veterinaryRoot(ctx)
   const mine=scope!=='equipe'
   const userFilter=mine?' AND a.veterinarian_id=?':''
-  const rows=await all(db,`SELECT a.*,p.name AS pet,p.species,c.name AS tutor,u.name AS assigned_name
-    FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
+  const rows=await all(db,`SELECT a.*,p.name AS pet,p.species,c.name AS tutor,u.name AS assigned_name,d.item AS agenda_item,d.complaint,d.address,d.origin_id,d.dose_id
+    FROM appointments a LEFT JOIN appointment_detail d ON d.company_id=a.company_id AND d.appointment_id=a.id JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
     JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id LEFT JOIN users u ON u.id=a.veterinarian_id
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND ${medicalServices}${userFilter} ORDER BY a.starts_at,a.id LIMIT 200`,
     company.id,day+'T00:00',day+'T24:00',...nonClinicalServices,...(mine?[user.id]:[]))
@@ -104,19 +107,25 @@ export async function veterinaryAgenda(ctx,day,scope,services) {
       ${row.status==='Agendado'?form('faltar',field('Observação de ausência','reason',{max:450})+button('Registrar ausência','clock')):''}
       ${form('cancelar',field('Motivo do cancelamento','reason',{required:true,max:450})+button('Cancelar atendimento','x'))}</details>`:''
     return `<article id="consulta-${row.id}" class="vet-visit"><div class="vet-visit-time"><span>${icon('clock')}</span><strong>${e(row.starts_at.slice(11))}</strong></div>
-      <div class="vet-visit-info"><h3>${e(row.pet)}</h3><p>${e(row.service)} · ${e(row.species)} · ${e(row.tutor)}</p>
+      <div class="vet-visit-info"><h3>${e(row.pet)}</h3><p>${e(row.service)}${row.agenda_item?' · '+e(row.agenda_item):''} · ${e(row.species)} · ${e(row.tutor)}</p>
       <p>${e(row.assigned_name||row.professional)}${!row.veterinarian_id?' · Sem vínculo à agenda individual':''}</p>
+      ${(assigned||company.role==='owner')&&row.complaint?`<p>Queixa: ${e(row.complaint)}</p>`:''}
+      ${(assigned||company.role==='owner')&&row.address?`<p>Endereço: ${e(row.address)}</p>`:''}
+      ${row.origin_id?`<p>Retorno da consulta #${row.origin_id}</p>`:''}
+      ${row.service==='Vacinação'&&canManage&&!row.dose_id&&row.status==='Em atendimento'?link('Registrar aplicação',root+'/paciente/'+row.pet_id+'/carteira?registrar&agenda='+row.id+'#registrar-vacina','shield'):''}
+      ${row.service==='Exame'&&canManage&&active.includes(row.status)?link('Abrir no setor de exames',ctx.base+'/empresa/'+company.slug+'/cuidados?area=lab&agendamento='+row.id,'file'):''}
       ${controls}</div><div class="vet-visit-end">${row.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(row.status)}
       ${row.status==='Agendado'&&row.tutor_confirmed_at?chip('Tutor confirmou','green'):''}
       ${link('Abrir ficha',root+'/paciente/'+row.pet_id+'?consulta='+row.id,'arrow')}</div></article>`
   }).join('')
   let creation=''
   if (ctx.url.searchParams.has('novo')) {
-    const patients=await all(db,`SELECT p.id,p.name,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
+    const patients=await all(db,`SELECT p.id,p.name,p.species,p.breed,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
       WHERE p.company_id=? ORDER BY p.name,p.id`,company.id)
     const form=patients.length?startForm(ctx,root+'/agenda/agendar',
       field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true})+
       field('Serviço clínico','service',{choices:services.filter(isClinicalVisit).map(service=>[service,service]),required:true})+
+      await agendaFields(ctx,patients,services.filter(isClinicalVisit),day)+
       field('Data e horário de Brasília','starts_at',{value:day+'T09:00',type:'datetime-local',required:true})+
       button('Agendar na minha agenda','calendar')):empty('paw','Sem pacientes cadastrados','A recepção pode cadastrar o paciente no painel da empresa.')
     creation=`<section id="novo-agendamento" class="vet-anchor">${card('Novo agendamento clínico',form)}</section>`
@@ -145,6 +154,8 @@ export function veterinaryAgendaAction(ctx,id,action,errors) {
       starts=startsAt(form)
       if (+new Date(starts+'-03:00')<=Date.now()) bad('Selecione um novo horário futuro.')
       if (starts===item.starts_at) bad('Escolha um horário diferente do original.')
+      const detail=item.service==='Retorno'?await one(db,'SELECT origin_id FROM appointment_detail WHERE company_id=? AND appointment_id=?',company.id,id):null
+      if (detail?.origin_id) await checkReturn(ctx,item.pet_id,detail.origin_id,starts,errors,id)
       reason=value(form,'reason',450,true)
       kind='rescheduled'
     } else if (action==='atribuir') {

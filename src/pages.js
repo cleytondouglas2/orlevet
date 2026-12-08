@@ -1,3 +1,4 @@
+import {agendaFields,agendaScript,returnConfig,returnLimit} from './agenda-detail.js'
 import { breedField, breedScript } from './pet-breeds.js'
 import { pixServer } from './argus-pay.js'
 import { clinicalModule, localDate, plans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
@@ -237,15 +238,19 @@ export async function agenda(ctx, day, message='') {
   if(!billing&&['semana','mes'].includes(mode)) return calendarPeriod(ctx,root,day,mode)
   if (billing) day=dayKey()
   const first=billing?dayKey(new Date(Date.parse(day+'T00:00:00-03:00')-6*86400000)):day
-  const appointments = await all(db,`SELECT a.*,p.name AS pet,c.id AS cart_id,c.closed_at,c.operator_id FROM appointments a
+  const appointments = await all(db,`SELECT a.*,p.name AS pet,c.id AS cart_id,c.closed_at,c.operator_id,d.item AS agenda_item FROM appointments a
+    LEFT JOIN appointment_detail d ON d.company_id=a.company_id AND d.appointment_id=a.id
     JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
     LEFT JOIN appointment_sales l ON l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL
     LEFT JOIN sales_carts c ON c.company_id=l.company_id AND c.id=l.cart_id
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND (?=0 OR (a.billing_ready=1 AND a.status='Concluído' AND l.cart_id IS NULL))
     ORDER BY a.starts_at`,company.id,first+'T00:00',day+'T24:00',billing?1:0)
   const list=appointments.filter(a=>allowsDutyService(company,a.service))
-  const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
+  const animals = await all(db,'SELECT id,name,species,breed FROM pets WHERE company_id=? ORDER BY name',company.id)
   const veterinarians=billing||department?[]:await veterinaryMembers(ctx)
+  const available=services.filter(service=>allowsDutyService(company,service))
+  const details=!billing&&animals.length?await agendaFields(ctx,animals,available,day):''
+  const settings=!billing&&available.includes('Retorno')&&company.role==='owner'?returnConfig(ctx,root,await returnLimit(ctx)):''
   return shell(ctx,'Agenda',headline(billing?'Atendimentos para cobrar':'Agenda',billing?'Atendimentos concluídos nos últimos sete dias e disponíveis para o caixa.':
     'Organize os atendimentos e acompanhe o status dos pacientes.',billing?link('Voltar à agenda',root+'/agenda','calendar'):link('Solicitações do portal',root+'/solicitacoes','clock')) + flash(message) +
     (billing?'':calendarMode(root,'dia',day))+
@@ -253,20 +258,22 @@ export async function agenda(ctx, day, message='') {
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
     company.crmv&&!billing&&isClinicalVisit(a.service)?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
-    e(a.service),e(a.professional),a.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(a.status)+
+    e(a.service)+(a.agenda_item?'<br><small>'+e(a.agenda_item)+'</small>':''),e(a.professional),a.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(a.status)+
       (a.status==='Agendado'&&a.tutor_confirmed_at?chip('Tutor confirmou','green'):''),
-    a.partner_hold_until?(department?'Aguardando tutor':link('Ver convite',root+'/parceiro?aba=agenda','clock')):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
+    (!billing&&!a.partner_hold_until&&!a.cart_id&&['Agendado','Em atendimento'].includes(a.status)&&['Banho e tosa','Hospedagem'].includes(a.service)
+      &&(company.role==='owner'||department)?link('Receber pet',root+'/cuidados?area='+(a.service==='Hospedagem'?'boarding':'grooming')+'&agendamento='+a.id+'&patient='+a.pet_id+'#recepcao','paw'):'')+
+    (a.partner_hold_until?(department?'Aguardando tutor':link('Ver convite',root+'/parceiro?aba=agenda','clock')):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
-    <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')
+    <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—'))
     ])):billing?empty('wallet','Nenhum atendimento para cobrar','Os atendimentos disponíveis para o caixa aparecem aqui.'):
       empty('calendar','Nenhum atendimento no dia','Selecione outra data ou agende um novo atendimento.')))}
     ${billing?'':card('Novo agendamento',animals.length?`<form class="stack" method="post">${csrf(ctx)}
     ${field('Paciente','pet',{required:true,choices:animals.map(p=>[p.id,p.name])})}
-    ${field('Serviço','service',{required:true,choices:choices(services.filter(service=>allowsDutyService(company,service)))})}
+    ${field('Serviço','service',{required:true,choices:choices(available)})}${details}
     ${veterinarians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:veterinarians.map(v=>[v.id,v.name])}):''}
     ${field('Profissional (se não vinculado)','professional',{required:!veterinarians.length,max:90})}
     ${field('Data e horário de Brasília','starts_at',{type:'datetime-local',required:true,value:day+'T09:00'})}
-    ${button('Agendar atendimento','calendar')}</form>`:department?'<p>Peça à recepção para cadastrar o paciente.</p>':link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`,{styles:['/assets/extension.css?v=1']})
+    ${button('Agendar atendimento','calendar')}</form>`:department?'<p>Peça à recepção para cadastrar o paciente.</p>':link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`+settings,{styles:['/assets/extension.css?v=1'],scripts:[agendaScript]})
 }
 
 export async function tutorPortal(ctx) {

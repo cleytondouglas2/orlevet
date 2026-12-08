@@ -1,3 +1,4 @@
+import {agendaScript} from './agenda-detail.js'
 import { all, audit, one } from './db.js'
 import { careRoot, dateKey, displayDate, displayTime, preventionQueue } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
@@ -178,7 +179,7 @@ export async function veterinaryPage(ctx,errors,services) {
   return shell(ctx,'Central veterinária',`<div class="vet-center">
     <header class="vet-section-header"><div><a href="${root}">${icon('grid')} Central veterinária</a><h1>${label}</h1></div>
       ${tab==='prontuarios'?'':link('Encontrar paciente',root+'?aba=prontuarios','search')}</header>
-    ${flash(url.searchParams.has('salvo')?'Atendimento atualizado.':'')}${content}</div>`,{...assets,clinicalSection:tab})
+    ${flash(url.searchParams.has('salvo')?'Atendimento atualizado.':'')}${content}</div>`,{...assets,clinicalSection:tab,scripts:tab==='agenda'?[...(assets.scripts||[]),agendaScript]:assets.scripts})
 }
 
 function visitLink(ctx,context) {
