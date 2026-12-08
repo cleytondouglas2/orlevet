@@ -77,3 +77,11 @@ if (issue) {
   issue.addEventListener('change',update)
   update()
 }
+
+for (const button of document.querySelectorAll('[data-use-registration]')) {
+  button.addEventListener('click',()=>{
+    const input=document.querySelector('[data-fiscal-form] input[name="inscricao_estadual"]')
+    input.value=button.dataset.useRegistration
+    input.focus()
+  })
+}

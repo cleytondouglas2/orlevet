@@ -19,7 +19,7 @@ const names={nfe:'NF-e',nfce:'NFC-e',homologacao:'Homologação',producao:'Produ
 const UFs='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
 const issuerFields=[
   ['cnpj','CNPJ',18],['nome','Razão social',90],['nome_fantasia','Nome fantasia',90],
-  ['inscricao_estadual','Inscrição Estadual do emitente',24],['inscricao_municipal','Inscrição municipal',20],
+  ['inscricao_estadual','Inscrição Estadual do emitente (obrigatória para emitir)',24],['inscricao_municipal','Inscrição municipal',20],
   ['logradouro','Logradouro',60],['numero','Número',10],['bairro','Bairro',60],
   ['municipio','Município',60],['cep','CEP',9]
 ]
@@ -86,7 +86,7 @@ const formOf=(ctx,path,body,extra='')=>`<form class="stack" method="post" action
 const actionOf=(ctx,path,label)=>formOf(ctx,path,button(label,'check'))
 const secretNames=['pfx_password','csc_homologacao','csc_producao','csrt_homologacao','csrt_producao']
 const badge=(stored)=>stored?chip('Gravado','green'):chip('Pendente','amber')
-const requiredIssuerFields=new Set(['cnpj','nome','inscricao_estadual','logradouro','numero','bairro','municipio','cep'])
+const requiredIssuerFields=new Set(['cnpj','nome','logradouro','numero','bairro','municipio','cep'])
 
 function setupForm(ctx,root,settings) {
   const profile=settings?.profile||{}
@@ -182,14 +182,16 @@ function registryPanel(ctx,root,settings,result) {
     actionOf(ctx,root+'/consultar-ie','Consultar IE pelo CNPJ'):
     `<p class="fiscal-hint">${!profile?'Cadastre os dados do emitente para consultar a inscrição.':
       !available?'A consulta integrada não está disponível para esta UF.':'Cadastre o e-CNPJ A1 do emitente.'}</p>`
-  const report=result&&result.records.length?dataTable(['Inscrição retornada','Situação na SEFAZ','Credenciamento NF-e'],result.records.map(entry=>[
+  const report=result&&result.records.length?dataTable(['Inscrição retornada','Situação na SEFAZ','Credenciamento NF-e',''],result.records.map(entry=>[
     e(entry.ie)+(entry.ie===ie?' · IE informada no cadastro':''),
     entry.active?chip('Habilitada','green'):chip('Não habilitada','rose'),
-    ['1','2','3'].includes(entry.nfe)?'Credenciado':entry.nfe==='0'?'Não credenciado':'Não informado'
+    ['1','2','3'].includes(entry.nfe)?'Credenciado':entry.nfe==='0'?'Não credenciado':'Não informado',
+    entry.active&&entry.ie!==ie?`<button type="button" class="button secondary" data-use-registration="${e(entry.ie)}">Usar esta IE</button>`:''
   ])):''
   const match=result?.records.find(record=>record.ie===ie)
   const outcome=result?(match?(match.active?'A IE informada corresponde a uma inscrição habilitada.':'A IE informada consta como não habilitada.'):
-    result.records.length?'A IE informada não coincide com as inscrições retornadas para este estabelecimento.':
+    result.records.length?(ie?'A IE informada não coincide com as inscrições retornadas para este estabelecimento.':
+      'Selecione a inscrição do seu estabelecimento e salve a configuração antes de emitir.'):
       'O serviço não confirmou a IE para este estabelecimento.'):''
   return fiscalPanel('Inscrição Estadual do emitente','A nota usa a IE vinculada ao CNPJ e à UF do estabelecimento.',
     (profile?`<dl class="fiscal-facts"><div><dt>Inscrição enviada no XML</dt><dd>${e(ie||'Pendente')}</dd></div>
@@ -398,8 +400,9 @@ export async function fiscalAction(ctx,path,id,errors) {
     const profile=Object.fromEntries(issuerFields.map(([key,label,max])=>[key,value(form,key,max,requiredIssuerFields.has(key))]))
     profile.cnpj=documentValue(profile.cnpj)
     profile.cep=digits(profile.cep)
-    profile.inscricao_estadual=stateRegistration(profile.inscricao_estadual)
-    if (!validCnpj(profile.cnpj)||!/^\d{8}$/.test(profile.cep)||!validRegistration(profile.inscricao_estadual)) bad('Revise CNPJ, inscrição estadual e CEP.')
+    const typedIE=profile.inscricao_estadual
+    profile.inscricao_estadual=stateRegistration(typedIE)
+    if (!validCnpj(profile.cnpj)||!/^\d{8}$/.test(profile.cep)||typedIE&&!validRegistration(profile.inscricao_estadual)) bad('Revise CNPJ, inscrição estadual e CEP.')
     profile.uf=select(form,'uf',UFs)
     profile.regime_tributario=Number(select(form,'regime_tributario',['1','2','3','4']))
     profile.natureza=value(form,'natureza',60,true)

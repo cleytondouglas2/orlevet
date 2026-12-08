@@ -451,6 +451,11 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   }
   assert.equal((await submit(fiscal+'/configurar',profile,staffSession,a+'/pdv')).status,403)
   assert.equal((await submit(fiscal+'/configurar',{...profile,codigo_municipio:'3304557'},aSession,fiscal)).status,400)
+  assert.equal((await submit(fiscal+'/configurar',{...profile,inscricao_estadual:''},aSession,fiscal)).status,303)
+  const lookup=await submit(fiscal+'/consultar-ie',{},aSession,fiscal)
+  assert.match(lookup.text,/Usar esta IE/)
+  assert.match(lookup.text,/data-use-registration="001234567890"/)
+  assert.match((await get(fiscal,aSession)).text,/Informe a Inscrição Estadual do emitente/)
   assert.equal((await submit(fiscal+'/configurar',profile,aSession,fiscal)).status,303)
   const record=await one(db,'SELECT secrets FROM fiscal_settings')
   assert.doesNotMatch(record.secrets,/codigo-csc-de-teste|test-certificate-pass/)
@@ -465,7 +470,7 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   const health=await submit(fiscal+'/verificar-servico',{model:'nfce',environment:'homologacao'},aSession,fiscal)
   assert.equal(health.status,200,health.text)
   assert.match(health.text,/107 Servico em Operacao/)
-  assert.equal(calls[1].url,'https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx')
+  assert.equal(calls.find(call=>call.operation==='status').url,'https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx')
   const fiscalCart=fiscal+'/venda/'+cartForFiscal
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
   for (const product of await all(db,`SELECT DISTINCT s.product_id,p.sku FROM sales s
