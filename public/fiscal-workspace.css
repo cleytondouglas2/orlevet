@@ -115,3 +115,11 @@
 .fiscal-coupon-qr svg,.fiscal-document-notice svg{width:1rem;height:1rem;flex:none}
 .fiscal-paper .fiscal-document-notice{display:flex;gap:.5rem;align-items:flex-start;padding:.7rem;color:#583800;background:#fff2da;border-radius:.68rem;font-size:.88rem}
 @media(max-width:620px){.fiscal-paper-head{flex-wrap:wrap}.fiscal-paper-pair{grid-template-columns:minmax(0,1fr)}}
+
+.fiscal-lab-model{height:100%}
+.fiscal-lab-model header{display:flex;align-items:center;gap:.85rem}
+.fiscal-lab-model-icon{display:grid;place-items:center;flex:none;width:3rem;height:3rem;border-radius:.8rem;background:var(--fiscal-soft);color:var(--fiscal-accent)}
+.fiscal-lab-model-icon svg{width:1.5rem;height:1.5rem}
+.fiscal-lab-model>.button{justify-self:start}
+.fiscal-lab-model-active{border-color:var(--fiscal-accent)}
+.fiscal-lab-result{display:grid;gap:1rem;min-width:0;scroll-margin-top:5.25rem}

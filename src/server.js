@@ -11,6 +11,7 @@ import { commerceAction, commercePage, editProductPage } from './commerce.js'
 import { pdvProducts, pendingDiscounts, salesAction, salesPage } from './sales.js'
 import { checkFiscalRegistration, checkFiscalService, fiscalAction, fiscalDownload, fiscalPage, fiscalPreviewPage, fiscalXmlView, pdvFiscalStatus } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
+import { fiscalLabFile, fiscalLabPage } from './fiscal-lab.js'
 import { inspectCompanyCertificate, sefazDistribution } from './sefaz-distribution.js'
 import { sefazIssuer } from './sefaz-soap.js'
 import { receiveStockInvoice, stockInvoice, stockInvoicePath, verifyStockInvoice } from './stock-invoices.js'
@@ -118,7 +119,8 @@ function startsAt(form) {
   if (!validDate(date.slice(0,10))||!/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(date.slice(10))) bad('Informe um horário válido.')
   return date
 }
-const loginDestination = route => /^\/empresa\/[a-z0-9-]+\/(?:solicitacoes|compras(?:\?produto=\d{1,12})?)$/.test(route||'')?route:null
+const loginDestination = route =>
+  /^\/(?:laboratorio-fiscal(?:\?modelo=(?:nfe|nfce))?|empresa\/[a-z0-9-]+\/(?:solicitacoes|compras(?:\?produto=\d{1,12})?))$/.test(route||'')?route:null
 function logoValue(form) {
   const data = form.get('logo')
   if (!data) return null
@@ -297,6 +299,14 @@ async function routes(ctx) {
     return redirect(ctx,'/login',sessionCookie(ctx,'',0))
   }
   if (route==='/espacos' && method==='GET') return html(ctx,await spaces(ctx))
+  const lab=route.match(/^\/laboratorio-fiscal(?:\/(nfe|nfce)\/(pdf|xml))?$/)
+  if (lab&&method==='GET') {
+    if (demo||!user.fiscal_lab) forbidden()
+    if (!lab[1]) return html(ctx,await fiscalLabPage(ctx,ctx.url.searchParams.get('modelo'),{missing}))
+    const file=await fiscalLabFile(lab[1],lab[2])
+    const disposition=lab[2]==='pdf'&&!ctx.url.searchParams.has('baixar')?'inline':'attachment'
+    return reply(ctx,200,file.blob,file.type,{'Content-Disposition':`${disposition}; filename="${file.name}"`})
+  }
   if (route==='/ajuda' && method==='GET') return html(ctx,help(ctx))
   if (route==='/auditoria' && method==='GET') {
     if (!user.superadmin) forbidden()

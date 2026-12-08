@@ -101,12 +101,14 @@ function buyerBlock(buyer) {
   return `<div><strong>${e(buyer.name||'Consumidor identificado')}</strong><p class="fiscal-hint">
     ${e(buyer.document)}${buyer.ie?' · IE '+e(buyer.ie):''}${buyer.address?' · '+e(buyer.address):''}</p></div>`
 }
-export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,offline=false,rejected=false,logoUrl}={}) {
+export async function fiscalDocumentMarkup(note,{preview=false,presentation=false,cancelled=false,offline=false,rejected=false,logoUrl}={}) {
   const compact=note.model==='nfce'
   const model=compact?'NFC-e':'NF-e'
   const test=note.environment==='homologacao'
-  const badge=preview?chip('Prévia sem valor fiscal','amber'):cancelled?chip('Cancelada','rose'):offline?chip(rejected?'Contingência rejeitada':'Contingência · Pendente','amber'):test?chip('Homologação · Sem valor fiscal','amber'):chip('Autorizada','green')
-  const qr=!preview&&!cancelled&&compact?await publicQuery(note):''
+  const badge=presentation?chip('Demonstração · Sem valor fiscal','amber'):preview?chip('Prévia sem valor fiscal','amber'):cancelled?chip('Cancelada','rose'):offline?chip(rejected?'Contingência rejeitada':'Contingência · Pendente','amber'):test?chip('Homologação · Sem valor fiscal','amber'):chip('Autorizada','green')
+  const qr=presentation&&compact?`<div class="fiscal-coupon-qr">
+    <img src="${e(await qrcode.toDataURL(note.qr,{width:200,margin:3}))}" width="148" height="148" alt="QR Code ilustrativo de demonstração">
+    <span>QR Code ilustrativo</span></div>`:!preview&&!cancelled&&compact?await publicQuery(note):''
   const paymentsMarkup=note.payments.map(payment=>`<div><dt>${e(payments[payment.code]||'Pagamento '+payment.code)}</dt><dd>${e(amount(payment.amount))}</dd></div>`).join('')
   return `<article class="fiscal-paper${compact?' fiscal-paper-coupon':''}" id="previa-fiscal">
     <header class="fiscal-paper-head"><div class="fiscal-paper-issuer">
@@ -115,11 +117,12 @@ export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,o
       <p>CNPJ ${e(note.issuer.document)} · <strong>IE ${e(note.issuer.ie)}</strong></p>
       ${note.issuer.address?`<p>${e(note.issuer.address)}</p>`:''}</div>
       </div>${badge}</header>
+    ${presentation?`<p class="fiscal-document-notice">${icon('file')} Documento fictício preparado para apresentação.</p>`:''}
     ${preview?`<p class="fiscal-document-notice">${icon('file')} Prévia para conferência. Nenhuma nota foi transmitida e a numeração só é reservada ao enviar.</p>`:''}
     ${offline?`<p class="fiscal-document-notice">${icon('clock')} ${rejected?'A SEFAZ rejeitou a nota em contingência. Confira o retorno no histórico fiscal.':'NFC-e emitida em contingência e pendente de autorização.'}${test?' Homologação, sem valor fiscal.':''}</p>`:''}
     <div class="fiscal-paper-pair">
       <section><h3>Documento</h3><p>${preview?'Série prevista '+e(note.series):'Número '+e(note.number)+' · Série '+e(note.series)}</p>
-      <p class="fiscal-hint">${preview?'Ambiente selecionado':date(note.emission)} · ${test?'Homologação':'Produção'}</p>
+      <p class="fiscal-hint">${preview?'Ambiente selecionado':date(note.emission)} · ${presentation?'Demonstração':test?'Homologação':'Produção'}</p>
       ${compact?'':`<p class="fiscal-hint">${e(note.nature)}</p>`}</section>
       <section><h3>${compact?'Consumidor':'Destinatário'}</h3>${buyerBlock(note.buyer)}</section>
     </div>
@@ -131,7 +134,7 @@ export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,o
       ${Number(note.discount)>0?`<div><dt>Descontos</dt><dd>${e(amount(note.discount))}</dd></div>`:''}
       <div class="fiscal-paper-final"><dt>Valor total</dt><dd>${e(amount(note.total))}</dd></div></dl></section>
     </div>
-    ${preview?'':`<footer class="fiscal-paper-verify">${qr}
+    ${presentation?(qr?`<footer class="fiscal-paper-verify">${qr}</footer>`:''):preview?'':`<footer class="fiscal-paper-verify">${qr}
       <div>${note.protocol?`<h3>${cancelled?'Autorização original':'Protocolo de autorização'}</h3>
       <p>${e(note.protocol)} · ${e(date(note.authorizedAt))}</p>`:''}<p class="fiscal-hint">Chave de acesso</p>
       <p class="fiscal-paper-key">${e(note.key.match(/.{1,4}/g).join(' '))}</p></div></footer>`}

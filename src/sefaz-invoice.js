@@ -97,7 +97,7 @@ export function nfceSupplement(authority,key,env,profile,credentials,offline) {
   const join=authority.qr.includes('?')?'&':'?'
   return node('infNFeSupl',elements({qrCode:authority.qr+join+'p='+params,urlChave:authority.publicConsult}))
 }
-export async function prepareInvoice(invoice,profile,credentials,cert,model,environment,bad,mode={type:'1'}) {
+function assembleInvoice(invoice,profile,credentials,model,environment,bad,mode,presentation=false) {
   if (invoice.items.length>990) bad('A nota suporta até 990 itens.')
   if (model==='nfce'&&invoice.cnpj_destinatario) bad('Para venda a destinatário identificado por CNPJ, use NF-e modelo 55.')
   const fiscalDate=mode.issuedAt||invoice.data_emissao
@@ -105,13 +105,16 @@ export async function prepareInvoice(invoice,profile,credentials,cert,model,envi
   const uf=profile.uf
   const nfe=model==='nfe'
   const code=modelCode(model)
-  const cap=candidate=>candidate!==Number(invoice.numero)&&!/^([0-9])\1{7}$/.test(String(candidate))
-  let random=mode.key?.slice(35,43)
-  if (!random) {
-    do { random=String(randomInt(10000000,100000000)) } while (!cap(Number(random)))
+  let key='0'.repeat(44)
+  let random=presentation?'00000000':mode.key?.slice(35,43)
+  if (!presentation) {
+    const cap=candidate=>candidate!==Number(invoice.numero)&&!/^([0-9])\1{7}$/.test(String(candidate))
+    if (!random) {
+      do { random=String(randomInt(10000000,100000000)) } while (!cap(Number(random)))
+    }
+    const base=[ufCodes[uf],fiscalDate.slice(2,4)+fiscalDate.slice(5,7),profile.cnpj,code,pad(invoice.serie,3),pad(invoice.numero,9),emissionType,random].join('')
+    key=base+accessCheck(base)
   }
-  const base=[ufCodes[uf],fiscalDate.slice(2,4)+fiscalDate.slice(5,7),profile.cnpj,code,pad(invoice.serie,3),pad(invoice.numero,9),emissionType,random].join('')
-  const key=base+accessCheck(base)
   if (mode.key&&mode.key!==key) bad('A correção alteraria a chave da nota em contingência. Confira os dados originais do emitente.')
   const head=node('ide',elements({
     cUF:ufCodes[uf],cNF:random,natOp:invoice.natureza_operacao,mod:code,serie:invoice.serie,nNF:invoice.numero,dhEmi:fiscalDate,
@@ -120,15 +123,32 @@ export async function prepareInvoice(invoice,profile,credentials,cert,model,envi
     dhCont:emissionType==='1'?undefined:mode.at,xJust:emissionType==='1'?undefined:mode.reason
   }))
   const inner=head+emit(invoice)+dest(invoice,nfe)+invoice.items.map((item,index)=>
-    itemXml(item,!nfe&&environment==='homologacao'&&index===0,bad)).join('')+
+    itemXml(item,!presentation&&!nfe&&environment==='homologacao'&&index===0,bad)).join('')+
     invoiceTaxTotals(invoice.items,invoice,bad)+node('transp',elements({modFrete:'9'}))+paymentXml(invoice)+
+    (presentation?node('infAdic',element('infCpl','DEMONSTRACAO ORLEVET - SEM VALOR FISCAL - DADOS FICTICIOS')):'')+
     responsible(profile,credentials,environment,key)
-  const definition=`<infNFe Id="NFe${key}" versao="4.00">${inner}</infNFe>`
+  return {key,definition:`<infNFe Id="NFe${key}" versao="4.00">${inner}</infNFe>`,fiscalDate}
+}
+
+export const demoQrText='ORLEVET | DEMONSTRACAO | SEM VALOR FISCAL'
+
+export function presentationInvoice(invoice,model,bad) {
+  const {key,definition}=assembleInvoice(invoice,{uf:invoice.uf_emitente,cnpj:invoice.cnpj_emitente},{},
+    model,'homologacao',bad,{type:'1'},true)
+  const supplement=model==='nfce'?node('infNFeSupl',element('qrCode',demoQrText)):''
+  return {key,xml:`${header}<!-- DEMONSTRACAO ORLEVET, SEM VALOR FISCAL. XML FICTICIO SEM PROTOCOLO. -->
+    <NFe xmlns="${nfeNamespace}">${definition}${supplement}</NFe>`}
+}
+
+export async function prepareInvoice(invoice,profile,credentials,cert,model,environment,bad,mode={type:'1'}) {
+  const {key,definition,fiscalDate}=assembleInvoice(invoice,profile,credentials,model,environment,bad,mode)
+  const emissionType=mode.type
+  const nfe=model==='nfe'
   const sign=new SignedXml({privateKey:cert.signingKey,publicCert:cert.certificate,idAttributes:['Id'],
     canonicalizationAlgorithm:namespaces.canonical,signatureAlgorithm:namespaces.ds+'rsa-sha1'})
   sign.addReference({xpath:"/*[local-name()='NFe']/*[local-name()='infNFe']",digestAlgorithm:namespaces.ds+'sha1',
     transforms:[namespaces.ds+'enveloped-signature',namespaces.canonical]})
-  const authority=authorityFor(uf,model,environment,emissionType)
+  const authority=authorityFor(profile.uf,model,environment,emissionType)
   sign.computeSignature(`<NFe xmlns="${nfeNamespace}">${definition}</NFe>`,{
     location:{reference:"/*[local-name()='NFe']",action:'append'}
   })

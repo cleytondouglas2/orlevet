@@ -160,7 +160,8 @@ export function shell(ctx, title, content, assets) {
     <div class="toolbar topbar-tools">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria?aba=medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search aria-label="Buscar páginas">${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
     <aside class="sidebar" id="sidebar">
     <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(vetSpace?'activity':company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(vetSpace?'Área clínica':company?.kind || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
-    <nav aria-label="Menu principal">${nav}</nav>
+    <nav aria-label="Menu principal">${nav}
+      ${user.fiscal_lab&&!ctx.demo?`<div class="nav-group">${navItem('Laboratório fiscal','file','/laboratorio-fiscal',ctx)}</div>`:''}</nav>
     <div class="sidebar-bottom">${vetSpace?navItem('Painel da empresa','building',root+'/operacao',ctx):''}${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
       ${navItem('Ajuda','help',base+'/ajuda',ctx)}
       <div class="profile"><span class="avatar">${monogram(user.name)}</span><div><strong>${e(user.name)}</strong><small>${e(vetSpace?'CRMV '+company.crmv:({owner:'Administrador',staff:'Equipe',tutor:'Tutor'})[company?.role] || (user.superadmin?'Superadministrador':'Minha conta'))}</small></div>

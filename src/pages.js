@@ -287,6 +287,8 @@ export async function spaces(ctx) {
   return shell(ctx,'Meus espaços',headline('Meus espaços','Escolha uma empresa para entrar com o perfil vinculado à sua conta.',
     !ctx.demo&&!ctx.user.superadmin&&!memberships.some(m=>m.role==='owner'&&m.subscription_plan)?link('Cadastrar empresa','/cadastro','plus'):'') +
     (ctx.user.superadmin?card('Administração da plataforma',link('Gerenciar empresas',ctx.base+'/admin','shield')):'') +
+    (ctx.user.fiscal_lab&&!ctx.demo?card('Laboratório fiscal',link('Abrir laboratório','/laboratorio-fiscal','file','primary'),
+      'Gere modelos de NF-e e NFC-e para apresentações.'):'') +
     (memberships.length?`<div class="pet-cards">${memberships.map(m=>card(m.name,`<p>${e(m.kind)} · ${e(labels[m.role])}</p>
       ${m.subscription_plan&&m.role==='owner'?`<p>${e(plans[m.subscription_plan].name)} · ${subscriptionActive(m)?(m.paid_until>Date.now()?'Ativo até ':'Teste até ')+e(localDate(Math.max(m.trial_ends_at,m.paid_until||0))):'Acesso bloqueado'}</p>`:''}
       ${link(m.role==='owner'&&!subscriptionActive(m)?'Renovar assinatura':'Acessar',ctx.base+'/empresa/'+m.slug)}`)).join('')}</div>`:empty('building','Nenhuma empresa vinculada','O responsável pela empresa pode liberar o acesso para seu e-mail.')))

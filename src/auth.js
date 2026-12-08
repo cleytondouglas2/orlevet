@@ -60,7 +60,9 @@ export async function newSession(db, userId, previous) {
 }
 
 export async function findSession(db, value) {
-  return value && await one(db, `SELECT users.*, sessions.csrf FROM sessions JOIN users ON users.id = sessions.user_id
+  return value && await one(db, `SELECT users.*, sessions.csrf,
+    CASE WHEN EXISTS (SELECT 1 FROM fiscal_lab_access WHERE fiscal_lab_access.user_id=users.id) THEN 1 ELSE 0 END AS fiscal_lab
+    FROM sessions JOIN users ON users.id = sessions.user_id
     WHERE sessions.hash = ? AND sessions.expires_at > ?`, digest(value), Date.now())
 }
 
