@@ -88,11 +88,11 @@ export async function saveStaffFunction(ctx,target,current,code,crmv,errors) {
   }
   if (old==='reception'&&code!=='reception') {
     await run(db,'DELETE FROM sales_reviewers WHERE company_id=? AND user_id=?',company.id,target)
-    await run(db,'DELETE FROM cash_permissions WHERE company_id=? AND user_id=?',company.id,target)
+    await run(db,'UPDATE cash_permissions SET open_allowed=0,close_allowed=0 WHERE company_id=? AND user_id=?',company.id,target)
   }
   if (code==='reception'&&old!=='reception'&&retailModule(company)) {
     await run(db,`INSERT INTO cash_permissions(company_id,user_id,open_allowed,close_allowed) VALUES (?,?,1,1)
-      ON CONFLICT(company_id,user_id) DO NOTHING`,company.id,target)
+      ON CONFLICT(company_id,user_id) DO UPDATE SET open_allowed=1,close_allowed=1`,company.id,target)
   }
   await run(db,`INSERT INTO staff_functions(company_id,user_id,function_code) VALUES (?,?,?)
     ON CONFLICT(company_id,user_id) DO UPDATE SET function_code=excluded.function_code`,company.id,target,code)
