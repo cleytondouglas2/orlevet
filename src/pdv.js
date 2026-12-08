@@ -1,6 +1,7 @@
 import { token } from './auth.js'
 import { e, icon, csrf, flash, link, layout, chip } from './view.js'
 import { ticoContext } from './tico.js'
+import { sectorStyles } from './sector-design.js'
 
 export const money=cents=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 export const tenders={
@@ -8,7 +9,7 @@ export const tenders={
 }
 export const approved=item=>item.decision==='approved'?item.discount_value:0
 export const lineTotal=item=>item.quantity*item.unit_price-approved(item)
-const assets={styles:['/assets/pdv.css?v=5','/assets/sector-design.css?v=1'],scripts:['/assets/pdv.js?v=4']}
+const assets={styles:['/assets/pdv.css?v=5',sectorStyles],scripts:['/assets/pdv.js?v=4']}
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`
 const actionForm=(ctx,url,action,content,attrs='')=>`<form method="post" action="${e(url)}" ${attrs}>${csrf(ctx)}${hidden('action',action)}${content}</form>`
 

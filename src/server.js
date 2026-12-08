@@ -1,4 +1,5 @@
 import { reportsRoute } from './reports.js'
+import { sectorDetails } from './sector-design.js'
 import { createServer } from 'node:http'
 import { readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -70,6 +71,7 @@ const fixtureTypes = new Map([
   ['/assets/icon-192.png','image/png'], ['/assets/icon-512.png','image/png'],
   ['/assets/orlevet-par-pet.webp','image/webp'], ['/assets/pet-breeds.js','text/javascript; charset=utf-8'],
   ['/assets/sector-design.css','text/css; charset=utf-8'],
+  ...Object.keys(sectorDetails).map(sector=>['/assets/sector-'+sector+'.webp','image/webp']),
   ['/assets/reports.css','text/css; charset=utf-8'], ['/assets/reports.js','text/javascript; charset=utf-8'],
   ['/assets/landing.js','text/javascript; charset=utf-8'],
   ['/assets/landing.css','text/css; charset=utf-8'], ['/assets/orlevet-veterinaria.webp','image/webp'],

@@ -1,3 +1,5 @@
+export const sectorStyles='/assets/sector-design.css?v=2'
+
 export const sectorDetails = {
   management:{label:'Gestão da empresa',icon:'grid',photo:'orlevet-par-pet.webp'},
   reception:{label:'Recepção e agenda',icon:'calendar',photo:'orlevet-cuidado.webp'},

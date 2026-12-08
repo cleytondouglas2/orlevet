@@ -1,19 +1,19 @@
-const workspace=document.querySelector('[data-ops-url]')
-if (workspace) {
-  const indicator=workspace.querySelector('[data-ops-updated]')
+const operationPanel=document.querySelector('[data-ops-url]')
+if (operationPanel) {
+  const indicator=operationPanel.querySelector('[data-ops-updated]')
   let refreshing=false
   async function refresh() {
     if (document.hidden||refreshing) return
     refreshing=true
     try {
-      const response=await fetch(workspace.dataset.opsUrl,{signal:AbortSignal.timeout(10000),redirect:'error'})
+      const response=await fetch(operationPanel.dataset.opsUrl,{signal:AbortSignal.timeout(10000),redirect:'error'})
       if (!response.ok) throw new Error('Operação indisponível')
       const status=await response.json()
-      if (workspace.dataset.opsDay!==status.today) {
+      if (operationPanel.dataset.opsDay!==status.today) {
         location.reload()
         return
       }
-      for (const node of workspace.querySelectorAll('[data-ops-value]')) {
+      for (const node of operationPanel.querySelectorAll('[data-ops-value]')) {
         const value=status.values[node.dataset.opsValue]
         if (value!==undefined) node.textContent=value
       }

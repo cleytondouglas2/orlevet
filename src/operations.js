@@ -186,7 +186,7 @@ export async function dashboard(ctx) {
       <span class="ops-stat-icon">${icon('paw')}</span><div class="ops-pet-name"><strong>${e(a.pet)}</strong><small>${e(a.service)}</small></div>
       ${appointmentChip(a.status)}${billingControl(ctx,root,a)}</li>`).join('')}</ul>`:
       `<div class="ops-agenda-empty">${icon('calendar')} Nenhum atendimento registrado para hoje.</div>`}</section>
-  </div>`,{scripts:['/assets/operations.js']})
+  </div>`,{scripts:['/assets/operations.js?v=2']})
 }
 
 export async function intelligencePage(ctx) {

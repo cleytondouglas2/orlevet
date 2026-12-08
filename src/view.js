@@ -1,4 +1,4 @@
-import { publicSector, sectorDetails, workspaceSector } from './sector-design.js'
+import { publicSector, sectorDetails, sectorStyles, workspaceSector } from './sector-design.js'
 import { allowsService, retailModule } from './plans.js'
 import { ticoAssets, ticoContext, ticoWidget } from './tico.js'
 import { canOperateCash, functionHome, functionLabels, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
@@ -138,7 +138,7 @@ export function shell(ctx, title, content, assets) {
   const sector=workspaceSector(ctx,root,{vetSpace,serviceArea,duty})
   const design=sectorDetails[sector]
   const layoutAssets={...assets,assistant:ticoContext(ctx,Boolean(vetSpace)),
-    styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[]),'/assets/sector-design.css?v=1'],
+    styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[]),sectorStyles],
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const home=vetSpace?vetRoot:company?root+functionHome(company):base+(user.superadmin?'/admin':'/espacos')
@@ -253,7 +253,7 @@ export function publicSite(ctx, profile, logo, { booking, catalog } = {}) {
       ${logo?`<div class="site-emblem"><img src="${e(logo)}" alt=""></div>`:''}</div></section>
     ${services.length?`<section class="public-section" id="servicos"><h2>Serviços</h2><div class="public-services">${services.map(s=>`<div class="card">${icon('check')}${e(s)}</div>`).join('')}</div></section>`:''}
     ${profile.address||profile.phone?`<section class="public-section" id="contato"><h2>Contato</h2><p>${e(profile.address)}</p><p>${e(profile.phone)}</p></section>`:''}
-    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true,styles:['/assets/extension.css?v=1','/assets/sector-design.css?v=1'],assistant:{
+    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true,styles:['/assets/extension.css?v=1',sectorStyles],assistant:{
       kind:'site',company:profile.name,services:Boolean(services.length),contact:Boolean(profile.address||profile.phone)
     }})
 }

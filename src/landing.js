@@ -1,23 +1,24 @@
 import { brand, e, icon, loadingAssets, navigationLoader } from './view.js'
+import { sectorStyles } from './sector-design.js'
 import { publicPlans } from './subscription-pages.js'
 import { ticoAssets, ticoWidget } from './tico.js'
 
 const description='Agenda, prontuário veterinário, PDV, estoque, banho e tosa, hotel e creche. Conheça a Orlevet e teste por 7 dias.'
 const cover='/assets/orlevet-par-pet.webp'
 const sectors=[
-  {id:'clinica',color:'ocean',icon:'activity',name:'Clínica veterinária',title:'Toda a história do pet, à mão.',
+  {id:'clinica',sector:'veterinary',color:'ocean',icon:'activity',name:'Clínica veterinária',title:'Toda a história do pet, à mão.',
     text:'Da agenda à alta, consulte o histórico e registre cada etapa do cuidado no mesmo espaço.',
     image:'orlevet-veterinaria.webp',alt:'Cachorro de bandana na recepção de uma clínica veterinária',
     features:['Prontuários, receitas e termos','Vacinação digital e reforços','Medicações, exames e internação'],plan:'clinica'},
-  {id:'pet-shop',color:'apricot',icon:'cart',name:'Pet shop',title:'Do balcão ao estoque, tudo conectado.',
+  {id:'pet-shop',sector:'retail',color:'apricot',icon:'cart',name:'Pet shop',title:'Do balcão ao estoque, tudo conectado.',
     text:'Venda no PDV, atualize o saldo dos produtos e prepare os pedidos da loja para retirada.',
     image:'operacao-estoque.webp',alt:'Produtos e rações organizados em um estoque pet',
     features:['Caixa e aprovação de descontos','Controle de lotes e vencimentos','NF-e e NFC-e com configuração fiscal'],plan:'petshop'},
-  {id:'banho-e-tosa',color:'rose',icon:'paw',name:'Banho e tosa',title:'A tosa termina. O tutor já sabe.',
+  {id:'banho-e-tosa',sector:'grooming',color:'rose',icon:'paw',name:'Banho e tosa',title:'A tosa termina. O tutor já sabe.',
     text:'Acompanhe o andamento dos serviços e compartilhe as atualizações pelo portal do tutor.',
     image:'operacao-grooming.webp',alt:'Cão recebendo cuidados de banho e tosa',
     features:['Fila por etapa do serviço','Registro de observações','Agenda do setor e retirada'],plan:'petshop'},
-  {id:'hotel-e-creche',color:'grass',icon:'building',name:'Hotel e creche',title:'Uma boa estadia, da chegada à volta pra casa.',
+  {id:'hotel-e-creche',sector:'boarding',color:'grass',icon:'building',name:'Hotel e creche',title:'Uma boa estadia, da chegada à volta pra casa.',
     text:'Organize vagas, acompanhe os animais hospedados e atualize o tutor durante a estadia.',
     image:'operacao-boarding.webp',alt:'Cães em um espaço de hospedagem pet',
     features:['Mapa de vagas e ocupação','Recebimento, estadia e entrega','Acompanhamento pelo portal'],plan:'petshop'}
@@ -47,6 +48,7 @@ export function landingPage(origin,plans) {
   <meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/assets/icon.svg">
   <link rel="preload" href="/assets/landing-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/subscriptions.css"><link rel="stylesheet" href="/assets/landing.css?v=3">
+  <link rel="stylesheet" href="${sectorStyles}">
   <script defer src="/assets/landing.js?v=1"></script>${loadingAssets}${ticoAssets}
 </head>
 <body class="marketing">
@@ -83,7 +85,7 @@ export function landingPage(origin,plans) {
         <div class="sector-tabs" aria-label="Ambientes da Orlevet">
           ${sectors.map(sector=>`<a data-market-tab href="#ambiente-${sector.id}" class="sector-tab ${sector.color}">${icon(sector.icon)}${e(sector.name)}</a>`).join('')}
         </div>
-        ${sectors.map(sector=>`<article id="ambiente-${sector.id}" class="market-sector ${sector.color}" data-market-panel>
+        ${sectors.map(sector=>`<article id="ambiente-${sector.id}" class="market-sector ${sector.color}" data-sector="${sector.sector}" data-market-panel>
           <div class="market-sector-copy"><p class="marketing-label">${icon(sector.icon)} ${e(sector.name)}</p><h3>${e(sector.title)}</h3>
             <p>${e(sector.text)}</p><ul>${sector.features.map(feature=>`<li>${icon('check')}${e(feature)}</li>`).join('')}</ul>
             <a class="marketing-simple-link" href="/cadastro?plano=${sector.plan}">Testar este ambiente ${icon('diagonal')}</a></div>

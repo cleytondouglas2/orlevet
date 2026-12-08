@@ -13,16 +13,52 @@
 [data-sector] { --sector-soft:var(--sector-wash); --sector-text:var(--sector-day); }
 [data-theme="dark"] [data-sector] { --sector-soft:color-mix(in srgb,var(--sector-deep) 64%,var(--surface)); --sector-text:var(--sector-night); }
 
+[data-sector="management"] { --sector-pattern:url("/assets/sector-management.webp"); }
+[data-sector="veterinary"] { --sector-pattern:url("/assets/sector-veterinary.webp"); }
+[data-sector="retail"] { --sector-pattern:url("/assets/sector-retail.webp"); }
+[data-sector="grooming"] { --sector-pattern:url("/assets/sector-grooming.webp"); }
+[data-sector="boarding"] { --sector-pattern:url("/assets/sector-boarding.webp"); }
+[data-sector="inventory"] { --sector-pattern:url("/assets/sector-inventory.webp"); }
+[data-sector="finance"] { --sector-pattern:url("/assets/sector-finance.webp"); }
+[data-sector="reception"] { --sector-pattern:url("/assets/sector-reception.webp"); }
+[data-sector="reports"] { --sector-pattern:url("/assets/sector-reports.webp"); }
+[data-sector="fiscal"] { --sector-pattern:url("/assets/sector-fiscal.webp"); }
+[data-sector="tutor"] { --sector-pattern:url("/assets/sector-tutor.webp"); }
+[data-sector="settings"] { --sector-pattern:url("/assets/sector-settings.webp"); }
+[data-sector="admin"] { --sector-pattern:url("/assets/sector-admin.webp"); }
+
+[data-sector] {
+  --sector-canvas:color-mix(in srgb,var(--sector-paper) 62%,var(--sector-wash));
+  --sector-glow:color-mix(in srgb,var(--sector-wash) 73%,var(--sector-highlight));
+  --sector-pattern-width:320px;
+  --sector-pattern-veil:transparent;
+}
+[data-theme="dark"] [data-sector] {
+  --sector-canvas:color-mix(in srgb,var(--sector-dark) 65%,var(--background));
+  --sector-glow:var(--sector-deep);
+  --sector-pattern-veil:color-mix(in srgb,var(--sector-canvas) 38%,transparent);
+}
+.workspace[data-sector]>.workspace-main,
+.pos[data-sector],
+.ext-tenant-site[data-sector] {
+  background-color:var(--sector-canvas);
+  background-image:linear-gradient(var(--sector-pattern-veil),var(--sector-pattern-veil)),
+    var(--sector-pattern),radial-gradient(ellipse 82% 42rem at 100% 0,var(--sector-glow),transparent);
+  background-repeat:no-repeat,repeat,no-repeat;
+  background-position:center,center 10px,right top;
+  background-size:auto,var(--sector-pattern-width) auto,auto;
+}
+.marketing .market-sector[data-sector] .market-sector-copy {
+  background-image:linear-gradient(110deg,var(--sector-background),transparent 170%),var(--sector-pattern);
+  background-position:left top,center top;
+  background-size:auto,var(--sector-pattern-width) auto;
+  background-repeat:no-repeat,repeat;
+}
+
 .workspace[data-sector] {
   --brand:var(--sector-text); --brand-strong:var(--sector-strong); --soft:var(--sector-soft);
   --ops-dark:var(--sector-dark); --ops-panel:color-mix(in srgb,var(--sector-deep) 67%,#fff 12%);
   --ops-line:#ffffff27; --ops-dim:#e9e2f2; --ops-on-dark:#fff;
-}
-.workspace[data-sector] .workspace-main {
-  background:radial-gradient(ellipse 80% 24rem at 100% 0,var(--sector-paper),transparent),var(--background);
-}
-[data-theme="dark"] .workspace[data-sector] .workspace-main {
-  background:radial-gradient(ellipse 80% 24rem at 100% 0,var(--sector-soft),transparent),var(--background);
 }
 .workspace[data-sector] .topbar { border-bottom-color:color-mix(in srgb,var(--sector-highlight) 31%,var(--line)); }
 .topbar-sector { min-width:0; display:inline-flex; align-items:center; gap:.55rem; font-size:.85rem; font-weight:740; color:var(--sector-text); }
@@ -39,12 +75,28 @@
 .workspace[data-sector] .button.primary:hover { background:color-mix(in srgb,var(--sector-strong) 80%,#000); }
 .workspace[data-sector] .section h2 { line-height:1.24; text-wrap:pretty; }
 .workspace[data-sector] .page-heading { row-gap:.75rem; }
+.workspace[data-sector] .table-scroll { position:relative; }
 .workspace[data-sector] .breed-field { min-width:0; display:grid; align-content:start; gap:.3rem; }
 .breed-field small { color:var(--muted); line-height:1.4; }
 .breed-field details { color:var(--brand); }
 .breed-field summary { cursor:pointer; font-size:.8rem; width:fit-content; }
 .breed-field details select { max-width:100%; margin:.35rem 0; }
-.workspace[data-sector="veterinary"] .vet-hero { background:radial-gradient(ellipse at 80% 20%,#237688,var(--sector-deep) 58%,var(--sector-dark)); }
+.workspace[data-sector="veterinary"] :is(.vet-hero,.vet-overview-hero) {
+  position:relative;
+  isolation:isolate;
+  background:radial-gradient(ellipse at 87% 17%,#237688,var(--sector-deep) 63%,var(--sector-dark));
+}
+.workspace[data-sector="veterinary"] :is(.vet-hero,.vet-overview-hero)::before {
+  content:"";
+  position:absolute;
+  inset:0 0 0 42%;
+  z-index:-1;
+  pointer-events:none;
+  border-radius:inherit;
+  background:linear-gradient(90deg,transparent,#c5fff4);
+  mask:var(--sector-pattern) right -6px top -16px / 188px auto repeat;
+}
+.workspace[data-sector="veterinary"] .vet-overview-search input::placeholder { color:#536970; }
 .workspace[data-sector="veterinary"] .vet-hero :is(p,.vet-hero-tag) { color:#dafffb; }
 .workspace[data-sector="veterinary"] .vet-hero .button.primary { background:#d9f9ef; color:#153e42; }
 .workspace[data-sector="grooming"] .service-hero { background:linear-gradient(120deg,var(--sector-dark),#874378); }
@@ -53,9 +105,7 @@
 .pos[data-sector="retail"] {
   --pos-night:var(--sector-deep); --pos-primary:var(--sector-strong);
   --pos-night-line:#a474603e; --brand:var(--sector-text); --soft:var(--sector-soft);
-  background:radial-gradient(ellipse 65% 29rem at 95% 0,var(--sector-paper),transparent),var(--background);
 }
-[data-theme="dark"] .pos[data-sector="retail"] { background:radial-gradient(ellipse 65% 29rem at 95% 0,var(--sector-soft),transparent),var(--background); }
 .pos[data-sector] .pos-header { border-bottom-color:color-mix(in srgb,var(--sector-highlight) 36%,var(--line)); }
 .pos[data-sector] .pos-launch-copy { background:linear-gradient(110deg,var(--sector-dark),var(--sector-deep)); color:#fff9ef; }
 .pos[data-sector] .pos-launch-copy p { color:#ffe0d0; }
@@ -74,9 +124,24 @@
 .ext-tenant-site[data-sector] .tenant-hero-art>img { display:block; width:100%; height:auto; aspect-ratio:1.45; border-radius:1.25rem; object-fit:cover; }
 .ext-tenant-site[data-sector] .tenant-hero-art .site-emblem { position:absolute; inset:auto 1rem 1rem auto; width:clamp(4rem,12vw,7rem); height:clamp(4rem,12vw,7rem); min-height:0; border-radius:1rem; display:grid; place-items:center; background:#fff; }
 .ext-tenant-site[data-sector] .tenant-hero-art .site-emblem img { width:80%; height:80%; object-fit:contain; }
+@media(max-width:1100px) {
+  .workspace[data-sector] .form-grid:has(.table-scroll) { grid-template-columns:minmax(0,1fr); }
+}
 @media(max-width:760px) {
+  [data-sector] { --sector-pattern-width:248px; }
   .topbar-sector { display:none; }
 }
 @media(max-width:420px) {
   .workspace[data-sector] .page-heading { flex-wrap:wrap; }
+}
+@media print, (forced-colors:active) {
+  .workspace[data-sector]>.workspace-main,
+  .pos[data-sector],
+  .ext-tenant-site[data-sector],
+  .workspace[data-sector="veterinary"] :is(.vet-hero,.vet-overview-hero),
+  .marketing .market-sector[data-sector] .market-sector-copy {
+    background-image:none;
+    background-color:var(--surface);
+  }
+  .workspace[data-sector="veterinary"] :is(.vet-hero,.vet-overview-hero)::before { content:none; }
 }
