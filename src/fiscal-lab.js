@@ -83,6 +83,7 @@ export async function fiscalLabFile(model,kind) {
     if (footerHeight) {
       page.setSize(width,height+footerHeight)
       page.translateContent(0,footerHeight)
+      page.resetPosition()
     }
     const size=Math.min(25,(width-30)/font.widthOfTextAtSize(stamp,1))
     const stampWidth=font.widthOfTextAtSize(stamp,size)
