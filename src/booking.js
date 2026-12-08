@@ -47,8 +47,9 @@ export async function bookingPage(ctx,services,errors) {
     veterinaryMembers(ctx)
   ])
   const cards=recent.map(item=>{
-    const enabled=item.status==='pending'&&item.client_id===item.current_client
-    const details=item.status==='pending'?`<details><summary>${enabled?'Responder solicitação':'Solicitação de responsável anterior'}</summary>
+    const included=services.includes(item.service)
+    const enabled=item.status==='pending'&&item.client_id===item.current_client&&included
+    const details=item.status==='pending'?`<details><summary>${enabled?'Responder solicitação':!included?'Serviço fora do plano atual':'Solicitação de responsável anterior'}</summary>
       ${enabled?startForm(ctx,root+'/'+item.id+'/confirmar',
         dateField('Horário confirmado (Brasília)',item.preferred_at)+
         (veterinarians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:veterinarians.map(v=>[v.id,v.name])}):'')+
@@ -96,6 +97,7 @@ export async function bookingAction(ctx,services,action,id,errors) {
     if (request.status!=='pending') conflict('Esta solicitação já foi respondida.')
     let appointment=null
     if (action==='accept') {
+      if (!services.includes(request.service)) forbidden()
       if (request.client_id!==request.current_client) conflict('O responsável pelo animal mudou. Solicite um novo pedido pelo portal.')
       const starts=startsAt(form)
       if (+new Date(starts+'-03:00')<=now) bad('Escolha um horário futuro.')

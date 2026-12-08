@@ -31,7 +31,7 @@ import { validCpf } from './vaccine-signature.js'
 import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
 import { allowsService, clinicalModule, listPlans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { argusPay } from './argus-pay.js'
-import { billingKey, createPayment, registerCompany, saveGateway, savePrice, startPaymentReconciliation, verifyPayment } from './subscriptions.js'
+import { billingKey, cancelPayment, createPayment, registerCompany, saveGateway, savePrice, startPaymentReconciliation, verifyPayment } from './subscriptions.js'
 import { registrationPage, subscriptionAdmin, subscriptionBlocked, subscriptionPage } from './subscription-pages.js'
 import { clinicDocuments, documentEditor, tutorDocumentsPage } from './document-pages.js'
 import { answerDocument, documentsPath, issueDocument, issuedDocumentFile, printPreview, saveDocument, tutorDocumentsPath, withdrawDocument } from './clinical-documents.js'
@@ -335,12 +335,15 @@ async function routes(ctx) {
 async function subscriptionRoutes(ctx,path) {
   ctx.subscriptionLocked=!subscriptionActive(ctx.company)
   if (path==='assinatura'&&ctx.method==='GET') return html(ctx,await subscriptionPage(ctx,{result:ctx.url.searchParams.get('estado')}))
-  if (ctx.method!=='POST'||!['assinatura/pix','assinatura/verificar'].includes(path)) missing()
+  if (ctx.method!=='POST'||!['assinatura/pix','assinatura/verificar','assinatura/cancelar-pix'].includes(path)) missing()
   const verifying=path==='assinatura/verificar'
+  const cancelling=path==='assinatura/cancelar-pix'
   let result
   try {
     const selected=ctx.form.get('invoice')
-    result=verifying?await verifyPayment(ctx,selected?numeric(selected):null):await createPayment(ctx,{value,bad,conflict})
+    if (verifying) result=await verifyPayment(ctx,selected?numeric(selected):null)
+    else if (cancelling) result=await cancelPayment(ctx,numeric(selected))
+    else result=await createPayment(ctx,{value,bad,conflict})
   } catch (error) {
     if (!(error instanceof RequestError)) throw error
     return reply(ctx,error.status,await subscriptionPage(ctx,{message:error.message}))
@@ -350,7 +353,7 @@ async function subscriptionRoutes(ctx,path) {
   }
   const choice=ctx.form.get('plan')
   return redirect(ctx,scope(ctx)+'/assinatura?estado='+result+
-    (!verifying&&choice?'&plano='+encodeURIComponent(choice):'')+(result==='pago'?'':'#pagamento'))
+    (!verifying&&choice?'&plano='+encodeURIComponent(choice):'')+(result==='cancelado'?'#compare-plans':result==='pago'?'':'#pagamento'))
 }
 
 async function adminRoutes(ctx) {
@@ -558,7 +561,12 @@ async function companyRoutes(ctx,path) {
     missing()
   }
   const care=path.match(/^cuidados\/(paciente|atendimento|espacos)(?:\/(\d+)(?:\/(pesagem|vacina|avancar|anotar|cancelar))?)?$/)
-  if (path==='cuidados'&&method==='GET') return html(ctx,await carePage(ctx))
+  if (path==='cuidados'&&method==='GET') {
+    const area=url.searchParams.get('area')
+    if (['grooming','boarding'].includes(area)&&!retailModule(company)||
+        ['lab','hospital'].includes(area)&&!clinicalModule(company)) forbidden()
+    return html(ctx,await carePage(ctx))
+  }
   if (path==='cuidados/abrir'&&method==='POST') return redirect(ctx,await careAction(ctx,'start',null,errors))
   if (care) {
     const [,section,target,operation]=care
@@ -952,6 +960,7 @@ async function tutorDocumentRoutes(ctx,[,patient,item,action],errors) {
     }
   }
   if (ctx.method==='POST'&&id&&action==='responder') {
+    if (!clinicalModule(ctx.company)) forbidden()
     try {
       await answerDocument(ctx,pet,id,errors)
     } catch (error) {

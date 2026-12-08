@@ -1,4 +1,4 @@
-import { clinicalModule, retailModule } from './plans.js'
+import { allowsService, clinicalModule, retailModule } from './plans.js'
 import { ticoAssets, ticoContext, ticoWidget } from './tico.js'
 
 const icons = {
@@ -59,7 +59,7 @@ export const dataTable = (heads, rows) => `<div class="table-scroll"><table><the
 export const flash = (message, cls='good') => message ? `<div class="notice ${cls}" role="status">${e(message)}</div>` : ''
 
 export function billingControl(ctx,root,appointment) {
-  if (!retailModule(ctx.company)) return ''
+  if (!retailModule(ctx.company)||!allowsService(ctx.company,appointment.service)) return ''
   if (appointment.status!=='Concluído'||!appointment.billing_ready) return ''
   if (!appointment.cart_id) return `<form method="post" action="${e(root)}/pdv/atendimento/${appointment.id}">${csrf(ctx)}
     <button type="submit" class="button secondary">${icon('wallet')} Cobrar no PDV</button></form>`

@@ -1,4 +1,4 @@
-import { retailModule } from './plans.js'
+import { clinicalModule, retailModule } from './plans.js'
 
 export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=8"></script>`
 
@@ -10,7 +10,7 @@ export function ticoContext(ctx,veterinary=false) {
     }
     return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
       root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],
-      retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
+      retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:Boolean(clinicalModule(ctx.company)&&ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }
   if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}
   return {kind:'public'}

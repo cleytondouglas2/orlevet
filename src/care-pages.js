@@ -243,6 +243,7 @@ export async function patientCarePage(ctx,petId,errors) {
     field('Peso (kg)','weight',{required:true,max:10,inputmode:'decimal',placeholder:'4,250'})+
     field('Data da pesagem','measured_on',{type:'date',required:true,value:dateKey()})+button('Salvar pesagem','check')))
   const registerVaccine=tutor||!ctx.company.crmv?'':'<div id="vacinas">'+card('Registrar vacina',vaccineForm(ctx,base+'/vacina'))+'</div>'
+  const showVaccines=clinicalModule(ctx.company)||tutor&&doses.length>0
   const newest=weights[0]
   const older=weights[1]
   const variation=newest&&older?newest.grams-older.grams:null
@@ -251,7 +252,7 @@ export async function patientCarePage(ctx,petId,errors) {
     `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+pet.id,'activity'):''}`
   return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),`<div class="ext-heading-actions">${actions}</div>`)+saved(ctx)+
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
-    <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div></div>`+
-    `<div class="ext-split"><div>${card('Carteira de vacinação',doseTable+(tutor?link('Carteira digital assinada',base+'/carteira','shield','primary'):''))}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
+    ${showVaccines?`<div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div>`:''}</div>`+
+    `<div class="ext-split"><div>${showVaccines?card('Carteira de vacinação',doseTable+(tutor?link('Carteira digital assinada',base+'/carteira','shield','primary'):'')):''}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
     <div>${weightForm}${registerVaccine}</div></div>`,registerVaccine?{styles:[...extensionAssets.styles,...vaccinationStyles],scripts:vaccinationScripts}:extensionAssets)
 }

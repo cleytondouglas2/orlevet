@@ -1,10 +1,10 @@
 import { pixServer, pixServers } from './argus-pay.js'
 import { token } from './auth.js'
-import { listPlans, plans, localDate, planChange, price, subscriptionActive, trialDays } from './plans.js'
+import { clinicalModule, listPlans, plans, localDate, planChange, price, subscriptionActive, trialDays } from './plans.js'
 import { companyPayment, gatewayConfiguration, paymentHistory } from './subscriptions.js'
 import { brand, button, chip, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
 
-const assets={styles:['/assets/subscriptions.css?v=3'],scripts:['/assets/subscriptions.js?v=3']}
+const assets={styles:['/assets/subscriptions.css?v=4'],scripts:['/assets/subscriptions.js?v=4']}
 const planIcon = plan => `<span class="tile plan-icon ${plan.theme}">${icon(plan.icon)}</span>`
 const planFeatures = plan => `<ul class="plan-features">${plan.features.map(item=>`<li>${icon('check')}${e(item)}</li>`).join('')}</ul>`
 const dateFor = company => localDate(Math.max(company.trial_ends_at,company.paid_until||0))
@@ -64,6 +64,9 @@ const billingMessages = {
   recusado:'Não foi possível emitir o Pix. Verifique o CPF ou CNPJ do pagador.',
   expired:'O Pix expirou. Você pode gerar uma nova cobrança.',
   failed:'A cobrança foi encerrada. Você pode gerar uma nova cobrança.',
+  cancelado:'Pix cancelado na Orlevet. Descarte o código anterior e escolha o plano que deseja pagar.',
+  cancelamento_indisponivel:'Não foi possível confirmar se o Pix já foi pago. Tente cancelar em instantes.',
+  pago_cancelado:'Foi recebido um pagamento pelo código de um Pix cancelado. Consulte o histórico e fale com o suporte.',
   aguarde:'Aguardando pagamento',
   configuracao:'A cobrança Pix está aguardando configuração.'
 }
@@ -79,8 +82,9 @@ const paymentDescriptions={
 
 function comparisonPlans(path,rows,current,selected,invoice) {
   return `<section class="subscription-comparison" aria-labelledby="compare-plans"><h2 id="compare-plans">Planos da empresa</h2>
-    <p>${invoice?'Há uma cobrança aberta. Verifique o Pix desta cobrança ou aguarde o vencimento para escolher outro plano.':
+    <p>${invoice?'Há uma cobrança aberta. Para escolher outro plano, cancele este Pix.':
       'Compare os módulos e escolha o próximo pagamento da empresa.'}</p>
+    <p>Todos os planos incluem cadastro de pacientes e tutores, agenda, portal do tutor e financeiro. A agenda e o portal seguem os serviços do plano.</p>
     <div class="plan-grid">${rows.map(row=>{
       const item=plans[row.code]
       const selectedHere=selected===row.code
@@ -89,22 +93,37 @@ function comparisonPlans(path,rows,current,selected,invoice) {
       return `<article class="subscription-card subscription-option${selectedHere?' selected':''}">
         <div class="subscription-option-head">${planIcon(item)}<div class="subscription-badges">${badges}</div></div>
         <h3>${item.name}</h3><p>${item.summary}</p>${money(selectedHere&&invoice?invoice.amount_cents:row.price_cents)}${planFeatures(item)}
-        ${invoice?'':link(paymentActions[planChange(current,row.code)],path+'?plano='+row.code+'#pagamento','arrow',selectedHere?'primary':'secondary')}</article>`
+        ${invoice?(selectedHere?link('Gerenciar Pix',path+'#pagamento','arrow'):''):link(paymentActions[planChange(current,row.code)],path+'?plano='+row.code+'#pagamento','arrow',selectedHere?'primary':'secondary')}</article>`
     }).join('')}</div></section>`
+}
+
+function pixHistoryStatus(row) {
+  if (row.cancelled_at) return row.status==='paid'?chip('Pago após cancelamento','amber'):chip('Cancelado na Orlevet','gray')
+  const statuses={paid:['Confirmado','green'],expired:['Expirado','gray'],failed:['Encerrado','rose']}
+  return chip(...statuses[row.status])
 }
 
 function historyPanel(path,rows,before) {
   if (!rows.length) return ''
-  const statuses={paid:['Confirmado','green'],expired:['Expirado','gray'],failed:['Encerrado','rose']}
   const show=rows.slice(0,10)
   return `<section class="subscription-card subscription-history" id="historico-pix"><h2>Histórico de pagamentos</h2>
     <ul>${show.map(item=>`<li><div><strong>${plans[item.plan_code].name}</strong>
       <small>Pix #${item.id} · ${e(localDate(item.paid_at||item.created_at))}</small>
       ${item.access_until?`<small>Acesso concedido até ${e(localDate(item.access_until))}</small>`:''}</div>
-      <div class="payment-history-amount"><strong>${price(item.amount_cents)}</strong>${chip(...statuses[item.status])}</div></li>`).join('')}</ul>
+      <div class="payment-history-amount"><strong>${price(item.amount_cents)}</strong>${pixHistoryStatus(item)}</div></li>`).join('')}</ul>
     <div class="subscription-badges">${before?link('Pagamentos recentes',path+'#historico-pix','clock'):''}
     ${rows.length>10?link('Pagamentos anteriores',path+'?anteriores='+show.at(-1).id+'#historico-pix','chevron'):''}</div>
   </section>`
+}
+
+function cancelPixForm(ctx,path,invoice) {
+  return `<details class="pix-cancel"><summary>Cancelar Pix e trocar de plano</summary>
+    <p>O código anterior pode continuar válido no banco até vencer. Descarte-o após cancelar. Se você já pagou, verifique o pagamento primeiro.</p>
+    <form method="post" action="${path}/cancelar-pix">${csrf(ctx)}
+      <input type="hidden" name="invoice" value="${invoice.id}">
+      ${button('Confirmar cancelamento','x')}
+    </form>
+  </details>`
 }
 
 function pixPaymentWindow(ctx,path,invoice,plan) {
@@ -139,6 +158,7 @@ function pixPaymentWindow(ctx,path,invoice,plan) {
         </form>
         <span role="status" data-pix-status>Aguardando pagamento</span>
       </div>
+      ${cancelPixForm(ctx,path,invoice)}
     </dialog>`
 }
 
@@ -166,14 +186,17 @@ export async function subscriptionPage(ctx,{message='',result=''}={}) {
       <p>${!current?'Escolha um plano para contratar via Pix. Seu acesso atual continua até a confirmação.':
         active?(paid?'Acesso pago até ':'Teste gratuito até ')+e(dateFor(company)):'Seu período terminou. Confirme um pagamento Pix para voltar ao painel.'}</p>
       </div>${active?link('Voltar à operação',root,'arrow'):''}</section>
-    ${flash(message||notified,message||['consulta','recusado','configuracao','expired','failed'].includes(result)?'bad':'good')}
+    ${flash(message||notified,message||['consulta','recusado','configuracao','expired','failed','cancelamento_indisponivel','pago_cancelado'].includes(result)?'bad':'good')}
     ${comparisonPlans(path,rows,current,selected,invoice)}
+    ${active&&current&&clinicalModule(company)&&!company.crmv?`<div class="notice">
+      Para abrir a Central veterinária, configure o CRMV e habilite o acesso de cada profissional.
+      ${link('Configurar acesso veterinário',root+'/equipe#acesso-veterinario','shield')}</div>`:''}
     <section class="subscription-card checkout" id="pagamento">
       <h2>${invoice?'Seu Pix':selectedPlan?'Pagamento do plano '+selectedPlan.name:'Selecione um plano'}</h2>
       ${!enabled?'<p>A cobrança Pix está aguardando configuração.</p>':
         invoice?.provider_id?pixPaymentWindow(ctx,path,invoice,selectedPlan):
         invoice?`<p>A cobrança de ${price(invoice.amount_cents)} para ${selectedPlan.name} foi solicitada. Retome a emissão para recuperar o mesmo Pix.</p>
-          <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>`:
+          <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>${cancelPixForm(ctx,path,invoice)}`:
         selectedPlan?`<p>${paymentDescriptions[planChange(current,selected)]}</p>
           <form method="post" action="${path}/pix" class="stack">${csrf(ctx)}
             <input type="hidden" name="plan" value="${selected}">

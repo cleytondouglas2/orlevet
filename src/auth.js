@@ -1,3 +1,4 @@
+import { clinicalModule } from './plans.js'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { one, run, transaction, insertId } from './db.js'
@@ -74,6 +75,7 @@ export async function attempt(db, key, limit, windowMs) {
 }
 
 export async function requireClinicalIdentity(ctx,{forbidden}) {
+  if (!clinicalModule(ctx.company)) forbidden()
   const credential=await one(ctx.db,`SELECT crmv FROM veterinarians WHERE company_id=? AND user_id=? AND enabled=1`,
     ctx.company.id,ctx.user.id)
   if (!credential||credential.crmv!==ctx.company.crmv||ctx.company.role==='tutor') forbidden()

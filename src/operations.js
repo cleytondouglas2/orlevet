@@ -1,4 +1,4 @@
-import { clinicalModule, localDate as subscriptionDate, retailModule } from './plans.js'
+import { clinicalModule, localDate as subscriptionDate, retailAppointmentServices, retailModule } from './plans.js'
 import { all, one } from './db.js'
 import { dayKey } from './pages.js'
 import { money } from './pdv.js'
@@ -15,22 +15,35 @@ const owner=ctx=>ctx.company.role==='owner'
 const reviewer=ctx=>retailModule(ctx.company)&&(owner(ctx)||Boolean(ctx.company.reviewer_id))
 const minutes=now=>pt(now,{hour:'2-digit',minute:'2-digit'})
 
+function serviceFilter(company) {
+  const clinic=clinicalModule(company)
+  const retail=retailModule(company)
+  if (clinic&&retail) return {sql:'',args:[]}
+  if (!clinic&&!retail) return {sql:' AND 1=0',args:[]}
+  const qualifiers=retailAppointmentServices.map(()=>'?').join(',')
+  return {sql:` AND service ${clinic?'NOT IN':'IN'} (${qualifiers})`,args:retailAppointmentServices}
+}
+
 async function counts(ctx,today) {
   const id=ctx.company.id
   const begin=+localDate(today)
+  const scope=serviceFilter(ctx.company)
   const data=await one(ctx.db,`SELECT
-    (SELECT count(*) FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<? AND status<>'Cancelado') AS booked,
-    (SELECT count(*) FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<? AND status='Em atendimento') AS active,
+    (SELECT count(*) FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<? AND status<>'Cancelado'${scope.sql}) AS booked,
+    (SELECT count(*) FROM appointments WHERE company_id=? AND starts_at>=? AND starts_at<? AND status='Em atendimento'${scope.sql}) AS active,
     (SELECT count(*) FROM appointments a WHERE a.company_id=? AND a.billing_ready=1 AND a.status='Concluído'
-      AND a.starts_at>=? AND a.starts_at<? AND NOT EXISTS (
+      AND a.starts_at>=? AND a.starts_at<?${scope.sql} AND NOT EXISTS (
         SELECT 1 FROM appointment_sales l WHERE l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL)) AS unbilled,
     (SELECT count(*) FROM products WHERE company_id=? AND item_type='goods' AND stock<=3) AS low,
     (SELECT count(*) FROM sales_carts WHERE company_id=? AND closed_at>=? AND closed_at<?) AS orders,
-    (SELECT count(*) FROM booking_requests WHERE company_id=? AND status='pending') AS requests,
+    (SELECT count(*) FROM booking_requests WHERE company_id=? AND status='pending'${scope.sql}) AS requests,
     (SELECT count(*) FROM care_cases WHERE company_id=? AND kind='grooming' AND finished_at IS NULL) AS grooming,
     (SELECT count(*) FROM store_orders WHERE company_id=? AND delivered_at IS NULL AND cancelled_at IS NULL) AS pickups`,
-    id,today+'T00:00',today+'T24:00',id,today+'T00:00',today+'T24:00',
-    id,dayKey(new Date(begin-6*dayMs))+'T00:00',today+'T24:00',id,id,begin,begin+dayMs,id,id,id)
+    id,today+'T00:00',today+'T24:00',...scope.args,id,today+'T00:00',today+'T24:00',...scope.args,
+    id,dayKey(new Date(begin-6*dayMs))+'T00:00',today+'T24:00',...scope.args,id,id,begin,begin+dayMs,id,...scope.args,id,id)
+  if (!retailModule(ctx.company)) {
+    for (const field of ['unbilled','low','orders','grooming','pickups']) delete data[field]
+  }
   if (ctx.company.crmv) data.preventive=(await preventionQueue(ctx,true)).total
   if (owner(ctx)&&retailModule(ctx.company)) {
     const row=await one(ctx.db,`SELECT COALESCE(sum(quantity*CAST(unit_price AS BIGINT)-discount),0) AS revenue
@@ -56,13 +69,14 @@ export async function operationsLive(ctx) {
 async function history(ctx,start,days,financial) {
   const first=+localDate(start)
   const end=first+days*dayMs
+  const scope=serviceFilter(ctx.company)
   const rows=financial?
     await all(ctx.db,`SELECT CAST((created_at-?)/86400000 AS INTEGER) AS day,
       SUM(quantity*CAST(unit_price AS BIGINT)-discount) AS value FROM sales
       WHERE company_id=? AND created_at>=? AND created_at<? GROUP BY day`,first,ctx.company.id,first,end):
     await all(ctx.db,`SELECT substr(starts_at,1,10) AS day,count(*) AS value FROM appointments
-      WHERE company_id=? AND status='Concluído' AND starts_at>=? AND starts_at<? GROUP BY day`,
-      ctx.company.id,start+'T00:00',dayKey(new Date(end))+'T00:00')
+      WHERE company_id=? AND status='Concluído' AND starts_at>=? AND starts_at<?${scope.sql} GROUP BY day`,
+      ctx.company.id,start+'T00:00',dayKey(new Date(end))+'T00:00',...scope.args)
   const values=new Map(rows.map(item=>[item.day,item.value]))
   return Array.from({length:days},(_,index)=>{
     const date=new Date(first+index*dayMs)
@@ -129,6 +143,7 @@ export async function dashboard(ctx) {
   const retail=retailModule(ctx.company)
   const financial=owner(ctx)&&retail
   const periodEnd=Math.max(ctx.company.trial_ends_at||0,ctx.company.paid_until||0)
+  const scope=serviceFilter(ctx.company)
   const duration=ctx.url.searchParams.get('periodo')==='14'?14:7
   const start=dayKey(new Date(+localDate(today)-(duration-1)*dayMs))
   const [data,series,agenda]=await Promise.all([
@@ -137,9 +152,9 @@ export async function dashboard(ctx) {
       FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
       LEFT JOIN appointment_sales l ON l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL
       LEFT JOIN sales_carts s ON s.company_id=l.company_id AND s.id=l.cart_id
-      WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND a.status<>'Cancelado'
+      WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND a.status<>'Cancelado'${scope.sql}
       ORDER BY CASE a.status WHEN 'Em atendimento' THEN 0 WHEN 'Agendado' THEN 1 ELSE 2 END,a.starts_at LIMIT 6`,
-      ctx.company.id,today+'T00:00',today+'T24:00')
+      ctx.company.id,today+'T00:00',today+'T24:00',...scope.args)
   ])
   const hour=Number(pt(now,{hour:'2-digit',hourCycle:'h23'}))
   const greeting=hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite'

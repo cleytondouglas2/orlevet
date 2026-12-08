@@ -70,8 +70,8 @@ if (paymentCheck) {
       })
       if (!response.ok||response.redirected) throw new Error('Consulta indisponível')
       const {result}=await response.json()
-      if (['pago','expired','failed'].includes(result)) {
-        location.replace(location.pathname+'?estado='+result)
+      if (['pago','expired','failed','cancelado','pago_cancelado'].includes(result)) {
+        location.replace(location.pathname+'?estado='+result+(result==='cancelado'?'#compare-plans':''))
         return
       }
       // Reload once to show a QR or copy code if the provider created it asynchronously.

@@ -243,3 +243,9 @@ body:has(.pix-dialog:modal) { overflow: hidden }
 @media (min-width: 761px) and (max-width: 1000px) {
   .subscription-comparison .plan-grid { grid-template-columns: 1fr }
 }
+
+.subscription-comparison { scroll-margin-top: calc(var(--app-topbar-height) + .75rem) }
+.pix-cancel { margin-top: .7rem; border-top: 1px solid var(--line); padding-top: .65rem }
+.pix-cancel summary { color: var(--muted); font-weight: 650; cursor: pointer }
+.pix-cancel p { color: var(--muted); font-size: .84rem; margin: .55rem 0 }
+.pix-dialog .pix-cancel form { float: none; margin: 0 }

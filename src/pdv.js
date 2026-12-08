@@ -121,7 +121,7 @@ function checkout(ctx,current,total,pending) {
   `,'class="pos-checkout" data-pos-total="'+total+'"')
 }
 
-export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,error,appointment,pickup,suggested,drawer}) {
+export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restricted,notice,error,appointment,pickup,suggested,drawer}) {
   const current=root+'/pdv/carrinho/'+cart.id
   const total=cart.closed_at?cart.amount:items.reduce((sum,item)=>sum+lineTotal(item),0)
   const gross=items.reduce((sum,item)=>sum+item.quantity*item.unit_price,0)
@@ -154,8 +154,12 @@ export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,notice,e
     <p>Atendimento de ${e(appointment.starts_at.slice(0,10).split('-').reverse().join('/'))} às ${e(appointment.starts_at.slice(11,16))}</p></div>
     ${suggested&&!items.some(item=>item.item_type==='service')?`<button type="submit" class="button secondary" form="pos-product" name="product" value="${suggested.id}">
       ${icon('plus')} Lançar ${e(suggested.name)}</button>`:''}</div>`:''
+  const restrictedCharge=restricted?`<section class="pos-panel">
+    <p>O atendimento vinculado a esta venda está fora do plano atual.</p>
+    ${actionForm(ctx,current,'cancel','<button class="button secondary" type="submit">Cancelar venda</button>')}
+    </section>`:''
   const cashStatus=drawer?`<div class="pos-drawer-state">${chip('Caixa #'+drawer.id+' aberto','green')}<a href="${root}/pdv/caixa">Abertura e fechamento ${icon('arrow')}</a></div>`:''
-  return salesFrame(ctx,pdvName,cashStatus+shortcuts+flash(error,'bad')+notice+charge+`<div class="pos-grid ${mutable&&!pickup?'':'pos-readonly'}">
+  return salesFrame(ctx,pdvName,cashStatus+shortcuts+flash(error,'bad')+notice+charge+restrictedCharge+`<div class="pos-grid ${mutable&&!pickup?'':'pos-readonly'}">
     ${mutable&&!pickup?catalog(ctx,root,current,products,units):''}
     <div class="pos-work">${itemList}
     <aside class="pos-payment" id="pos-payment" aria-labelledby="pos-total-title">

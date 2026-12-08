@@ -1,3 +1,4 @@
+import { allowsService } from './plans.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 import { dayKey } from './pages.js'
@@ -21,6 +22,10 @@ async function cartItems(db, companyId, cartId) {
     LEFT JOIN sales_discounts d ON d.id=(SELECT MAX(h.id) FROM sales_discounts h WHERE h.company_id=i.company_id AND h.item_id=i.id)
     WHERE i.company_id=? AND i.cart_id=? AND i.removed_at IS NULL ORDER BY i.id`,companyId,cartId)
 }
+const cartAppointment=(db,company,cart)=>one(db,`SELECT a.id,a.service,a.starts_at,p.name AS pet
+  FROM appointment_sales l JOIN appointments a ON a.company_id=l.company_id AND a.id=l.appointment_id
+  JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id WHERE l.company_id=? AND l.cart_id=?`,company.id,cart)
+
 const post = (ctx, url, content, action) => `<form class="stack" method="post" action="${e(url)}">${csrf(ctx)}
   ${action?`<input type="hidden" name="action" value="${e(action)}">`:''}${content}</form>`
 
@@ -37,7 +42,11 @@ export async function pendingDiscounts(ctx,cartId,{missing,forbidden,conflict}) 
   const cart=await one(ctx.db,'SELECT operator_id,closed_at,cancelled_at FROM sales_carts WHERE company_id=? AND id=?',ctx.company.id,cartId)
   if (!cart) missing()
   if (cart.operator_id!==ctx.user.id&&!canReviewSales(ctx.company)) forbidden()
-  if (!cart.closed_at&&!cart.cancelled_at&&cart.operator_id===ctx.user.id) await requireCash(ctx,{conflict})
+  if (!cart.closed_at&&!cart.cancelled_at) {
+    const appointment=await cartAppointment(ctx.db,ctx.company,cartId)
+    if (appointment&&!allowsService(ctx.company,appointment.service)) forbidden()
+    if (cart.operator_id===ctx.user.id) await requireCash(ctx,{conflict})
+  }
   const items=cart.closed_at||cart.cancelled_at?[]:await cartItems(ctx.db,ctx.company.id,cartId)
   return {pending:items.some(item=>item.discount_id&&!item.decision)}
 }
@@ -73,10 +82,13 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
   }
   if (path==='retaguarda') {
     if (!canReviewSales(company)) errors.forbidden()
-    const queue=await all(db,`SELECT d.id,d.amount,d.reason,d.requested_at,i.label,i.quantity,i.unit_price,c.id AS cart_id,u.name AS clerk
+    const requests=await all(db,`SELECT d.id,d.amount,d.reason,d.requested_at,i.label,i.quantity,i.unit_price,c.id AS cart_id,u.name AS clerk,a.service AS appointment_service
       FROM sales_discounts d JOIN sales_cart_items i ON i.company_id=d.company_id AND i.id=d.item_id
       JOIN sales_carts c ON c.company_id=i.company_id AND c.id=i.cart_id JOIN users u ON u.id=d.requested_by
+      LEFT JOIN appointment_sales l ON l.company_id=c.company_id AND l.cart_id=c.id
+      LEFT JOIN appointments a ON a.company_id=l.company_id AND a.id=l.appointment_id
       WHERE d.company_id=? AND d.decision IS NULL AND i.removed_at IS NULL AND c.closed_at IS NULL AND c.cancelled_at IS NULL ORDER BY d.requested_at`,company.id)
+    const queue=requests.filter(item=>!item.appointment_service||allowsService(company,item.appointment_service))
     const recent=await all(db,`SELECT d.*,i.label,u.name AS clerk
       FROM sales_discounts d JOIN sales_cart_items i ON i.company_id=d.company_id AND i.id=d.item_id JOIN users u ON u.id=d.reviewed_by
       WHERE d.company_id=? AND d.decision IS NOT NULL ORDER BY d.reviewed_at DESC LIMIT 30`,company.id)
@@ -101,17 +113,17 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
   const cart=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=?',company.id,cartId)
   if (!cart) errors.missing()
   if (cart.operator_id!==user.id && !canReviewSales(company)) errors.forbidden()
-  const mutable=!cart.closed_at && !cart.cancelled_at && cart.operator_id===user.id
-  const drawer=mutable?await activeCash(ctx):null
-  if (mutable&&!drawer) return startPdv(ctx,root,pdvName,null,error,null)
-  const appointment=await one(db,`SELECT a.id,a.service,a.starts_at,p.name AS pet
-    FROM appointment_sales l JOIN appointments a ON a.company_id=l.company_id AND a.id=l.appointment_id
-    JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id WHERE l.company_id=? AND l.cart_id=?`,company.id,cart.id)
+  const appointment=await cartAppointment(db,company,cart.id)
+  const openForOperator=!cart.closed_at&&!cart.cancelled_at&&cart.operator_id===user.id
+  const restricted=Boolean(openForOperator&&appointment&&!allowsService(company,appointment.service))
+  const mutable=openForOperator&&!restricted
+  const drawer=openForOperator?await activeCash(ctx):null
+  if (openForOperator&&!drawer) return startPdv(ctx,root,pdvName,null,error,null)
   const suggested=mutable&&appointment?await one(db,`SELECT id,name FROM products WHERE company_id=? AND item_type='service'
     AND LOWER(name)=LOWER(?) ORDER BY id LIMIT 1`,company.id,appointment.service):null
   const pickup=await one(db,`SELECT o.id,c.name AS tutor FROM store_orders o JOIN clients c ON c.company_id=o.company_id AND c.id=o.client_id
     WHERE o.company_id=? AND o.cart_id=?`,company.id,cart.id)
-  return activePdv(ctx,{pdvName,root,cart,mutable,notice,error,appointment,pickup,suggested,drawer,
+  return activePdv(ctx,{pdvName,root,cart,mutable,restricted,notice,error,appointment,pickup,suggested,drawer,
     items:await cartItems(db,company.id,cart.id),products:mutable&&!pickup?await pdvProducts(ctx):[]})
 }
 
@@ -126,8 +138,9 @@ export async function salesAction(ctx,path,key,errors) {
       await requireCash(ctx,errors)
       const open=await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL',id,user.id)
       if (key) {
-        const appointment=await one(db,'SELECT status,billing_ready FROM appointments WHERE company_id=? AND id=?',id,key)
+        const appointment=await one(db,'SELECT status,billing_ready,service FROM appointments WHERE company_id=? AND id=?',id,key)
         if (!appointment) missing()
+        if (!allowsService(company,appointment.service)) forbidden()
         if (appointment.status!=='Concluído') conflict('Conclua o atendimento na agenda antes de cobrar.')
         if (!appointment.billing_ready) conflict('Este atendimento foi concluído antes da integração com o caixa. Confira o histórico de vendas.')
         const attached=await one(db,`SELECT c.id,c.operator_id,c.closed_at FROM appointment_sales l
@@ -158,11 +171,13 @@ export async function salesAction(ctx,path,key,errors) {
           id,value(form,'pdv_name',70,true))
         await audit(db,id,user.id,'Identidade do PDV atualizada',id)
       } else {
-        const requested=await one(db,`SELECT d.*,i.removed_at,c.closed_at,c.cancelled_at FROM sales_discounts d
+        const requested=await one(db,`SELECT d.*,i.removed_at,c.closed_at,c.cancelled_at,c.id AS cart_id FROM sales_discounts d
           JOIN sales_cart_items i ON i.company_id=d.company_id AND i.id=d.item_id
           JOIN sales_carts c ON c.company_id=i.company_id AND c.id=i.cart_id WHERE d.company_id=? AND d.id=?`,id,key)
         if (!requested) missing()
         if (requested.removed_at || requested.closed_at || requested.cancelled_at || requested.decision) conflict('Esta solicitação já foi encerrada.')
+        const appointment=await cartAppointment(db,company,requested.cart_id)
+        if (appointment&&!allowsService(company,appointment.service)) forbidden()
         const decision=select(form,'decision',['approved','rejected'])
         await run(db,'UPDATE sales_discounts SET decision=?,reviewed_by=?,reviewed_at=? WHERE company_id=? AND id=?',decision,user.id,now,id,key)
         await audit(db,id,user.id,decision==='approved'?'Desconto de item autorizado':'Desconto de item recusado',key)
@@ -180,6 +195,10 @@ export async function salesAction(ctx,path,key,errors) {
     if (cart.closed_at) {
       if (action==='close') return cartLink(ctx,cart.id)
       conflict('Esta venda já foi finalizada.')
+    }
+    if (action!=='cancel') {
+      const appointment=await cartAppointment(db,company,key)
+      if (appointment&&!allowsService(company,appointment.service)) forbidden()
     }
     const drawer=await requireCash(ctx,errors)
     const pickup=await one(db,'SELECT id,product_id,quantity,unit_price FROM store_orders WHERE company_id=? AND cart_id=?',id,key)

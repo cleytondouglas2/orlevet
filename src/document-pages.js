@@ -1,3 +1,4 @@
+import { clinicalModule } from './plans.js'
 import { all, one } from './db.js'
 import { displayDate, displayTime } from './care.js'
 import { operationField } from './care-pages.js'
@@ -184,7 +185,7 @@ export async function tutorDocumentsPage(ctx,petId,id,errors,{message=''}={}) {
   const general=hero(title,document?reference(document):'Documentos disponibilizados pela clínica.',actions,patientIdentity(ctx,pet))
   if (!document) return content(ctx,title,general+`<section class="docs-section"><h2>Documentos de ${e(pet.name)}</h2>
     ${rowList(ctx,await tutorDocumentList(ctx,petId),{pet,tutor:true})}</section>`,true)
-  const form=document.kind!=='receita'&&document.status==='issued'&&!document.decision&&!ctx.subscriptionLocked?
+  const form=clinicalModule(ctx.company)&&document.kind!=='receita'&&document.status==='issued'&&!document.decision&&!ctx.subscriptionLocked?
     `<form class="stack" method="post" action="${path}/responder">${csrf(ctx)}
       <input type="hidden" name="checksum" value="${e(document.pdf_sha256)}">
       <p>Leia o termo e registre sua decisão. Se tiver dúvidas, converse com a clínica antes de responder.</p>

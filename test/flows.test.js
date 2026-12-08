@@ -1339,6 +1339,15 @@ test('public registration scopes modules and expires after seven days until the 
   assert.match((await get(tenant,cookie)).text,/Teste gratuito até/)
   assert.equal((await get(tenant+'/pdv',cookie)).status,403)
   assert.equal((await get(tenant+'/estoque',cookie)).status,403)
+  assert.equal((await get(tenant+'/pdv/caixa',cookie)).status,403)
+  assert.equal((await get(tenant+'/cuidados?area=grooming',cookie)).status,403)
+  assert.equal((await get(tenant+'/cuidados?area=boarding',cookie)).status,403)
+  assert.equal((await get(tenant+'/fiscal',cookie)).status,403)
+  assert.equal((await get(tenant+'/financeiro/contas',cookie)).status,200)
+  const clinicalValues=JSON.parse((await get(tenant+'/operacao/ao-vivo',cookie)).text).values
+  for (const unavailable of ['low','orders','unbilled','grooming','pickups']) {
+    assert.equal(Object.hasOwn(clinicalValues,unavailable),false)
+  }
   assert.match((await get(tenant+'/assinatura',cookie)).text,/aguardando configuração/)
   assert.equal((await get('/admin/assinaturas',cookie)).status,403)
 
@@ -1534,4 +1543,102 @@ test('plan payments switch entitlements only for the matching verified Pix and p
   assert.match((await get(legacyDrawer,legacy)).text,/Assinatura ativa/)
   assert.match((await get(legacyDrawer,legacy)).text,/Expirado/)
   flexiblePix=false
+})
+
+test('cancelled Pix releases a new choice and late settlement cannot override the paid plan', async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+10*86400000})
+  flexiblePix=true
+  t.after(()=>{flexiblePix=false})
+  const values={company:'Trocas Pix e módulos',name:'Responsável pelos planos',email:'trocapix@example.test',
+    plan:'completo',password:pass,confirmation:pass}
+  const registered=await post('/cadastro',values)
+  const owner=cookieOf(registered)
+  const root=registered.response.headers.get('location')
+  const company=await one(db,'SELECT id FROM companies WHERE slug=?',root.split('/').at(-1))
+  const ownerId=(await one(db,'SELECT id FROM users WHERE email=?',values.email)).id
+  const plan=()=>one(db,'SELECT plan_code,paid_until FROM platform_subscriptions WHERE company_id=?',company.id)
+  const billing=root+'/assinatura'
+  const payer={payer_name:'Responsável Teste',payer_document:'529.982.247-25'}
+  const charge=id=>one(db,'SELECT * FROM platform_pix WHERE company_id=? AND id=?',company.id,id)
+  const expectedRoutes=['/estoque','/pdv','/financeiro/contas','/cuidados?area=grooming','/cuidados?area=boarding']
+  assert.equal((await submit(root+'/equipe/crmv',{member:ownerId,enabled:'1',crmv:'SP-12345'},owner,root+'/equipe')).status,303)
+  for (const route of [...expectedRoutes,'/veterinaria','/cuidados?area=lab','/cuidados?area=hospital']) {
+    assert.equal((await get(root+route,owner)).status,200,route)
+  }
+  const client=await insertId(db,"INSERT INTO clients(company_id,name,email,phone,created_at) VALUES (?,'Tutor','','',?)",company.id,Date.now())
+  const pet=await insertId(db,"INSERT INTO pets(company_id,client_id,name,species,breed) VALUES (?,?,'Filó','Canina','')",company.id,client)
+  const visit=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,status,billing_ready)
+    VALUES (?,?,'Consulta','Profissional','2030-04-10T10:00','Concluído',1)`,company.id,pet)
+  const request=await insertId(db,`INSERT INTO booking_requests(company_id,client_id,pet_id,service,preferred_at,created_at)
+    VALUES (?,?,?,'Consulta','2030-04-10T11:00',?)`,company.id,client,pet,Date.now())
+  assert.equal((await submit(root+'/pdv/caixa/abrir',{opening_cash:'0'},owner,root+'/pdv/caixa')).status,303)
+  const started=await submit(root+'/pdv/atendimento/'+visit,{},owner,root+'/pdv/caixa')
+  assert.equal(started.status,303)
+  const cart=started.response.headers.get('location')
+
+  async function checkout(code) {
+    const form=billing+'?plano='+code
+    const operation=(await get(form,owner)).text.match(/name="operation" value="([\w-]{43})"/)[1]
+    const fields={...payer,plan:code,operation}
+    const issued=await submit(billing+'/pix',fields,owner,form)
+    assert.match(issued.response.headers.get('location'),/estado=emitido/)
+    const invoice=await one(db,'SELECT * FROM platform_pix WHERE company_id=? AND request_key=?',company.id,operation)
+    return {id:invoice.id,fields,provider:multipleCharges.get(invoice.provider_id)}
+  }
+
+  const original=await checkout('clinica')
+  assert.equal((await plan()).plan_code,'completo')
+  assert.match((await get(billing,owner)).text,/Cancelar Pix e trocar de plano/)
+  assert.equal((await post(billing+'/cancelar-pix',{invoice:original.id},owner)).status,403)
+  assert.match((await submit(billing+'/cancelar-pix',{invoice:999999},owner,billing)).response.headers.get('location'),/estado=cancelamento_indisponivel/)
+  const cancelled=await submit(billing+'/cancelar-pix',{invoice:original.id},owner,billing)
+  assert.match(cancelled.response.headers.get('location'),/estado=cancelado#compare-plans/)
+  const cancelledInvoice=await charge(original.id)
+  assert.ok(cancelledInvoice.cancelled_at)
+  assert.equal(cancelledInvoice.pix_code,null)
+  assert.match((await get(billing,owner)).text,/Cancelado na Orlevet/)
+  assert.doesNotMatch((await get(billing,owner)).text,/data-pix-dialog/)
+  assert.match((await submit(billing+'/pix',original.fields,owner,billing)).response.headers.get('location'),/estado=cancelado/)
+  const replacement=await checkout('petshop')
+  assert.notEqual(original.id,replacement.id)
+  assert.equal((await charge(replacement.id)).amount_cents,5990)
+  assert.equal((await plan()).plan_code,'completo')
+  replacement.provider.status='paid'
+  t.mock.timers.tick(15000)
+  assert.match((await submit(billing+'/verificar',{invoice:replacement.id},owner,billing)).response.headers.get('location'),/estado=pago/)
+  const downgraded=await plan()
+  assert.equal(downgraded.plan_code,'petshop')
+  assert.ok(downgraded.paid_until)
+  original.provider.status='paid'
+  t.mock.timers.tick(5*60000)
+  await reconcilePlanPayments({db,argusGateway:mockArgus,billingKey:billingKey()})
+  assert.deepEqual(await plan(),downgraded)
+  assert.equal((await charge(original.id)).status,'paid')
+  assert.equal((await charge(original.id)).access_until,null)
+  const history=(await get(billing,owner)).text
+  assert.match(history,/Pago após cancelamento/)
+  assert.match(history,/Confirmado/)
+  assert.match((await submit(billing+'/verificar',{invoice:original.id},owner,billing)).response.headers.get('location'),/estado=pago_cancelado/)
+
+  for (const route of expectedRoutes) assert.equal((await get(root+route,owner)).status,200,route)
+  for (const route of ['/veterinaria','/veterinaria/documentos','/cuidados?area=lab','/cuidados?area=hospital','/prontuario/'+pet]) {
+    assert.equal((await get(root+route,owner)).status,403,route)
+  }
+  assert.match((await get(root+'/solicitacoes',owner)).text,/Serviço fora do plano atual/)
+  assert.equal((await act(root+'/solicitacoes/'+request+'/confirmar',{starts_at:'2030-04-10T11:00',professional:'Profissional'},
+    owner,root+'/solicitacoes')).status,403)
+  assert.equal((await submit(root+'/pdv/atendimento/'+visit,{},owner,root+'/pdv/caixa')).status,403)
+  assert.match((await get(cart,owner)).text,/atendimento vinculado a esta venda está fora do plano atual/)
+  assert.equal((await submit(cart,{action:'close',payment:'Dinheiro'},owner,cart)).status,403)
+  assert.equal((await submit(cart,{action:'cancel'},owner,cart)).status,303)
+  assert.equal((await one(db,'SELECT status FROM booking_requests WHERE company_id=? AND id=?',company.id,request)).status,'pending')
+  assert.equal((await one(db,'SELECT crmv FROM veterinarians WHERE company_id=? AND user_id=?',company.id,ownerId)).crmv,'SP-12345')
+
+  const upgrade=await checkout('completo')
+  upgrade.provider.status='paid'
+  assert.match((await submit(billing+'/cancelar-pix',{invoice:upgrade.id},owner,billing)).response.headers.get('location'),/estado=pago/)
+  assert.equal((await charge(upgrade.id)).cancelled_at,null)
+  assert.equal((await plan()).plan_code,'completo')
+  assert.ok((await plan()).paid_until>downgraded.paid_until)
+  assert.equal((await get(root+'/veterinaria',owner)).status,200)
 })

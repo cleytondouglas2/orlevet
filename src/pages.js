@@ -225,12 +225,13 @@ export async function agenda(ctx, day, message='') {
   if(!billing&&['semana','mes'].includes(mode)) return calendarPeriod(ctx,root,day,mode)
   if (billing) day=dayKey()
   const first=billing?dayKey(new Date(Date.parse(day+'T00:00:00-03:00')-6*86400000)):day
-  const list = await all(db,`SELECT a.*,p.name AS pet,c.id AS cart_id,c.closed_at,c.operator_id FROM appointments a
+  const appointments = await all(db,`SELECT a.*,p.name AS pet,c.id AS cart_id,c.closed_at,c.operator_id FROM appointments a
     JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
     LEFT JOIN appointment_sales l ON l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL
     LEFT JOIN sales_carts c ON c.company_id=l.company_id AND c.id=l.cart_id
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND (?=0 OR (a.billing_ready=1 AND a.status='Concluído' AND l.cart_id IS NULL))
     ORDER BY a.starts_at`,company.id,first+'T00:00',day+'T24:00',billing?1:0)
+  const list=billing?appointments.filter(a=>allowsService(company,a.service)):appointments
   const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
   const veterinarians=billing?[]:await veterinaryMembers(ctx)
   return shell(ctx,'Agenda',headline(billing?'Atendimentos para cobrar':'Agenda',billing?'Atendimentos concluídos nos últimos sete dias e disponíveis para o caixa.':
@@ -241,7 +242,7 @@ export async function agenda(ctx, day, message='') {
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
     company.crmv&&!billing&&isClinicalVisit(a.service)?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
     e(a.service),e(a.professional),appointmentChip(a.status),
-    transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
+    !allowsService(company,a.service)?chip('Serviço fora do plano','gray'):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
     <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')
     ])):billing?empty('wallet','Nenhum atendimento para cobrar','Os atendimentos disponíveis para o caixa aparecem aqui.'):

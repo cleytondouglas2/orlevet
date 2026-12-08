@@ -1,3 +1,4 @@
+import { clinicalModule, retailAppointmentServices } from './plans.js'
 import { requireClinicalIdentity } from './auth.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { dateKey, once } from './care.js'
@@ -5,12 +6,13 @@ import { startForm } from './care-pages.js'
 import { veterinaryRoot } from './veterinary.js'
 import { appointmentChip, button, card, e, empty, field, icon, link } from './view.js'
 
-export const veterinaryMembers=ctx=>all(ctx.db,`SELECT u.id,u.name,v.crmv FROM veterinarians v JOIN users u ON u.id=v.user_id
-  WHERE v.company_id=? AND v.enabled=1 ORDER BY u.name,u.id`,ctx.company.id)
+export const veterinaryMembers=ctx=>clinicalModule(ctx.company)?all(ctx.db,`SELECT u.id,u.name,v.crmv FROM veterinarians v JOIN users u ON u.id=v.user_id
+  WHERE v.company_id=? AND v.enabled=1 ORDER BY u.name,u.id`,ctx.company.id):[]
 
 export async function assignedProfessional(ctx,errors) {
   const id=ctx.form.get('veterinarian')
   if (!id) return { id:null,name:errors.value(ctx.form,'professional',90,true).replace(/\s+/g,' ') }
+  if (!clinicalModule(ctx.company)) errors.forbidden()
   const result=await one(ctx.db,`SELECT u.id,u.name FROM veterinarians v JOIN users u ON u.id=v.user_id
     WHERE v.company_id=? AND v.user_id=? AND v.enabled=1`,ctx.company.id,errors.numeric(id))
   if (!result) errors.bad('Selecione um veterinário ativo nesta empresa.')
@@ -18,7 +20,7 @@ export async function assignedProfessional(ctx,errors) {
 }
 
 const active=['Agendado','Em atendimento']
-const nonClinicalServices=['Banho e tosa','Hospedagem']
+const nonClinicalServices=retailAppointmentServices
 export const isClinicalVisit=service=>!nonClinicalServices.includes(service)
 const medicalServices='a.service NOT IN (?,?)'
 const outcomes={iniciar:['Agendado','Em atendimento','started'],concluir:['Em atendimento','Concluído','completed'],
