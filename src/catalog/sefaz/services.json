@@ -248,89 +248,144 @@
             "method": "consultaCadastro"
           }
         }
+      },
+      "SVCAN": {
+        "2": {
+          "authorize": "https://hom.sefazvirtual.fazenda.gov.br/NFeAutorizacao4/NFeAutorizacao4.asmx",
+          "receipt": "https://hom.sefazvirtual.fazenda.gov.br/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
+          "consult": "https://hom.sefazvirtual.fazenda.gov.br/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
+          "status": "https://hom.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx"
+        },
+        "1": {
+          "authorize": "https://www.sefazvirtual.fazenda.gov.br/NFeAutorizacao4/NFeAutorizacao4.asmx",
+          "receipt": "https://www.sefazvirtual.fazenda.gov.br/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
+          "consult": "https://www.sefazvirtual.fazenda.gov.br/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
+          "status": "https://www.sefazvirtual.fazenda.gov.br/NFeStatusServico4/NFeStatusServico4.asmx"
+        }
+      },
+      "SVCRS": {
+        "2": {
+          "authorize": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        },
+        "1": {
+          "authorize": "https://nfe.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+          "receipt": "https://nfe.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+          "consult": "https://nfe.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+          "status": "https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+        }
       }
     },
     "states": {
       "AC": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "AL": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "AM": {
-        "authority": "AM"
+        "authority": "AM",
+        "contingency": "7"
       },
       "AP": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "BA": {
-        "authority": "BA"
+        "authority": "BA",
+        "contingency": "7"
       },
       "CE": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "DF": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "ES": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "GO": {
-        "authority": "GO"
+        "authority": "GO",
+        "contingency": "7"
       },
       "MA": {
-        "authority": "SVAN"
+        "authority": "SVAN",
+        "contingency": "7"
       },
       "MG": {
-        "authority": "MG"
+        "authority": "MG",
+        "contingency": "6"
       },
       "MS": {
-        "authority": "MS"
+        "authority": "MS",
+        "contingency": "7"
       },
       "MT": {
-        "authority": "MT"
+        "authority": "MT",
+        "contingency": "7"
       },
       "PA": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "PB": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "PE": {
-        "authority": "PE"
+        "authority": "PE",
+        "contingency": "7"
       },
       "PI": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "PR": {
-        "authority": "PR"
+        "authority": "PR",
+        "contingency": "7"
       },
       "RJ": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "RN": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "RO": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "RR": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "RS": {
-        "authority": "RS"
+        "authority": "RS",
+        "contingency": "6"
       },
       "SC": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "SE": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       },
       "SP": {
-        "authority": "SP"
+        "authority": "SP",
+        "contingency": "6"
       },
       "TO": {
-        "authority": "SVRS"
+        "authority": "SVRS",
+        "contingency": "6"
       }
     }
   },

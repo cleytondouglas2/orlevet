@@ -9,7 +9,7 @@ import { seedDemo } from './seed.js'
 import { clinicalFields, recordsPage } from './records.js'
 import { commerceAction, commercePage, editProductPage } from './commerce.js'
 import { pdvProducts, pendingDiscounts, salesAction, salesPage } from './sales.js'
-import { checkFiscalRegistration, checkFiscalService, fiscalAction, fiscalDownload, fiscalPage, fiscalPreviewPage, fiscalXmlView } from './fiscal.js'
+import { checkFiscalRegistration, checkFiscalService, fiscalAction, fiscalDownload, fiscalPage, fiscalPreviewPage, fiscalXmlView, pdvFiscalStatus } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
 import { inspectCompanyCertificate, sefazDistribution } from './sefaz-distribution.js'
 import { sefazIssuer } from './sefaz-soap.js'
@@ -618,6 +618,10 @@ async function companyRoutes(ctx,path) {
     return redirect(ctx,root+'/'+path+'?salvo')
   }
   if (method==='GET' && ['vendas','pdv','retaguarda'].includes(path)) return html(ctx,await salesPage(ctx,path,null,errors))
+  if (path==='pdv/status-sefaz'&&method==='GET') {
+    if (!['owner','staff'].includes(role)) forbidden()
+    return reply(ctx,200,JSON.stringify(await pdvFiscalStatus(ctx)),'application/json')
+  }
   if (path==='pdv/caixa'&&method==='GET') return html(ctx,await cashPage(ctx))
   const closeCash=path.match(/^pdv\/caixa\/(\d+)\/fechar$/)
   if (method==='POST'&&(path==='pdv/caixa/abrir'||closeCash)) {
@@ -726,7 +730,7 @@ async function companyRoutes(ctx,path) {
     }
     missing()
   }
-  const fiscal=path.match(/^fiscal(?:\/(configurar|verificar-servico|consultar-ie|consultar|reenviar|produto|venda|previa|visualizar|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
+  const fiscal=path.match(/^fiscal(?:\/(configurar|verificar-servico|consultar-ie|consultar|reenviar|reconstruir|produto|venda|previa|visualizar|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
   if (fiscal) {
     if (role!=='owner' || ctx.demo) forbidden()
     const [,action,target,kind]=fiscal
@@ -751,7 +755,7 @@ async function companyRoutes(ctx,path) {
       return reply(ctx,preview.status,preview.body)
     }
     if (method==='POST' && !kind && ((action==='configurar' && !key) ||
-      (['consultar','reenviar','produto','venda'].includes(action) && key))) {
+      (['consultar','reenviar','reconstruir','produto','venda'].includes(action) && key))) {
       return redirect(ctx,await fiscalAction(ctx,action,key,errors))
     }
     missing()

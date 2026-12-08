@@ -10,13 +10,17 @@ const maxReply=1024*1024
 const decoder=new TextDecoder('utf-8',{fatal:true})
 export const tpAmb=environment=>({homologacao:'2',producao:'1'})[environment]
 export const modelCode=model=>({nfe:'55',nfce:'65'})[model]
-export function authorityFor(uf,model,environment) {
+export const svcType=uf=>catalog['55'].states[uf]?.contingency
+export function authorityFor(uf,model,environment,emissionType='1') {
   const amb=tpAmb(environment)
   const config=catalog[modelCode(model)]
   const state=config?.states[uf]
   if (!state||!amb) return null
-  const endpoints=config.authorities[state.authority][amb]
-  return {...endpoints,...state[amb],name:state.authority}
+  const delegate={'6':'SVCAN','7':'SVCRS'}[emissionType]
+  if (delegate&&(model!=='nfe'||svcType(uf)!==emissionType)) return null
+  const name=delegate||state.authority
+  const endpoints=config.authorities[name][amb]
+  return {...endpoints,...state[amb],name}
 }
 
 const services={
@@ -25,7 +29,9 @@ const services={
   consult:['NFeConsultaProtocolo4','nfeConsultaNF','retConsSitNFe'],
   status:['NFeStatusServico4','nfeStatusServicoNF','retConsStatServ']
 }
-export class SefazError extends Error {}
+export class SefazError extends Error {
+  constructor(message,{unavailable=false}={}) { super(message); this.unavailable=unavailable }
+}
 const noReply=()=>new SefazError('A SEFAZ não devolveu uma resposta válida para esta operação.')
 export const xml=(value)=>String(value??'').replace(/[<>&"'\r\n\t]/g,char=>
   ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;','\r':' ','\n':' ','\t':' '})[char])
@@ -33,15 +39,19 @@ export const element=(name,value)=>value===undefined||value===null||value===''?'
 export const node=(name,content)=>`<${name}>${content}</${name}>`
 export const elements=(values)=>Object.entries(values).map(([name,value])=>element(name,value)).join('')
 
-function exchange(endpoint,action,payload,cert) {
+function exchange(endpoint,action,payload,cert,operation) {
   return new Promise((resolve,reject)=>{
     const req=request(endpoint,{method:'POST',agent:false,pfx:cert.pfx,passphrase:cert.passphrase,ca:sefazClientCa,
-      minVersion:'TLSv1.2',signal:AbortSignal.timeout(16000),headers:{
+      minVersion:'TLSv1.2',signal:AbortSignal.timeout(operation==='status'?6500:16000),headers:{
         'Content-Type':'application/soap+xml; charset=utf-8; action="'+action+'"',
         'Content-Length':Buffer.byteLength(payload)
       }},async response=>{
       try {
-        if (response.statusCode!==200) { response.destroy(); throw noReply() }
+        if (response.statusCode!==200) {
+          response.destroy()
+          throw new SefazError('A SEFAZ respondeu com HTTP '+response.statusCode+'.',
+            {unavailable:[502,503,504].includes(response.statusCode)})
+        }
         const chunks=[]
         let length=0
         for await (const chunk of response) {
@@ -123,14 +133,19 @@ function registryResult(response,ns,method,uf,cnpj) {
 export const authorizationXml=(signed,id)=>`<enviNFe xmlns="${nfeNamespace}" versao="4.00"><idLote>${id}</idLote><indSinc>1</indSinc>${signed}</enviNFe>`
 export function sefazIssuer(transport=exchange) {
   async function send(operation,options,payload) {
-    const {uf,model,environment,cert,key}=options
-    const authority=authorityFor(uf,model,environment)
+    const {uf,model,environment,cert,key,emissionType}=options
+    const authority=authorityFor(uf,model,environment,emissionType)
     if (!authority) throw noReply()
     const [service,method]=services[operation]
     const ns=nfeNamespace+'/wsdl/'+service
     const envelope=`<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="${soapNs}"><soap:Body><nfeDadosMsg xmlns="${ns}">${payload}</nfeDadosMsg></soap:Body></soap:Envelope>`
-    try { return readResult(await transport(authority[operation],ns+'/'+method,envelope,cert),operation,environment,key) }
-    catch { throw noReply() }
+    try { return readResult(await transport(authority[operation],ns+'/'+method,envelope,cert,operation),operation,environment,key) }
+    catch (error) {
+      if (error instanceof SefazError) throw error
+      if (error.name==='AbortError'||error.name==='TimeoutError'||['ECONNREFUSED','ETIMEDOUT','EAI_AGAIN','EHOSTUNREACH'].includes(error.code))
+        throw new SefazError('Sem conexão com o autorizador estadual.',{unavailable:true})
+      throw noReply()
+    }
   }
   return {
     authorize:options=>send('authorize',options,authorizationXml(options.signed,options.lot)),

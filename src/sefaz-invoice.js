@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto'
+import { createHash, randomInt, sign as signBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { SignedXml } from 'xml-crypto'
 import { validateXML } from 'xmllint-wasm'
@@ -82,32 +82,42 @@ function responsible(profile,credentials,environment,key) {
     hashCSRT:csrt?createHash('sha1').update(csrt+key).digest('base64'):undefined
   }))
 }
-export function nfceSupplement(authority,key,env,profile,credentials) {
+export function nfceSupplement(authority,key,env,profile,credentials,offline) {
   const version=profile['qr_version_'+env]||'3'
   let params=`${key}|${version}|${tpAmb(env)}`
+  if (offline) params+='|'+offline.issuedAt.slice(8,10)+'|'+currency(offline.total)
   if (version==='2') {
+    if (offline) params+='|'+Buffer.from(offline.digest,'ascii').toString('hex').toUpperCase()
     params+='|'+Number(profile['id_csc_'+env])
     params+='|'+createHash('sha1').update(params+credentials['csc_'+env]).digest('hex').toUpperCase()
+  } else if (offline) {
+    params+='|'+(offline.cpf?'2':'')+'|'+(offline.cpf||'')
+    params+='|'+signBytes('RSA-SHA1',Buffer.from(params),offline.signingKey).toString('base64')
   }
   const join=authority.qr.includes('?')?'&':'?'
   return node('infNFeSupl',elements({qrCode:authority.qr+join+'p='+params,urlChave:authority.publicConsult}))
 }
-export async function prepareInvoice(invoice,profile,credentials,cert,model,environment,bad) {
+export async function prepareInvoice(invoice,profile,credentials,cert,model,environment,bad,mode={type:'1'}) {
   if (invoice.items.length>990) bad('A nota suporta até 990 itens.')
   if (model==='nfce'&&invoice.cnpj_destinatario) bad('Para venda a destinatário identificado por CNPJ, use NF-e modelo 55.')
-  const fiscalDate=invoice.data_emissao
+  const fiscalDate=mode.issuedAt||invoice.data_emissao
+  const emissionType=mode.type
   const uf=profile.uf
   const nfe=model==='nfe'
   const code=modelCode(model)
   const cap=candidate=>candidate!==Number(invoice.numero)&&!/^([0-9])\1{7}$/.test(String(candidate))
-  let random
-  do { random=randomInt(10000000,100000000) } while (!cap(random))
-  const base=[ufCodes[uf],fiscalDate.slice(2,4)+fiscalDate.slice(5,7),profile.cnpj,code,pad(invoice.serie,3),pad(invoice.numero,9),'1',random].join('')
+  let random=mode.key?.slice(35,43)
+  if (!random) {
+    do { random=String(randomInt(10000000,100000000)) } while (!cap(Number(random)))
+  }
+  const base=[ufCodes[uf],fiscalDate.slice(2,4)+fiscalDate.slice(5,7),profile.cnpj,code,pad(invoice.serie,3),pad(invoice.numero,9),emissionType,random].join('')
   const key=base+accessCheck(base)
+  if (mode.key&&mode.key!==key) bad('A correção alteraria a chave da nota em contingência. Confira os dados originais do emitente.')
   const head=node('ide',elements({
     cUF:ufCodes[uf],cNF:random,natOp:invoice.natureza_operacao,mod:code,serie:invoice.serie,nNF:invoice.numero,dhEmi:fiscalDate,
-    tpNF:'1',idDest:'1',cMunFG:invoice.codigo_municipio_emitente,tpImp:nfe?'1':'4',tpEmis:'1',cDV:key[43],tpAmb:tpAmb(environment),
-    finNFe:'1',indFinal:'1',indPres:'1',procEmi:'0',verProc:'Orlevet 1.0'
+    tpNF:'1',idDest:'1',cMunFG:invoice.codigo_municipio_emitente,tpImp:nfe?'1':'4',tpEmis:emissionType,cDV:key[43],tpAmb:tpAmb(environment),
+    finNFe:'1',indFinal:'1',indPres:'1',procEmi:'0',verProc:'Orlevet 1.0',
+    dhCont:emissionType==='1'?undefined:mode.at,xJust:emissionType==='1'?undefined:mode.reason
   }))
   const inner=head+emit(invoice)+dest(invoice,nfe)+invoice.items.map((item,index)=>
     itemXml(item,!nfe&&environment==='homologacao'&&index===0,bad)).join('')+
@@ -118,14 +128,18 @@ export async function prepareInvoice(invoice,profile,credentials,cert,model,envi
     canonicalizationAlgorithm:namespaces.canonical,signatureAlgorithm:namespaces.ds+'rsa-sha1'})
   sign.addReference({xpath:"/*[local-name()='NFe']/*[local-name()='infNFe']",digestAlgorithm:namespaces.ds+'sha1',
     transforms:[namespaces.ds+'enveloped-signature',namespaces.canonical]})
-  const authority=authorityFor(uf,model,environment)
-  const supplement=nfe?'':nfceSupplement(authority,key,environment,profile,credentials)
-  sign.computeSignature(`<NFe xmlns="${nfeNamespace}">${definition}${supplement}</NFe>`,{
+  const authority=authorityFor(uf,model,environment,emissionType)
+  sign.computeSignature(`<NFe xmlns="${nfeNamespace}">${definition}</NFe>`,{
     location:{reference:"/*[local-name()='NFe']",action:'append'}
   })
-  const signed=sign.getSignedXml()
+  let signed=sign.getSignedXml()
   const digest=sign.getSignatureXml().match(/<DigestValue>([A-Za-z0-9+/=]+)<\/DigestValue>/)?.[1]
   if (!digest) bad('Não foi possível confirmar o resumo criptográfico da nota assinada.')
+  if (!nfe) {
+    const offline=emissionType==='9'?{issuedAt:fiscalDate,total:invoice.valor_total,cpf:invoice.cpf_destinatario,digest,signingKey:cert.signingKey}:null
+    const supplement=nfceSupplement(authority,key,environment,profile,credentials,offline)
+    signed=signed.replace('</infNFe>','</infNFe>'+supplement)
+  }
   const lot=String(randomInt(10000000000000,100000000000000))
   const check=await validateFiscalXml(authorizationXml(signed,lot))
   if (!check.valid) {
@@ -133,7 +147,7 @@ export async function prepareInvoice(invoice,profile,credentials,cert,model,envi
     const field=check.errors[0]?.message.match(/Element '(?:\{[^}]+\})?([A-Za-z0-9_]+)'/)?.[1]
     bad('O XML da nota não passou na validação da SEFAZ'+(field?' no campo '+field:'')+'. Revise os dados fiscais informados.')
   }
-  return {key,digest,signed,lot}
+  return {key,digest,signed,lot,issuedAt:fiscalDate}
 }
 export const authorizedInvoiceXml=(signed,protocolXml)=>
   `${header}<nfeProc xmlns="${nfeNamespace}" versao="4.00">${signed}${protocolXml}</nfeProc>`

@@ -30,6 +30,10 @@ if (scanner && grid) {
           result.querySelector('[data-product-name]').textContent=product.name
           result.querySelector('[data-product-code]').textContent=product.sku+' · '+(product.item_type==='service'?'Serviço':product.stock+' em estoque')
           result.querySelector('[data-product-price]').textContent=currency.format(product.price/100)
+          const fiscal=result.querySelector('[data-product-fiscal]')
+          fiscal.textContent=product.fiscalIssue||''
+          fiscal.hidden=!product.fiscalIssue
+          result.disabled=Boolean(product.fiscalIssue)
           return result
         }))
         status.textContent=products.length===0?'Nenhum item disponível para essa busca.':products.length===36?'Exibindo 36 itens. Digite para refinar a busca.':''
@@ -138,4 +142,22 @@ if (approval) {
       else approval.querySelector('a').textContent='Decisão disponível. Atualizar venda.'
     } catch { /* The manual refresh stays available. */ }
   },8000)
+}
+
+const sefazButton=document.querySelector('[data-pos-sefaz]')
+if (sefazButton) {
+  const result=document.querySelector('[data-pos-sefaz-status]')
+  sefazButton.addEventListener('click',async()=>{
+    sefazButton.disabled=true
+    result.textContent='Consultando os serviços de produção da SEFAZ…'
+    try {
+      const response=await fetch(sefazButton.dataset.posSefaz,{signal:AbortSignal.timeout(12000),redirect:'error'})
+      if (!response.ok) throw new Error()
+      const data=await response.json()
+      const labels={operating:'Operando',unavailable:'Indisponível',unknown:'Sem confirmação'}
+      result.textContent=data.message||data.uf+' · '+data.results.map(row=>
+        (row.model==='nfce'?'NFC-e':'NF-e')+': '+labels[row.state]+(row.code?' ('+row.code+')':'')).join(' · ')
+    } catch { result.textContent='Não foi possível confirmar a disponibilidade da SEFAZ.' }
+    finally { sefazButton.disabled=false }
+  })
 }

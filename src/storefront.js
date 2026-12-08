@@ -1,3 +1,4 @@
+import { enforceFiscalGoods } from './fiscal-items.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, displayTime, once } from './care.js'
 import { requireCash } from './cash-register.js'
@@ -140,9 +141,10 @@ export function storeAction(ctx,action,id,errors) {
     if (await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL',company.id,user.id)) {
       conflict('Finalize ou cancele a venda aberta antes de cobrar este pedido.')
     }
-    const product=await one(db,`SELECT name,sku,stock,price FROM products WHERE company_id=? AND id=? AND item_type='goods'`,company.id,order.product_id)
+    const product=await one(db,`SELECT id,name,sku,stock,price,gtin,item_type FROM products WHERE company_id=? AND id=? AND item_type='goods'`,company.id,order.product_id)
     if (!product||product.stock<order.quantity) conflict('O saldo não cobre o pedido. Confira o estoque antes de cobrar.')
     if (product.price!==order.unit_price) conflict('O preço mudou. Cancele este pedido e solicite uma nova confirmação ao tutor.')
+    await enforceFiscalGoods(ctx,{...product,quantity:order.quantity},errors)
     const cart=await insertId(db,'INSERT INTO sales_carts(company_id,operator_id,created_at) VALUES (?,?,?)',company.id,user.id,now)
     await run(db,`INSERT INTO sales_cart_items(company_id,cart_id,product_id,label,sku,quantity,unit_price) VALUES (?,?,?,?,?,?,?)`,
       company.id,cart,order.product_id,product.name,product.sku,order.quantity,order.unit_price)

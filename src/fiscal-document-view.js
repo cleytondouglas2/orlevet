@@ -62,8 +62,8 @@ export function readFiscalDocument(xml,{model,environment,issuer,key,authorized}
           ncm:text(product,'NCM'),cfop:text(product,'CFOP'),icms:text(icms,'CST')||text(icms,'CSOSN')}
       }),
       payments:tags(pay,'detPag').map(item=>({code:text(item,'tPag'),amount:text(item,'vPag')})),
-      ...(authorization?{key:actualKey,protocol:text(authorization,'nProt'),authorizedAt:text(authorization,'dhRecbto'),
-        qr:text(tag(nfe,'infNFeSupl'),'qrCode')}: {})
+      key:actualKey,qr:text(tag(nfe,'infNFeSupl'),'qrCode'),
+      ...(authorization?{protocol:text(authorization,'nProt'),authorizedAt:text(authorization,'dhRecbto')}: {})
     }
   } catch { errors.conflict('Não foi possível conferir os dados do XML deste documento.') }
 }
@@ -101,11 +101,11 @@ function buyerBlock(buyer) {
   return `<div><strong>${e(buyer.name||'Consumidor identificado')}</strong><p class="fiscal-hint">
     ${e(buyer.document)}${buyer.ie?' · IE '+e(buyer.ie):''}${buyer.address?' · '+e(buyer.address):''}</p></div>`
 }
-export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,logoUrl}={}) {
+export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,offline=false,rejected=false,logoUrl}={}) {
   const compact=note.model==='nfce'
   const model=compact?'NFC-e':'NF-e'
   const test=note.environment==='homologacao'
-  const badge=preview?chip('Prévia sem valor fiscal','amber'):cancelled?chip('Cancelada','rose'):test?chip('Homologação · Sem valor fiscal','amber'):chip('Autorizada','green')
+  const badge=preview?chip('Prévia sem valor fiscal','amber'):cancelled?chip('Cancelada','rose'):offline?chip(rejected?'Contingência rejeitada':'Contingência · Pendente','amber'):test?chip('Homologação · Sem valor fiscal','amber'):chip('Autorizada','green')
   const qr=!preview&&!cancelled&&compact?await publicQuery(note):''
   const paymentsMarkup=note.payments.map(payment=>`<div><dt>${e(payments[payment.code]||'Pagamento '+payment.code)}</dt><dd>${e(amount(payment.amount))}</dd></div>`).join('')
   return `<article class="fiscal-paper${compact?' fiscal-paper-coupon':''}" id="previa-fiscal">
@@ -116,6 +116,7 @@ export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,l
       ${note.issuer.address?`<p>${e(note.issuer.address)}</p>`:''}</div>
       </div>${badge}</header>
     ${preview?`<p class="fiscal-document-notice">${icon('file')} Prévia para conferência. Nenhuma nota foi transmitida e a numeração só é reservada ao enviar.</p>`:''}
+    ${offline?`<p class="fiscal-document-notice">${icon('clock')} ${rejected?'A SEFAZ rejeitou a nota em contingência. Confira o retorno no histórico fiscal.':'NFC-e emitida em contingência e pendente de autorização.'}${test?' Homologação, sem valor fiscal.':''}</p>`:''}
     <div class="fiscal-paper-pair">
       <section><h3>Documento</h3><p>${preview?'Série prevista '+e(note.series):'Número '+e(note.number)+' · Série '+e(note.series)}</p>
       <p class="fiscal-hint">${preview?'Ambiente selecionado':date(note.emission)} · ${test?'Homologação':'Produção'}</p>
@@ -131,19 +132,24 @@ export async function fiscalDocumentMarkup(note,{preview=false,cancelled=false,l
       <div class="fiscal-paper-final"><dt>Valor total</dt><dd>${e(amount(note.total))}</dd></div></dl></section>
     </div>
     ${preview?'':`<footer class="fiscal-paper-verify">${qr}
-      <div><h3>${cancelled?'Autorização original':'Protocolo de autorização'}</h3>
-      <p>${e(note.protocol)} · ${e(date(note.authorizedAt))}</p><p class="fiscal-hint">Chave de acesso</p>
+      <div>${note.protocol?`<h3>${cancelled?'Autorização original':'Protocolo de autorização'}</h3>
+      <p>${e(note.protocol)} · ${e(date(note.authorizedAt))}</p>`:''}<p class="fiscal-hint">Chave de acesso</p>
       <p class="fiscal-paper-key">${e(note.key.match(/.{1,4}/g).join(' '))}</p></div></footer>`}
     </article>`
 }
 
-export async function fiscalDocumentPage(ctx,root,row,note) {
+export async function fiscalDocumentPage(ctx,root,row,note,revisions=[]) {
   const model=row.model==='nfce'?'NFC-e':'NF-e'
   const path=root+'/arquivo/'+row.id
+  const offline=row.emission_type==='9'&&!row.authorized_xml
   const actions=link('Voltar à venda',root+'/venda/'+row.cart_id,'chevron')+
-    link('Baixar XML',path+'/xml','file')+
-    link('Abrir DANFE '+model,path+'/danfe?visualizar=1','diagonal','primary')
+    link(offline?'XML assinado':'Baixar XML',path+'/xml','file')+
+    link(offline?'DANFE de contingência':'Abrir DANFE '+model,path+'/danfe?visualizar=1','diagonal','primary')
   return fiscalLayout(ctx,model+' '+note.number,
-    fiscalHero('Central fiscal',model+' nº '+note.number,'Visualização montada a partir do XML autorizado da nota.',actions, 'file')+
-    await fiscalDocumentMarkup(note,{cancelled:row.status==='cancelado',logoUrl:ctx.company.logo?root.replace(/\/fiscal$/,'/logo'):null}))
+    fiscalHero('Central fiscal',model+' nº '+note.number,offline?'Documento assinado aguardando autorização.':
+      'Visualização montada a partir do XML autorizado da nota.',actions, 'file')+
+    (revisions.length?`<details class="fiscal-panel"><summary>Histórico de rejeições corrigidas</summary><ul>${revisions.map(r=>
+      `<li>${e(r.authority_code||'')} ${e(r.authority_message||'')}</li>`).join('')}</ul></details>`:'')+
+    await fiscalDocumentMarkup(note,{offline,rejected:row.status==='erro_autorizacao',cancelled:row.status==='cancelado',
+      logoUrl:ctx.company.logo?root.replace(/\/fiscal$/,'/logo'):null}))
 }

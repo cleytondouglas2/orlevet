@@ -48,7 +48,7 @@ const taxByName=new Map(taxFields.map(definition=>[definition[0],definition]))
 const regimeNames={1:'Simples Nacional',2:'Simples Nacional com excesso de sublimite',3:'Regime Normal',4:'MEI'}
 
 export async function productFiscalRegime(ctx) {
-  if (ctx.company.role!=='owner'||ctx.demo) return undefined
+  if (ctx.demo) return undefined
   const settings=await one(ctx.db,'SELECT profile FROM fiscal_settings WHERE company_id=?',ctx.company.id)
   return settings?Number(JSON.parse(settings.profile).regime_tributario):undefined
 }

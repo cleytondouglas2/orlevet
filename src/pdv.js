@@ -8,7 +8,7 @@ export const tenders={
 }
 export const approved=item=>item.decision==='approved'?item.discount_value:0
 export const lineTotal=item=>item.quantity*item.unit_price-approved(item)
-const assets={styles:['/assets/pdv.css?v=3'],scripts:['/assets/pdv.js?v=3']}
+const assets={styles:['/assets/pdv.css?v=4'],scripts:['/assets/pdv.js?v=4']}
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`
 const actionForm=(ctx,url,action,content,attrs='')=>`<form method="post" action="${e(url)}" ${attrs}>${csrf(ctx)}${hidden('action',action)}${content}</form>`
 
@@ -26,6 +26,9 @@ function salesFrame(ctx,pdvName,content,root,cart) {
       <main id="pdv-main" class="pos-wrap">
         ${ctx.demo?'<div class="notice">Modo demonstração · dados fictícios</div>':''}
         ${cart?`<div class="pos-status"><span>Venda #${cart.id}</span>${cart.cancelled_at?chip('Cancelada','rose'):cart.closed_at?chip('Finalizada','green'):chip('Em andamento','purple')}</div>`:''}
+        ${!ctx.demo?`<div class="pos-sefaz">
+          <button type="button" class="button secondary" data-pos-sefaz="${e(root)}/pdv/status-sefaz">${icon('activity')} Consultar SEFAZ</button>
+          <p data-pos-sefaz-status role="status"></p></div>`:''}
         ${content}
       </main>
     </div>`,{...assets,assistant:ticoContext(ctx)})
@@ -53,10 +56,11 @@ export function startPdv(ctx,root,pdvName,open,error,drawer) {
 }
 
 function catalogProduct(product) {
-  return `<button type="submit" form="pos-product" name="product" value="${product.id}" class="pos-product${product.item_type==='service'?' pos-service':''}">
+  return `<button type="submit" form="pos-product" name="product" value="${product.id}" class="pos-product${product.item_type==='service'?' pos-service':''}"${product.fiscalIssue?' disabled':''}>
     <span class="pos-product-icon">${icon(product.item_type==='service'?'activity':'box')}</span>
     <span class="pos-product-text"><strong data-product-name>${e(product.name)}</strong>
     <small data-product-code>${e(product.sku)} · ${product.item_type==='service'?'Serviço':product.stock+' em estoque'}</small></span>
+    <small data-product-fiscal class="pos-fiscal-block"${product.fiscalIssue?'':' hidden'}>${e(product.fiscalIssue)}</small>
     <span class="pos-product-end"><b data-product-price>${product.id?money(product.price):''}</b><span class="pos-add-icon">${icon('plus')}</span></span>
   </button>`
 }
@@ -103,7 +107,7 @@ function line(ctx,current,item,mutable,pickup) {
   return `<li class="pos-line"><div class="pos-line-name"><strong>${e(item.label)}</strong>
     <span>${e(item.sku)} · ${item.item_type==='service'?'Serviço · ':''}${money(item.unit_price)} / un.</span></div>
     <div class="pos-line-value"><strong>${money(lineTotal(item))}</strong>${remove}</div>
-    <div class="pos-line-options">${controls}${discount}${status}${approved(item)?`<span class="pos-line-discount">−${money(approved(item))}</span>`:''}</div>
+    <div class="pos-line-options">${controls}${discount}${status}${item.fiscalIssue?chip('Fiscal pendente','amber'):''}${approved(item)?`<span class="pos-line-discount">−${money(approved(item))}</span>`:''}</div>
   </li>`
 }
 
@@ -169,7 +173,7 @@ export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restrict
       ${pending&&mutable?`<p class="pos-pending" data-pos-pending="${e(current)}/estado">Aguardando a retaguarda. <a href="${e(current)}">Atualizar decisão</a></p>`:''}
       ${mixed&&mutable?'<p class="pos-pending">Para emitir NF-e ou NFC-e pela Orlevet, lance as mercadorias em uma venda separada.</p>':''}
       ${mutable&&appointment&&!items.some(item=>item.item_type==='service')?'<p class="pos-pending">Lance o serviço prestado para cobrar o atendimento.</p>':''}
-      ${receipt||(mutable&&items.length?checkout(ctx,current,total,pending||(appointment&&!items.some(item=>item.item_type==='service'))):'<p class="pos-checkout-empty">Adicione um item para registrar o pagamento.</p>')}
+      ${receipt||(mutable&&items.length?checkout(ctx,current,total,pending||items.some(item=>item.fiscalIssue)||(appointment&&!items.some(item=>item.item_type==='service'))):'<p class="pos-checkout-empty">Adicione um item para registrar o pagamento.</p>')}
     </aside></div>
   </div>`,root,cart)
 }

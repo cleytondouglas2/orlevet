@@ -3,7 +3,7 @@ import { createSecureContext } from 'node:tls'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, chip, csrf, dataTable, e, empty, field, flash, icon, link } from './view.js'
 import { money } from './sales.js'
-import { fiscalItemData, fiscalReady, productProfile, saveProductProfile } from './product-fiscal.js'
+import { productProfile, saveProductProfile } from './product-fiscal.js'
 import { editProductPage } from './commerce.js'
 import { fiscalHero, fiscalLayout, fiscalPanel } from './fiscal-layout.js'
 import { DistributionError, inspectCompanyCertificate, ufCodes } from './sefaz-distribution.js'
@@ -12,6 +12,8 @@ import { fiscalDateTime, prepareInvoice } from './sefaz-invoice.js'
 import { authorityOptions, certificateFor, consultDirect, transmitSigned } from './fiscal-authorization.js'
 import { fiscalDocumentMarkup, fiscalDocumentPage, readFiscalDocument } from './fiscal-document-view.js'
 import { attempt, digest } from './auth.js'
+import { fiscalItemIssue, invoiceItem } from './fiscal-items.js'
+import { firstEmissionMode, requireSefazAvailable, serviceAvailability } from './fiscal-service.js'
 
 const environments=['homologacao','producao']
 const models=['nfce','nfe']
@@ -26,7 +28,7 @@ const issuerFields=[
 const statuses={
   transmitindo:'Em transmissão',processando_autorizacao:'Em processamento',autorizado:'Autorizada',
   erro_autorizacao:'Rejeitada pela SEFAZ',cancelado:'Cancelada',rejeitado:'Rejeitada pelo emissor anterior',indeterminado:'Aguardando consulta',
-  denegado:'Denegada',nao_localizada:'Não localizada pela SEFAZ'
+  denegado:'Denegada',contingencia:'Contingência · Aguardando autorização',nao_localizada:'Não localizada pela SEFAZ'
 }
 const retryable = status => status==='erro_autorizacao'
 const statusLabel=row=>chip(statuses[row.status]||'Aguardando consulta',row.status==='autorizado'?'green':
@@ -131,22 +133,33 @@ function setupForm(ctx,root,settings) {
 }
 
 const listFields=`id,cart_id,model,environment,series,number,status,authority_code,authority_message,access_key,
-  sefaz_key,xml_path,danfe_path,CASE WHEN authorized_xml IS NOT NULL THEN 1 ELSE 0 END AS authorized`
+  sefaz_key,xml_path,danfe_path,emission_type,contingency_at,last_sent_at,recipient_form,CASE WHEN authorized_xml IS NOT NULL THEN 1 ELSE 0 END AS authorized`
 
 function documentTable(ctx,root,docs) {
-  return docs.length?dataTable(['Venda','Documento','Ambiente','Série/número','Situação','Ações'],docs.map(d=>[
-    link('#'+d.cart_id,root+'/venda/'+d.cart_id,'chevron'),names[d.model],names[d.environment],d.series+'/'+d.number,
-    statusLabel(d)+(d.authority_code?`<small>Código ${e(d.authority_code)}</small>`:'')+
-      (d.authority_message?`<small>${e(d.authority_message)}</small>`:''),
-    `<div class="stack">${actionOf(ctx,root+'/consultar/'+d.id,'Consultar SEFAZ')}
-    ${d.access_key||d.sefaz_key?`<small class="fiscal-key">${e(d.access_key||d.sefaz_key)}</small>`:''}
-    ${d.status==='nao_localizada'?formOf(ctx,root+'/reenviar/'+d.id,
-      `<label class="check-field"><input type="checkbox" name="confirm_retry" value="1" required> Reenviar o mesmo XML de ${names[d.environment].toLowerCase()}</label>`+
-      button('Reenviar mesma nota','arrow')):''}
-    <div class="fiscal-actions">${d.authorized?link('Ver '+names[d.model],root+'/visualizar/'+d.id,'file'):''}
-    ${d.authorized||d.xml_path?link('Baixar XML',root+'/arquivo/'+d.id+'/xml','arrow'):''}
-    ${d.authorized||d.status!=='cancelado'&&d.danfe_path?link('Abrir DANFE',root+'/arquivo/'+d.id+'/danfe?visualizar=1','diagonal'):''}</div></div>`
-  ])):empty('clock','Nenhum documento encontrado','Os documentos aparecem aqui após a transmissão. Confira também os filtros selecionados.')
+  return docs.length?dataTable(['Venda','Documento','Ambiente','Série/número','Situação','Ações'],docs.map(d=>{
+    const offline=d.emission_type==='9'
+    const view=d.authorized||offline&&d.sefaz_key
+    const send=d.status==='contingencia'||d.status==='nao_localizada'
+    const retry=d.status==='erro_autorizacao'&&d.sefaz_key
+    return [
+      link('#'+d.cart_id,root+'/venda/'+d.cart_id,'chevron'),
+      names[d.model]+(d.emission_type!=='1'?'<small>'+e(offline?'Contingência off-line':d.emission_type==='6'?'Contingência SVC-AN':'Contingência SVC-RS')+'</small>':''),
+      names[d.environment],d.series+'/'+d.number,statusLabel(d)+(d.authority_code?`<small>Código ${e(d.authority_code)}</small>`:'')+
+        (d.authority_message?`<small>${e(d.authority_message)}</small>`:''),`<div class="stack">
+        ${d.status!=='contingencia'?actionOf(ctx,root+'/consultar/'+d.id,'Consultar SEFAZ'):''}
+        ${d.access_key||d.sefaz_key?`<small class="fiscal-key">${e(d.access_key||d.sefaz_key)}</small>`:''}
+        ${send?formOf(ctx,root+'/reenviar/'+d.id,
+          `<label class="check-field"><input type="checkbox" name="confirm_retry" value="1" required> Enviar o mesmo XML para ${names[d.environment].toLowerCase()}</label>`+
+          button(d.status==='contingencia'&&!d.last_sent_at?'Enviar para autorização':'Reenviar XML','arrow')):''}
+        ${retry?(d.recipient_form?formOf(ctx,root+'/reconstruir/'+d.id,`<label class="check-field">
+          <input type="checkbox" name="confirm_retry" value="1" required> Conferi os dados fiscais corrigidos dos produtos</label>`+
+          button('Refazer XML com o cadastro atual','settings')):link('Corrigir e refazer XML',root+'/venda/'+d.cart_id,'settings')):''}
+        <div class="fiscal-actions">${view?link('Ver '+names[d.model],root+'/visualizar/'+d.id,'file'):''}
+        ${view||d.xml_path?link(view&&!d.authorized?'XML assinado':'Baixar XML',root+'/arquivo/'+d.id+'/xml','arrow'):''}
+        ${view||d.status!=='cancelado'&&d.danfe_path?link(offline&&!d.authorized?'DANFE de contingência':'Abrir DANFE',
+          root+'/arquivo/'+d.id+'/danfe?visualizar=1','diagonal'):''}</div></div>`
+    ]
+  })):empty('clock','Nenhum documento encontrado','Confira os filtros escolhidos.')
 }
 
 const expiredCertificate=settings=>Boolean(settings?.profile.certificate_valid_until&&settings.profile.certificate_valid_until<Date.now())
@@ -205,13 +218,13 @@ async function saleFiscalPage(ctx,root,id,errors,message,{preview='',submitted}=
   const sale=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=? AND closed_at IS NOT NULL',company.id,id)
   if (!sale) errors.missing()
   const [lines,settings,docs]=await Promise.all([
-    all(db,`SELECT p.name,p.item_type,f.profile FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
+    all(db,`SELECT p.name,p.item_type,p.price,p.sku,p.gtin,s.quantity,s.unit_price,s.discount,f.profile FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
       LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE s.company_id=? AND s.cart_id=? ORDER BY s.id`,company.id,id),
     loadSettings(ctx),
     all(db,`SELECT ${listFields} FROM fiscal_documents WHERE company_id=? AND cart_id=? ORDER BY id DESC`,company.id,id)
   ])
   const includesService=lines.some(row=>row.item_type==='service')
-  const incomplete=lines.filter(row=>!fiscalReady(JSON.parse(row.profile||'{}'),settings?.profile.regime_tributario))
+  const incomplete=lines.filter(row=>fiscalItemIssue(row,settings?.profile.regime_tributario))
   const ready=environments.some(env=>models.some(model=>canEmit(settings,model,env)))
   const invoiceField=(label,key,options={})=>field(label,key,{...options,value:submitted?.get(key)??options.value})
   const requiredNfe=(label,key,options)=>invoiceField(label,key,options).replace(/<(input|select) /,'<$1 data-required-in-nfe ')
@@ -235,6 +248,7 @@ async function saleFiscalPage(ctx,root,id,errors,message,{preview='',submitted}=
     ${buyerAddress}
     <div data-production-consent class="fiscal-confirm"><label class="check-field">
       <input type="checkbox" name="confirm_production" value="1"> Confirmo a transmissão em produção, com valor fiscal após autorização.</label></div>
+    <p class="fiscal-hint">Antes do envio, o sistema consulta o autorizador. Em uma indisponibilidade, a NFC-e poderá ser emitida em contingência e ficar na fila fiscal.</p>
     <p class="fiscal-hint" data-issue-requirements role="status"></p>
     <div class="fiscal-actions">
       <button type="submit" class="button secondary" data-submit-preview formaction="${root}/previa/${id}#previa-fiscal">${icon('file')}Montar prévia pelo XML</button>
@@ -277,27 +291,41 @@ export async function fiscalPage(ctx,path,id,errors,{serviceCheck,registryCheck}
       serviceMessage+test)+setupForm(ctx,root,settings)
 
   } else if (active==='produtos') {
-    const products=await all(db,`SELECT p.id,p.name,p.sku,f.profile FROM products p
+    const products=await all(db,`SELECT p.id,p.name,p.sku,p.price,p.gtin,f.profile FROM products p
       LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=? AND p.item_type='goods' ORDER BY p.name`,company.id)
     content=fiscalPanel('Cadastro fiscal dos produtos','Confira o preenchimento da ficha para o regime tributário do emitente.',
       products.length?dataTable(['Produto','SKU','Situação',''],products.map(p=>[
-        e(p.name),e(p.sku),fiscalReady(JSON.parse(p.profile||'{}'),settings?.profile.regime_tributario)?chip('Completo','green'):chip('Pendente','amber'),
+        e(p.name),e(p.sku),!fiscalItemIssue(p,settings?.profile.regime_tributario)?chip('Completo','green'):chip('Pendente','amber'),
         link('Editar produto',stock+'/produto/'+p.id,'settings')
       ])):empty('box','Nenhum produto','Cadastre mercadorias no estoque e informe a classificação fiscal.'))
   } else if (active==='documentos') {
     const env=url.searchParams.get('ambiente')
     const model=url.searchParams.get('modelo')
+    const state=url.searchParams.get('situacao')
+    const filters={emitidas:['transmitindo','processando_autorizacao','indeterminado','nao_localizada'],
+      autorizadas:['autorizado'],canceladas:['cancelado'],contingencia:['contingencia'],
+      rejeitadas:['erro_autorizacao','rejeitado','denegado']}
     const params=[company.id]
     const conditions=[]
     if (environments.includes(env)) { conditions.push('environment=?');params.push(env) }
     if (models.includes(model)) { conditions.push('model=?');params.push(model) }
+    if (Object.hasOwn(filters,state)) {
+      const choices=filters[state]
+      const restriction='status IN ('+choices.map(()=>'?').join(',')+')'
+      conditions.push(state==='contingencia'?"(emission_type<>'1' AND status NOT IN ('autorizado','cancelado','denegado'))":restriction)
+      if (state!=='contingencia') params.push(...choices)
+    }
     const docs=await all(db,`SELECT ${listFields} FROM fiscal_documents WHERE company_id=?${conditions.map(clause=>' AND '+clause).join('')}
       ORDER BY id DESC LIMIT 50`,...params)
     const filter=`<form class="fiscal-filter" method="get" action="${root}"><input type="hidden" name="aba" value="documentos">
       ${field('Modelo','modelo',{value:model,choices:models.map(key=>[key,names[key]])})}
       ${field('Ambiente','ambiente',{value:env,choices:environments.map(key=>[key,names[key]])})}
+      ${field('Situação','situacao',{value:state,choices:[['emitidas','Em transmissão ou consulta'],['autorizadas','Autorizadas'],
+        ['canceladas','Canceladas'],['contingencia','Contingência pendente'],['rejeitadas','Rejeitadas ou denegadas']]})}
       ${button('Filtrar','search')}${link('Limpar',tabUrl('documentos'),'x')}</form>`
-    content=fiscalPanel('Histórico de transmissão','Até 50 documentos recentes para os filtros escolhidos.',filter+documentTable(ctx,root,docs))
+    const shortcuts=`<div class="fiscal-actions">${link('Somente NFC-e',tabUrl('documentos')+'&modelo=nfce','file')}
+      ${link('Fila de contingência',tabUrl('documentos')+'&situacao=contingencia','clock')}</div>`
+    content=fiscalPanel('Histórico de transmissão','Consulte os documentos e trate as pendências de autorização.',shortcuts+filter+documentTable(ctx,root,docs))
   } else {
     const docs=await all(db,`SELECT ${listFields} FROM fiscal_documents WHERE company_id=? ORDER BY id DESC LIMIT 5`,company.id)
     content=transmissionStatus(ctx,root,settings)+fiscalPanel('Documentos recentes','Comece a emissão pela página de uma venda finalizada.',
@@ -336,20 +364,8 @@ function invoicePayload(form,sale,items,profile,model,environment,series,number,
   const gross=items.reduce((s,i)=>s+i.quantity*i.unit_price,0)
   const discount=items.reduce((s,i)=>s+i.discount,0)
   if (gross-discount!==sale.amount) bad('Os valores fiscais não coincidem com o total da venda.')
-  const fiscalItems=items.map((item,index)=>{
-    const tax=fiscalItemData(JSON.parse(item.tax),profile.regime_tributario,model,item,bad)
-    const charge=(amount,base,rate)=>amount>0||(base>0&&rate>0)
-    const changesTotal=charge(tax.icms_valor_st,tax.icms_base_calculo_st,tax.icms_aliquota_st)||
-      charge(tax.fcp_valor_st,tax.fcp_base_calculo_st,tax.fcp_percentual_st)||
-      charge(tax.ipi_valor,tax.ipi_base_calculo,tax.ipi_aliquota)||(tax.ipi_quantidade_total>0&&tax.ipi_valor_por_unidade_tributavel>0)||
-      charge(tax.is_valor,tax.is_base_calculo,tax.is_aliquota)||
-      (tax.icms_deducao_desoneracao===1&&tax.icms_valor_desonerado>0)||
-      (tax.inclui_pis_st_no_total===1&&tax.pis_valor_st>0)||(tax.inclui_cofins_st_no_total===1&&tax.cofins_valor_st>0)
-    if (changesTotal) bad('O destaque de tributos de '+item.label+' altera o total da nota. Revise a cobrança antes de emitir.')
-    return {...tax,numero_item:String(index+1),codigo_produto:item.sku,descricao:item.label,inclui_no_total:1,
-      quantidade_comercial:item.quantity,valor_unitario_comercial:item.unit_price/100,
-      valor_bruto:item.quantity*item.unit_price/100,valor_desconto:item.discount/100}
-  })
+  const fiscalItems=items.map((item,index)=>invoiceItem(item,index,profile.regime_tributario,model,bad))
+
   return {
     cnpj_emitente:profile.cnpj,nome_emitente:profile.nome,nome_fantasia_emitente:profile.nome_fantasia,inscricao_estadual_emitente:profile.inscricao_estadual,
     regime_tributario_emitente:profile.regime_tributario,logradouro_emitente:profile.logradouro,numero_emitente:profile.numero,
@@ -493,12 +509,15 @@ export async function fiscalAction(ctx,path,id,errors) {
       }
     } else {
       if (form.get('confirm_retry')!=='1') bad('Confirme o reenvio do mesmo XML.')
+      if (!['contingencia','nao_localizada'].includes(row.status)) conflict('Consulte a situação atual antes de reenviar a nota.')
       const options=authorityOptions(row,settings,errors)
+      await requireSefazAvailable(ctx,options,errors)
       const lastSent=Date.now()
       await transaction(db,async()=>{
         const moved=await run(db,`UPDATE fiscal_documents SET status='transmitindo',last_sent_at=?,updated_at=?,
-          receipt=NULL,authority_code=NULL,authority_message=NULL WHERE company_id=? AND id=? AND status='nao_localizada' AND last_sent_at=?`,
-          lastSent,lastSent,company.id,id,row.last_sent_at)
+          receipt=NULL,authority_code=NULL,authority_message=NULL
+          WHERE company_id=? AND id=? AND status=? AND COALESCE(last_sent_at,0)=? AND digest=?`,
+          lastSent,lastSent,company.id,id,row.status,row.last_sent_at??0,row.digest)
         if (!moved.changes) conflict('Consulte a situação atual antes de reenviar a nota.')
         await audit(db,company.id,user.id,'Reenvio do mesmo XML assinado à SEFAZ',id)
       })
@@ -506,38 +525,72 @@ export async function fiscalAction(ctx,path,id,errors) {
     }
     return root+'?aba=documentos&salvo'
   }
+  if (path==='reconstruir') {
+    const row=await storedFiscalRow(ctx,id,errors)
+    if (form.get('confirm_retry')!=='1') bad('Confirme que revisou a tributação dos produtos.')
+    if (!row.recipient_form||!retryable(row.status)||!row.sefaz_key) conflict('Esta nota não pode ser reconstruída nesta situação.')
+    const original=new URLSearchParams(JSON.parse(row.recipient_form))
+    return issueFiscalSale({...ctx,form:original},row.cart_id,settings,row.model,row.environment,errors,row)
+  }
   const model=select(form,'model',models)
   const environment=select(form,'environment',environments)
   if (environment==='producao' && form.get('confirm_production')!=='1') bad('Confirme o envio em produção antes de transmitir.')
+  return issueFiscalSale(ctx,id,settings,model,environment,errors)
+}
+
+async function issueFiscalSale(ctx,id,settings,model,environment,errors,rebuild) {
+  const {db,company,user}=ctx
+  const root=rootFor(ctx)
+  const {conflict}=errors
   const pendingReason=issueMissing(settings,model,environment)
   if (pendingReason) conflict(pendingReason)
   const cert=certificateFor(settings,errors,true)
+  const options={uf:settings.profile.uf,model,environment,cert}
+  const prior=await one(db,`SELECT id,status,model,sefaz_key,digest,emission_type,contingency_at,contingency_reason,fiscal_emitted_at,recipient_form
+    FROM fiscal_documents WHERE company_id=? AND cart_id=? AND environment=?`,company.id,id,environment)
+  if (prior&&(!retryable(prior.status)||!prior.sefaz_key||prior.model!==model)||
+    rebuild&&(prior?.id!==rebuild.id||prior?.digest!==rebuild.digest))
+    conflict('Esta venda já possui nota neste ambiente. Confira a situação no histórico fiscal.')
+  if (prior?.emission_type!=='1'&&prior?.recipient_form) ctx={...ctx,form:new URLSearchParams(JSON.parse(prior.recipient_form))}
+  const keepMode=prior&&prior.emission_type!=='1'
+  const mode=keepMode?{type:prior.emission_type,at:prior.contingency_at,reason:prior.contingency_reason,
+    issuedAt:prior.fiscal_emitted_at,key:prior.sefaz_key}:await firstEmissionMode(ctx,options,errors)
+  const queued=mode.type==='9'||keepMode&&mode.type!=='1'
   const pending=await transaction(db,async()=>{
     const latest=await one(db,'SELECT updated_at FROM fiscal_settings WHERE company_id=?',company.id)
     if (latest?.updated_at!==settings.updated_at) conflict('A configuração fiscal mudou. Reabra a venda.')
-    const {existing,profile,series,number,prepared}=await saleDraft(ctx,id,settings,model,environment,cert,errors)
-    const reference=existing?.reference ?? 'orlevet-'+randomBytes(16).toString('hex')
+    const {existing,profile,series,number,prepared}=await saleDraft(ctx,id,settings,model,environment,cert,errors,mode)
+    if (existing?.id!==prior?.id||existing?.digest!==prior?.digest) conflict('A situação da nota mudou. Confira o histórico fiscal.')
+    const reference=existing?.reference??'orlevet-'+randomBytes(16).toString('hex')
     const now=Date.now()
-    const data=[prepared.key,profile.uf,prepared.signed,prepared.digest,prepared.lot,now]
+    const state=queued?'contingencia':'transmitindo'
+    const recipient=JSON.stringify(Object.fromEntries([...ctx.form].filter(([field])=>field.startsWith('buyer_'))))
+    const data=[prepared.key,profile.uf,prepared.signed,prepared.digest,prepared.lot,queued?null:now,mode.type,prepared.issuedAt,
+      mode.at||null,mode.reason||null,recipient]
     let rowId
     if (existing) {
       rowId=existing.id
-      await run(db,`UPDATE fiscal_documents SET status='transmitindo',authority_code=NULL,authority_message=NULL,updated_at=?,
-        sefaz_key=?,sefaz_uf=?,signed_xml=?,digest=?,lot=?,last_sent_at=?,receipt=NULL WHERE company_id=? AND id=?`,now,...data,company.id,rowId)
-      await audit(db,company.id,user.id,'Nota corrigida e assinada para nova transmissão direta',rowId)
+      await run(db,`INSERT INTO fiscal_xml_revisions(company_id,document_id,saved_at,sefaz_key,signed_xml,authority_code,authority_message)
+        VALUES (?,?,?,?,?,?,?)`,company.id,rowId,now,existing.sefaz_key,existing.signed_xml,existing.authority_code,existing.authority_message)
+      await run(db,`UPDATE fiscal_documents SET status=?,authority_code=NULL,authority_message=NULL,updated_at=?,receipt=NULL,
+        sefaz_key=?,sefaz_uf=?,signed_xml=?,digest=?,lot=?,last_sent_at=?,emission_type=?,fiscal_emitted_at=?,contingency_at=?,
+        contingency_reason=?,recipient_form=? WHERE company_id=? AND id=?`,state,now,...data,company.id,rowId)
     } else {
       rowId=await insertId(db,`INSERT INTO fiscal_documents(company_id,cart_id,model,environment,issuer,series,number,reference,
-        status,created_at,updated_at,sefaz_key,sefaz_uf,signed_xml,digest,lot,last_sent_at)
-        VALUES (?,?,?,?,?,?,?,?,'transmitindo',?,?,?,?,?,?,?,?)`,company.id,id,model,environment,profile.cnpj,series,number,reference,now,now,...data)
-      await audit(db,company.id,user.id,'Transmissão direta à SEFAZ solicitada',rowId)
+        status,created_at,updated_at,sefaz_key,sefaz_uf,signed_xml,digest,lot,last_sent_at,emission_type,fiscal_emitted_at,
+        contingency_at,contingency_reason,recipient_form) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        company.id,id,model,environment,profile.cnpj,series,number,reference,state,now,now,...data)
     }
-    return {id:rowId,sefaz_key:prepared.key,sefaz_uf:profile.uf,signed_xml:prepared.signed,digest:prepared.digest,lot:prepared.lot,last_sent_at:now}
+    await audit(db,company.id,user.id,queued?'XML assinado aguardando autorização em contingência':
+      existing?'XML corrigido e enviado à SEFAZ':'Transmissão fiscal solicitada',rowId)
+    return {id:rowId,sefaz_key:prepared.key,signed_xml:prepared.signed,digest:prepared.digest,lot:prepared.lot,
+      last_sent_at:queued?null:now,emission_type:mode.type}
   })
-  await transmitSigned(ctx,pending,{key:pending.sefaz_key,uf:pending.sefaz_uf,model,environment,cert})
-  return root+'/venda/'+id+'?salvo'
+  if (!queued) await transmitSigned(ctx,pending,{...options,key:pending.sefaz_key,emissionType:mode.type})
+  return queued?root+'?aba=documentos&situacao=contingencia&salvo':root+'/venda/'+id+'?salvo'
 }
 
-async function saleDraft(ctx,id,settings,model,environment,cert,errors) {
+async function saleDraft(ctx,id,settings,model,environment,cert,errors,mode) {
   const {db,company}=ctx
   const {missing,conflict,bad}=errors
   const sale=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=? AND closed_at IS NOT NULL',company.id,id)
@@ -553,15 +606,16 @@ async function saleDraft(ctx,id,settings,model,environment,cert,errors) {
   if (items.some(i=>i.item_type==='service')) conflict('Use o emissor de NFS-e aplicável para esta venda com serviços.')
   if (!items.length) conflict('A venda não tem itens para emissão.')
   const {profile}=settings
-  const incomplete=items.find(i=>!i.tax || !fiscalReady(JSON.parse(i.tax),profile.regime_tributario))
-  if (incomplete) conflict('Complete a ficha fiscal de '+incomplete.label+', incluindo o CST ou CSOSN indicado para o regime do emitente.')
+  const incomplete=items.map(item=>fiscalItemIssue(item,profile.regime_tributario,model)).find(Boolean)
+  if (incomplete) conflict(incomplete)
+
   const series=existing?.series ?? profile['serie_'+model+'_'+environment]
   const seq=await one(db,`SELECT COALESCE(MAX(number),0) AS last FROM fiscal_documents WHERE issuer=? AND environment=? AND model=? AND series=?`,
     profile.cnpj,environment,model,series)
   const number=existing?.number ?? Math.max(seq.last+1,profile['numero_'+model+'_'+environment])
   if (number>999999999) conflict('A numeração da série chegou ao limite.')
   const payload=invoicePayload(ctx.form,sale,items,profile,model,environment,series,number,errors)
-  const prepared=await prepareInvoice(payload,profile,settings.credentials,cert,model,environment,bad)
+  const prepared=await prepareInvoice(payload,profile,settings.credentials,cert,model,environment,bad,mode)
   return {existing,profile,series,number,prepared}
 }
 
@@ -593,10 +647,14 @@ async function storedFiscalRow(ctx,id,errors) {
 
 export async function fiscalXmlView(ctx,id,errors) {
   const row=await storedFiscalRow(ctx,id,errors)
-  if (!row.authorized_xml||!row.access_key) errors.missing()
-  const note=readFiscalDocument(row.authorized_xml,{model:row.model,environment:row.environment,issuer:row.issuer,
-    key:row.access_key,authorized:true},errors)
-  return fiscalDocumentPage(ctx,rootFor(ctx),row,note)
+  const offline=row.emission_type==='9'&&!row.authorized_xml
+  const xml=offline?row.signed_xml:row.authorized_xml
+  const key=offline?row.sefaz_key:row.access_key
+  if (!xml||!key) errors.missing()
+  const note=readFiscalDocument(xml,{model:row.model,environment:row.environment,issuer:row.issuer,key,authorized:!offline},errors)
+  const revisions=await all(ctx.db,`SELECT authority_code,authority_message FROM fiscal_xml_revisions
+    WHERE company_id=? AND document_id=? ORDER BY id DESC LIMIT 10`,ctx.company.id,id)
+  return fiscalDocumentPage(ctx,rootFor(ctx),row,note,revisions)
 }
 
 export async function checkFiscalService(ctx,errors) {
@@ -606,12 +664,22 @@ export async function checkFiscalService(ctx,errors) {
   const uf=settings?.profile.uf
   if (!authorityFor(uf,model,environment)) errors.conflict('Configure a UF do emitente antes de consultar o serviço.')
   const cert=certificateFor(settings,errors)
-  try {
-    const result=await ctx.sefaz.status({model,environment,uf,cert})
-    return {model,environment,code:result.code,message:result.message}
-  } catch {
-    errors.conflict('A conexão com o autorizador não foi confirmada. Confira a disponibilidade da SEFAZ e o certificado A1.')
-  }
+  const result=await serviceAvailability(ctx,{model,environment,uf,cert})
+  return {model,environment,...result,code:result.code||'Sem confirmação'}
+}
+
+export async function pdvFiscalStatus(ctx) {
+  if (ctx.demo) return {message:'Consulta fiscal disponível no ambiente da empresa.'}
+  const settings=await loadSettings(ctx)
+  if (!settings?.credentials.pfx) return {message:'Cadastre o e-CNPJ A1 na Central Fiscal para consultar a SEFAZ.'}
+  if (!await attempt(ctx.db,'pdv-sefaz:'+ctx.company.id+':'+ctx.user.id,8,60000))
+    return {message:'Limite de consultas atingido. Tente novamente em um minuto.'}
+  let cert
+  try { cert=inspectCompanyCertificate(settings.credentials,settings.profile.cnpj) }
+  catch { return {message:'Confira a validade e a senha do certificado A1 na Central Fiscal.'} }
+  const uf=settings.profile.uf
+  const results=await Promise.all(models.map(async model=>({model,...await serviceAvailability(ctx,{model,environment:'producao',uf,cert})})))
+  return {uf,results}
 }
 
 export async function checkFiscalRegistration(ctx,errors) {
@@ -627,19 +695,21 @@ export async function checkFiscalRegistration(ctx,errors) {
 
 export async function fiscalDownload(ctx,id,kind,errors) {
   const row=await storedFiscalRow(ctx,id,errors)
-  if (!row.access_key||kind==='danfe'&&row.status==='cancelado'&&!row.authorized_xml) errors.missing()
+  const offline=row.emission_type==='9'&&!row.authorized_xml
+  if ((!row.access_key&&!offline)||kind==='danfe'&&row.status==='cancelado'&&!row.authorized_xml) errors.missing()
   const name=names[row.model]+'-'+row.series+'-'+row.number+(kind==='xml'?'.xml':'.pdf')
   const type=kind==='xml'?'application/xml':'application/pdf'
   if (row.sefaz_key) {
-    if (!row.authorized_xml) errors.missing()
-    if (kind==='xml') return {blob:row.authorized_xml,name,type}
+    const xml=offline?row.signed_xml:row.authorized_xml
+    if (!xml) errors.missing()
+    if (kind==='xml') return {blob:xml,name,type}
     try {
       const { DANFCe, DANFe }=await import('node-sped-pdf')
       const render=row.model==='nfce'?DANFCe:DANFe
-      const blob=await render({xml:row.authorized_xml,creditos:false,cancelada:row.status==='cancelado',
+      const blob=await render({xml,creditos:false,cancelada:row.status==='cancelado',
         logo:ctx.company.logo?Uint8Array.from(ctx.company.logo):null})
       return {blob,name,type}
-    } catch { errors.conflict('O DANFE não pôde ser gerado. O XML autorizado está disponível para download.') }
+    } catch { errors.conflict('O DANFE não pôde ser gerado. O XML está disponível para download.') }
   }
   const path=kind==='xml'?row.xml_path:row.danfe_path
   if (!path) errors.missing()

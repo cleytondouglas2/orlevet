@@ -1,7 +1,8 @@
+import { enforceFiscalGoods, fiscalItemIssue } from './fiscal-items.js'
 import { token } from './auth.js'
 import { all, one, run, transaction, audit, insertId } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
-import { barcodeValue, fiscalReady, productFiscalFields, productFiscalRegime, productProfile, saveProductProfile } from './product-fiscal.js'
+import { barcodeValue, productFiscalFields, productFiscalRegime, productProfile, saveProductProfile } from './product-fiscal.js'
 import { requireCash } from './cash-register.js'
 import { foldCatalogText } from './catalog-text.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
@@ -22,6 +23,7 @@ function productForm(ctx,root,product,regime) {
   const service=product?.item_type==='service'
   const lookupUrl=root+'/estoque/consulta-fiscal'
   const price=product?(product.price/100).toFixed(2).replace('.',','):''
+  const diagnosis=fiscal&&product&&!service?fiscalItemIssue(product,regime):''
   return `<form id="cadastro-produto" method="post" class="stack product-form" action="${e(root+'/estoque'+(product?'/produto/'+product.id:''))}">${csrf(ctx)}
     <input type="hidden" name="action" value="product">
     ${fiscal&&!service?`<details class="product-xml" data-product-xml data-goods-only hidden><summary>Preencher com XML de NF-e do fornecedor</summary>
@@ -45,6 +47,7 @@ function productForm(ctx,root,product,regime) {
       </section>`:''}
       ${field('Preço de venda (R$)','amount',{required:true,max:12,placeholder:'0,00',value:price})}
     </fieldset>
+    ${diagnosis?flash(diagnosis,'bad'):''}
     ${fiscal&&!service?`<div data-goods-only>${productFiscalFields(JSON.parse(product?.profile||'{}'),root+'/estoque/ncm',lookupUrl,regime)}</div>`:''}
     ${button(product?'Salvar item':'Cadastrar produto ou serviço',product?'check':'plus')}
   </form>`
@@ -101,7 +104,7 @@ async function stockPage(ctx,root) {
       <dl><div><dt>Preço de venda</dt><dd>${e(currency(item.price))}</dd></div>${service?'':`<div><dt>Saldo disponível</dt><dd>${item.stock} un.</dd></div>`}</dl>
       <div class="stock-item-actions">${!service?link('Dar entrada',href(filter,page,'entrada',item.id)+'#form-entrada','plus'):''}
       ${fiscal?link('Editar',stock+'/produto/'+item.id,'chevron'):''}</div>
-      ${fiscal&&!service?`<p class="stock-fiscal">${icon('file')} Fiscal ${fiscalReady(JSON.parse(item.profile||'{}'),regime)?chip('Completo','green'):chip('Pendente','amber')}</p>`:''}</article>`
+      ${fiscal&&!service?`<p class="stock-fiscal">${icon('file')} Fiscal ${fiscalItemIssue(item,regime)?chip('Bloqueado no PDV','amber'):chip('Completo','green')}</p>`:''}</article>`
   }).join('')}</div>`:empty('box',query?'Nenhum item encontrado':filter==='baixo'?'Nenhum estoque baixo':'Nenhum item nesta visão',
     query?'Tente outro nome, SKU ou código de barras.':filter==='baixo'?'Nenhuma mercadoria com saldo de até três unidades.':'Selecione outro filtro ou cadastre um item.')
   const paging=totalPages>1?`<nav class="service-actions stock-paging" aria-label="Páginas do catálogo">
@@ -233,6 +236,7 @@ export async function commerceAction(ctx,path,errors,productId=null) {
       await audit(db,id,user.id,'Entrada de estoque registrada',movementId)
       return
     }
+    await enforceFiscalGoods(ctx,{...product,quantity},errors)
     if (!(await run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',quantity,id,product.id,quantity)).changes) {
       conflict('Saldo insuficiente para registrar a venda.')
     }

@@ -188,3 +188,10 @@
  .pos-products{max-height:267px;gap:6px}.pos-product{min-height:108px;padding:7px}.pos-product-text strong{font-size:.77rem}
  .pos-launch-copy{padding:14px;gap:8px}.pos-launch-mark{width:35px;height:35px}.pos-launch-mark svg{width:21px;height:21px}
  .pos-launch-grid{gap:5px}.pos-launch-tile{min-height:110px;padding:9px}.pos-launch-tile .button{white-space:normal;text-align:center;padding:4px 6px}}
+
+.pos-sefaz{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .7rem;margin:.45rem 0 .7rem}
+.pos-sefaz p{font-size:.82rem;margin:0;color:var(--muted)}
+.pos-sefaz p:empty{display:none}
+.pos-product:disabled{cursor:not-allowed;opacity:.72}
+.pos-fiscal-block{color:var(--muted);grid-column:1/-1;text-align:left;font-size:.75rem}
+.pos-fiscal-block[hidden]{display:none}

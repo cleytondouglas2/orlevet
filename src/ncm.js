@@ -15,7 +15,12 @@ function parseCatalog(data) {
     return [{code:Codigo.replaceAll('.',''),description,index:foldCatalogText(description),start:iso(Data_Inicio),end:iso(Data_Fim)}]
   })
   if (!rows.length) throw new Error('Tabela NCM vazia')
-  return {rows,version:data.Data_Ultima_Atualizacao_NCM}
+  const byCode=new Map()
+  for (const row of rows) {
+    if (!byCode.has(row.code)) byCode.set(row.code,[])
+    byCode.get(row.code).push(row)
+  }
+  return {rows,byCode,version:data.Data_Ultima_Atualizacao_NCM}
 }
 
 const snapshot=gunzipSync(readFileSync(new URL('./catalog/ncm-siscomex.json.gz',import.meta.url))).toString()
@@ -29,7 +34,7 @@ async function download() {
   return parseCatalog(JSON.parse(await response.text()))
 }
 
-export function findNcm(query) {
+function refreshCatalog() {
   if (!refreshing && Date.now()>=nextRefresh) {
     refreshing=true
     download().then(data=>{
@@ -39,6 +44,14 @@ export function findNcm(query) {
       nextRefresh=Date.now()+15*60000
     }).finally(()=>{ refreshing=false })
   }
+}
+export function isCurrentNcm(code,date=today()) {
+  refreshCatalog()
+  return (cached.byCode.get(code)||[]).some(row=>row.start<=date&&row.end>=date)
+}
+
+export function findNcm(query) {
+  refreshCatalog()
   const clean=foldCatalogText(query.trim())
   const numeric=/^[0-9.\s]+$/.test(clean)
   const terms=clean.split(/\s+/)

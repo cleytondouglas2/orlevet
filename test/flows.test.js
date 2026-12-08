@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, verify } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -41,6 +41,8 @@ if (testDatabaseUrl && !['127.0.0.1', 'localhost'].includes(new URL(testDatabase
 const db = testDatabaseUrl ? await openPostgres(testDatabaseUrl, { tls: false }) : openDatabase(':memory:')
 const demoDb = openDatabase(':memory:')
 const pass = 'Orlevet example password 2026'
+const sampleTax={codigo_ncm:'23091000',cfop:'5102',unidade_comercial:'UN',icms_origem:'0',icms_csosn:'102',
+  pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'}
 let adminToken, cartForFiscal
 const originalFiscalKey=process.env.FISCAL_ENCRYPTION_KEY
 process.env.FISCAL_ENCRYPTION_KEY=randomBytes(32).toString('base64url')
@@ -53,6 +55,7 @@ const mockProductLookup=async(term,kind)=>{
     categories:['en:cat-food'],source:'Open Pet Food Facts',url:'https://world.openpetfoodfacts.org/product/3182550704625'}]}
 }
 const outgoing=new Map()
+let sefazDown=false, svcActive=false, rejectOffline=false
 const mockSefaz=sefazIssuer(async(url,action,payload)=>{
   const service=action.slice(0,action.lastIndexOf('/'))
   const space='http://www.w3.org/2003/05/soap-envelope'
@@ -76,6 +79,8 @@ const mockSefaz=sefazIssuer(async(url,action,payload)=>{
     <digVal>${digest}</digVal><cStat>${code}</cStat><xMotivo>${code==='100'?'Autorizado o uso da NF-e':'Rejeição de teste'}</xMotivo></infProt></protNFe>`
   if (action.endsWith('/nfeStatusServicoNF')) {
     calls.push({operation:'status',url})
+    const svc=url.includes('sefazvirtual.fazenda.gov.br')
+    if (sefazDown&&(!svc||!svcActive)) return result('retConsStatServ',svc?'114':'109','Servico Paralisado')
     return result('retConsStatServ','107','Servico em Operacao')
   }
   if (action.endsWith('/nfeRetAutorizacaoLote')) {
@@ -94,6 +99,9 @@ const mockSefaz=sefazIssuer(async(url,action,payload)=>{
   const past=calls.filter(call=>call.operation==='emit'&&call.model===model).length
   calls.push({operation:'emit',url,key,model,payload})
   outgoing.set(key,digest)
+  if (model==='65'&&key[34]==='9') {
+    return result('retEnviNFe','104','Lote processado',protocol(key,digest,rejectOffline?'806':'100'))
+  }
   if (model==='65') {
     return result('retEnviNFe','103','Lote recebido','<infRec><nRec>351000000000001</nRec></infRec>')
   }
@@ -344,7 +352,7 @@ test('PDV replays only once, debits inventory and credits cash atomically',async
   const stock=a+'/estoque'
   const pos=a+'/pdv'
   const finances=a+'/financeiro'
-  assert.equal((await submit(stock,{action:'product',name:'Petisco',sku:'P001',amount:'19,90'},aSession)).status,303)
+  assert.equal((await submit(stock,{action:'product',name:'Petisco',sku:'P001',amount:'19,90',...sampleTax},aSession)).status,303)
   const product=(await one(db,"SELECT id FROM products WHERE sku='P001'")).id
   const operation=char=>char.repeat(43)
   assert.equal((await submit(stock,{action:'entry',product,quantity:'3',operation:operation('a')},aSession)).status,303)
@@ -390,7 +398,7 @@ test('transfer documents the change and does not disclose previous appointment t
 
 test('multi-item PDV gates the discount, calculates net totals and prevents repeat checkout',async ()=>{
   const stock=a+'/estoque'
-  await submit(stock,{action:'product',name:'Areia',sku:'P002',amount:'31,00'},aSession)
+  await submit(stock,{action:'product',name:'Areia',sku:'P002',amount:'31,00',...sampleTax},aSession)
   const product=(await one(db,"SELECT id FROM products WHERE sku='P002'")).id
   assert.equal((await submit(stock,{action:'entry',product,quantity:'4',operation:'x'.repeat(43)},aSession)).status,303)
   const started=await submit(a+'/pdv/novo',{},staffSession,a+'/pdv')
@@ -472,13 +480,16 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   assert.match(health.text,/107 Servico em Operacao/)
   assert.equal(calls.find(call=>call.operation==='status').url,'https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx')
   const fiscalCart=fiscal+'/venda/'+cartForFiscal
+  const pendingTax=await one(db,"SELECT id,company_id FROM products WHERE sku='P001'")
+  await run(db,'UPDATE fiscal_products SET profile=? WHERE company_id=? AND product_id=?',
+    JSON.stringify({codigo_ncm:'23091000'}),pendingTax.company_id,pendingTax.id)
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
   for (const product of await all(db,`SELECT DISTINCT s.product_id,p.sku FROM sales s
     JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id WHERE s.cart_id=?`,cartForFiscal)) {
     const url=fiscal+'/produto/'+product.product_id
     assert.equal((await submit(url,{codigo_ncm:'23091000',cfop:'5102',unidade_comercial:'UN',icms_origem:'0',
       pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07',...(product.sku==='P002'?{
-        icms_cst:'60',icms_csosn:'500',cfop_nfce:'5405',icms_valor_retido_st:'1,25',icms_base_calculo_retido_st:'12,50',
+        icms_cst:'60',icms_csosn:'500',codigo_cest:'2200100',cfop_nfce:'5405',icms_valor_retido_st:'1,25',icms_base_calculo_retido_st:'12,50',
         icms_aliquota_final:'10,00',fcp_base_calculo_retido_st:'10,00',fcp_percentual_retido_st:'2,00',fcp_valor_retido_st:'0,20',
         base_valores_fiscais:'unit'
       }:{icms_situacao_tributaria:'102'})},aSession)).status,303)
@@ -567,6 +578,90 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   }
 })
 
+test('NFC-e queues a signed contingency note, preserves its key when fixing a rejection, and NF-e requires an active SVC',async()=>{
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const operator=(await one(db,'SELECT id FROM users WHERE email=?',ownerA)).id
+  const product=await insertId(db,`INSERT INTO products(company_id,name,sku,price,stock,created_at) VALUES (?,?,?,?,?,?)`,
+    company,'Mercadoria teste contingência','CONT-001',1990,10,Date.now())
+  await run(db,'INSERT INTO fiscal_products VALUES (?,?,?)',company,product,JSON.stringify(sampleTax))
+  const sale=async()=>{
+    const id=await insertId(db,`INSERT INTO sales_carts(company_id,operator_id,created_at,closed_at,payment,payment_code,amount)
+      VALUES (?,?,?,?,'Dinheiro','01',1990)`,company,operator,Date.now()-1000,Date.now())
+    await run(db,`INSERT INTO sales_cart_items(company_id,cart_id,product_id,label,sku,quantity,unit_price)
+      VALUES (?,?,?,'Mercadoria teste contingência','CONT-001',1,1990)`,company,id,product)
+    await run(db,`INSERT INTO sales(company_id,product_id,quantity,unit_price,payment,operation,created_at,cart_id)
+      VALUES (?,?,1,1990,'Dinheiro',?,?,?)`,company,product,'contingencia-teste-'+id,Date.now(),id)
+    return id
+  }
+  const fiscal=a+'/fiscal'
+  const coupon=await sale()
+  const buyer={model:'nfe',environment:'homologacao',buyer_id:'52998224725',buyer_name:'Comprador',
+    buyer_ie_type:'9',buyer_street:'Rua A',buyer_number:'1',buyer_district:'Centro',buyer_city:'São Paulo',
+    buyer_city_code:'3550308',buyer_state:'SP',buyer_zip:'01001000'}
+  const invoice=await sale()
+  sefazDown=true
+  try {
+    const availability=JSON.parse((await get(a+'/pdv/status-sefaz',staffSession)).text)
+    assert.equal(availability.uf,'SP')
+    assert.ok(availability.results.every(row=>row.state==='unavailable'&&row.code==='109'))
+    assert.equal((await get(a+'/pdv/status-sefaz',tutorSession)).status,403)
+    const before=calls.filter(call=>call.operation==='emit').length
+    const created=await submit(fiscal+'/venda/'+coupon,{model:'nfce',environment:'homologacao'},aSession)
+    assert.equal(created.status,303,created.text)
+    const queued=await one(db,'SELECT * FROM fiscal_documents WHERE cart_id=?',coupon)
+    assert.equal(queued.status,'contingencia')
+    assert.equal(queued.emission_type,'9')
+    assert.equal(queued.sefaz_key[34],'9')
+    assert.equal(queued.last_sent_at,null)
+    assert.match(queued.signed_xml,/<tpEmis>9<\/tpEmis>/)
+    assert.match(queued.signed_xml,/<dhCont>[^<]+<\/dhCont><xJust>/)
+    const qr=queued.signed_xml.match(/<qrCode>([^<]+)<\/qrCode>/)[1].split('?p=')[1].split('|')
+    const pem='-----BEGIN CERTIFICATE-----\n'+queued.signed_xml.match(/<X509Certificate>([^<]+)/)[1]+'\n-----END CERTIFICATE-----'
+    assert.equal(verify('RSA-SHA1',Buffer.from(qr.slice(0,-1).join('|')),pem,Buffer.from(qr.at(-1),'base64')),true)
+    assert.equal(calls.filter(call=>call.operation==='emit').length,before)
+    assert.match((await get(fiscal+'?aba=documentos&situacao=contingencia',aSession)).text,/Contingência · Aguardando autorização/)
+    assert.match((await get(fiscal+'/visualizar/'+queued.id,aSession)).text,/NFC-e emitida em contingência e pendente de autorização/)
+    const pdf=await get(fiscal+'/arquivo/'+queued.id+'/danfe',aSession)
+    assert.equal(pdf.status,200,pdf.text.slice(0,300))
+    assert.match(pdf.text,/^%PDF/)
+    assert.equal((await submit(fiscal+'/reenviar/'+queued.id,{confirm_retry:'1'},aSession,fiscal)).status,409)
+    assert.equal(calls.filter(call=>call.operation==='emit').length,before)
+    assert.equal((await submit(fiscal+'/venda/'+invoice,buyer,aSession)).status,409)
+    assert.equal((await one(db,'SELECT count(*) AS n FROM fiscal_documents WHERE cart_id=?',invoice)).n,0)
+    svcActive=true
+    const thruSvc=await submit(fiscal+'/venda/'+invoice,buyer,aSession)
+    assert.equal(thruSvc.status,303,thruSvc.text)
+    const viaSvc=await one(db,'SELECT * FROM fiscal_documents WHERE cart_id=?',invoice)
+    assert.equal(viaSvc.status,'autorizado')
+    assert.equal(viaSvc.sefaz_key[34],'6')
+    assert.equal(calls.filter(call=>call.operation==='emit').at(-1).url,
+      'https://hom.sefazvirtual.fazenda.gov.br/NFeAutorizacao4/NFeAutorizacao4.asmx')
+    sefazDown=false
+    rejectOffline=true
+    assert.equal((await submit(fiscal+'/reenviar/'+queued.id,{confirm_retry:'1'},aSession,fiscal)).status,303)
+    const rejected=await one(db,'SELECT * FROM fiscal_documents WHERE id=?',queued.id)
+    assert.equal(rejected.status,'erro_autorizacao')
+    assert.equal(rejected.authority_code,'806')
+    assert.match((await get(fiscal+'?aba=documentos&situacao=rejeitadas',aSession)).text,/Código 806/)
+    await run(db,'UPDATE fiscal_products SET profile=? WHERE company_id=? AND product_id=?',
+      JSON.stringify({...sampleTax,informacoes_adicionais_item:'Complemento da ficha fiscal revisada'}),company,product)
+    const rebuilt=await submit(fiscal+'/reconstruir/'+queued.id,{confirm_retry:'1'},aSession,fiscal)
+    assert.equal(rebuilt.status,303,rebuilt.text)
+    const now=await one(db,'SELECT * FROM fiscal_documents WHERE id=?',queued.id)
+    assert.equal(now.status,'contingencia')
+    assert.equal(now.sefaz_key,queued.sefaz_key)
+    assert.equal(now.fiscal_emitted_at,queued.fiscal_emitted_at)
+    assert.notEqual(now.digest,queued.digest)
+    assert.match(now.signed_xml,/Complemento da ficha fiscal revisada/)
+    assert.equal((await one(db,'SELECT authority_code FROM fiscal_xml_revisions WHERE document_id=?',queued.id)).authority_code,'806')
+    rejectOffline=false
+    assert.equal((await submit(fiscal+'/reenviar/'+queued.id,{confirm_retry:'1'},aSession,fiscal)).status,303)
+    const authorized=await one(db,'SELECT status,access_key FROM fiscal_documents WHERE id=?',queued.id)
+    assert.equal(authorized.status,'autorizado')
+    assert.equal(authorized.access_key,queued.sefaz_key)
+  } finally { sefazDown=false;svcActive=false;rejectOffline=false }
+})
+
 test('stock captures fiscal fields and the redesigned PDV handles barcode scans and cash change',async ()=>{
   const stock=b+'/estoque'
   const catalog=await get(stock+'/ncm?q=2309.10.00',bSession)
@@ -582,18 +677,24 @@ test('stock captures fiscal fields and the redesigned PDV handles barcode scans 
   const product=await one(db,"SELECT id,company_id FROM products WHERE sku='BETA-PDV'")
   const edit=stock+'/produto/'+product.id
   assert.equal((await get(a+'/estoque/produto/'+product.id,aSession)).status,404)
-  assert.match((await get(stock,bSession)).text,/Pendente/)
+  assert.match((await get(stock,bSession)).text,/Bloqueado no PDV/)
   assert.match((await get(stock+'?q=racao+de+teste',bSession)).text,/class="stock-item service-tone-rose"/)
   assert.match((await get(stock+'?q='+barcode,bSession)).text,/BETA-PDV/)
   assert.doesNotMatch((await get(stock+'?visao=servicos&q=BETA-PDV',bSession)).text,/class="stock-item service-tone-/)
   assert.equal((await submit(stock,{...draft,sku:'BETA-DUP',gtin:'0'+barcode},bSession)).status,409)
+  assert.equal((await submit(stock,{action:'entry',product:product.id,quantity:1,operation:'w'.repeat(43)},bSession)).status,303)
+  const blockedCart=(await submit(b+'/pdv/novo',{},bSession,b+'/pdv')).response.headers.get('location')
+  const blockedList=JSON.parse((await get(b+'/pdv/produtos?q='+barcode,bSession)).text)
+  assert.match(blockedList[0].fiscalIssue,/Complete NCM/)
+  assert.equal((await submit(blockedCart,{action:'add',sku:barcode,quantity:1},bSession)).status,409)
+  assert.equal((await submit(blockedCart,{action:'add',product:product.id,quantity:1},bSession)).status,409)
   assert.equal((await submit(edit,{...draft,cfop:'5102',unidade_comercial:'UN',icms_origem:'0',
     icms_situacao_tributaria:'102',pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'},bSession)).status,303)
   const profile=JSON.parse((await one(db,'SELECT profile FROM fiscal_products WHERE product_id=?',product.id)).profile)
   assert.equal(profile.codigo_ncm,'23091000')
   assert.equal(profile.cfop,'5102')
   assert.match((await get(stock,bSession)).text,/Completo/)
-  await submit(stock,{action:'entry',product:product.id,quantity:5,operation:'z'.repeat(43)},bSession)
+  await submit(stock,{action:'entry',product:product.id,quantity:4,operation:'z'.repeat(43)},bSession)
   const stocked=await get(stock+'?acao=entrada&produto='+product.id,bSession)
   assert.match(stocked.text,/id="form-entrada" open/)
   assert.match(stocked.text,/Entrada manual/)
@@ -602,8 +703,7 @@ test('stock captures fiscal fields and the redesigned PDV handles barcode scans 
   const list=await get(b+'/pdv/produtos?q='+barcode,bSession)
   assert.equal(JSON.parse(list.text)[0].id,product.id)
   assert.deepEqual(JSON.parse((await get(a+'/pdv/produtos?q='+barcode,aSession)).text),[])
-  const opened=await submit(b+'/pdv/novo',{},bSession,b+'/pdv')
-  const cart=opened.response.headers.get('location')
+  const cart=blockedCart
   assert.match((await get(cart,bSession)).text,/Lançar código/)
   const scan={action:'add',sku:barcode,quantity:1,operation:'a'.repeat(43)}
   assert.equal((await submit(cart,scan,bSession)).status,303)
@@ -952,6 +1052,7 @@ test('public catalogue opt-in and pickup requests flow through the authorized PD
   assert.equal((await get('/site/alpha/loja')).status,404)
   const productId=await insertId(db,`INSERT INTO products(company_id,name,sku,price,stock,created_at) VALUES (?,?,?,?,?,?)`,
     company,'Biscoito de retirada','RETIRADA-1',2990,6,Date.now())
+  await run(db,'INSERT INTO fiscal_products VALUES (?,?,?)',company,productId,JSON.stringify(sampleTax))
   assert.equal((await act(orders+'/catalogo/'+productId,{description:'<svg>Item público',published:'1'},staffSession,orders)).status,403)
   assert.equal((await act(orders+'/catalogo/'+productId,{description:'<svg>Item público',published:'1'},aSession,orders)).status,303)
   const catalog=await get('/site/alpha/loja')

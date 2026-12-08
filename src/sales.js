@@ -4,6 +4,8 @@ import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, 
 import { dayKey } from './pages.js'
 import { activePdv, approved, lineTotal, money, startPdv, tenders } from './pdv.js'
 import { activeCash, requireCash } from './cash-register.js'
+import { enforceFiscalGoods, fiscalItemIssue } from './fiscal-items.js'
+import { productFiscalRegime } from './product-fiscal.js'
 
 export { money } from './pdv.js'
 
@@ -16,9 +18,10 @@ const cartLink = (ctx,id) => saleRoot(ctx)+'/pdv/carrinho/'+id
 export const canReviewSales = company => company.role==='owner' || Boolean(company.reviewer_id)
 
 async function cartItems(db, companyId, cartId) {
-  return all(db,`SELECT i.*, d.id AS discount_id,d.amount AS discount_value,d.decision,d.reason,p.stock,p.item_type
+  return all(db,`SELECT i.*, d.id AS discount_id,d.amount AS discount_value,d.decision,d.reason,p.stock,p.item_type,p.gtin,f.profile AS tax
     FROM sales_cart_items i
     JOIN products p ON p.company_id=i.company_id AND p.id=i.product_id
+    LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id
     LEFT JOIN sales_discounts d ON d.id=(SELECT MAX(h.id) FROM sales_discounts h WHERE h.company_id=i.company_id AND h.item_id=i.id)
     WHERE i.company_id=? AND i.cart_id=? AND i.removed_at IS NULL ORDER BY i.id`,companyId,cartId)
 }
@@ -29,13 +32,16 @@ const cartAppointment=(db,company,cart)=>one(db,`SELECT a.id,a.service,a.starts_
 const post = (ctx, url, content, action) => `<form class="stack" method="post" action="${e(url)}">${csrf(ctx)}
   ${action?`<input type="hidden" name="action" value="${e(action)}">`:''}${content}</form>`
 
-export function pdvProducts(ctx,term='',kind='') {
-  const search='%'+term.toLowerCase().replace(/[!%_]/g,match=>'!'+match)+'%'
-  return all(ctx.db,`SELECT id,name,sku,gtin,stock,price,item_type FROM products WHERE company_id=?
-    AND (stock>0 OR item_type='service') AND (?='' OR item_type=?)
-    AND (LOWER(name) LIKE ? ESCAPE '!' OR LOWER(sku) LIKE ? ESCAPE '!' OR gtin LIKE ? ESCAPE '!'
-      OR (gtin IS NOT NULL AND ltrim(gtin,'0')=?)) ORDER BY name,id LIMIT 36`,
+export async function pdvProducts(ctx,term='',kind='') {
+  const search='%'+term.toLowerCase().replace(/[!%_]/g,matched=>'!'+matched)+'%'
+  const products=await all(ctx.db,`SELECT p.id,p.name,p.sku,p.gtin,p.stock,p.price,p.item_type,f.profile
+    FROM products p LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=?
+    AND (p.stock>0 OR p.item_type='service') AND (?='' OR p.item_type=?)
+    AND (LOWER(p.name) LIKE ? ESCAPE '!' OR LOWER(p.sku) LIKE ? ESCAPE '!' OR p.gtin LIKE ? ESCAPE '!'
+      OR (p.gtin IS NOT NULL AND ltrim(p.gtin,'0')=?)) ORDER BY p.name,p.id LIMIT 36`,
     ctx.company.id,kind,kind,search,search,search,term.replace(/^0+/,''))
+  const regime=await productFiscalRegime(ctx)
+  return products.map(({profile,...product})=>({...product,fiscalIssue:ctx.demo?'':fiscalItemIssue({...product,profile},regime)}))
 }
 
 export async function pendingDiscounts(ctx,cartId,{missing,forbidden,conflict}) {
@@ -123,8 +129,9 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
     AND LOWER(name)=LOWER(?) ORDER BY id LIMIT 1`,company.id,appointment.service):null
   const pickup=await one(db,`SELECT o.id,c.name AS tutor FROM store_orders o JOIN clients c ON c.company_id=o.company_id AND c.id=o.client_id
     WHERE o.company_id=? AND o.cart_id=?`,company.id,cart.id)
+  const regime=mutable?await productFiscalRegime(ctx):null
   return activePdv(ctx,{pdvName,root,cart,mutable,restricted,notice,error,appointment,pickup,suggested,drawer,
-    items:await cartItems(db,company.id,cart.id),products:mutable&&!pickup?await pdvProducts(ctx):[]})
+    items:(await cartItems(db,company.id,cart.id)).map(item=>({...item,fiscalIssue:mutable&&!ctx.demo?fiscalItemIssue(item,regime):''})),products:mutable&&!pickup?await pdvProducts(ctx):[]})
 }
 
 export async function salesAction(ctx,path,key,errors) {
@@ -233,6 +240,7 @@ export async function salesAction(ctx,path,key,errors) {
       if (existing?.discount_id && existing.decision!=='rejected') conflict('Este item tem desconto em análise ou autorizado. Remova-o para refazer o lançamento.')
       const quantity=numeric(form.get('quantity'))+(existing?.quantity||0)
       if (quantity>100000 || (product.item_type==='goods'&&quantity>product.stock)) conflict('A quantidade excede o limite disponível.')
+      await enforceFiscalGoods(ctx,{...product,quantity,unit_price:existing?.unit_price||product.price},errors)
       if (existing) await run(db,'UPDATE sales_cart_items SET quantity=? WHERE company_id=? AND id=?',quantity,id,existing.id)
       else await run(db,`INSERT INTO sales_cart_items(company_id,cart_id,product_id,label,sku,quantity,unit_price) VALUES (?,?,?,?,?,?,?)`,
         id,key,product.id,product.name,product.sku,quantity,product.price)
@@ -243,6 +251,7 @@ export async function salesAction(ctx,path,key,errors) {
       if (item.discount_id && item.decision!=='rejected') conflict('Remova este item para refazer o lançamento e solicitar outro desconto.')
       const quantity=numeric(form.get('quantity'))
       if (quantity>100000 || (item.item_type==='goods'&&quantity>item.stock)) conflict('A quantidade excede o limite disponível.')
+      await enforceFiscalGoods(ctx,{...item,quantity},errors)
       await run(db,'UPDATE sales_cart_items SET quantity=? WHERE company_id=? AND id=?',quantity,id,item.id)
     }
     if (action==='remove' || action==='discount') {
@@ -265,6 +274,8 @@ export async function salesAction(ctx,path,key,errors) {
     }
     if (action==='close') {
       if (!items.length) bad('Adicione pelo menos um item antes de finalizar.')
+      const regime=await productFiscalRegime(ctx)
+      for (const item of items) await enforceFiscalGoods(ctx,item,errors,regime??0)
       if (pickup&&(items.length!==1||items[0].product_id!==pickup.product_id||
         items[0].quantity!==pickup.quantity||items[0].unit_price!==pickup.unit_price)) conflict('Confira os itens do pedido antes de cobrar.')
       if (!items.some(i=>i.item_type==='service') && await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?',id,key)) {

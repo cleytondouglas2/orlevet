@@ -117,6 +117,14 @@ Em uma venda finalizada, abra **Emitir NF-e ou NFC-e**, escolha o modelo e o amb
 
 Se o envio ficar sem resposta, use **Consultar SEFAZ** na nota. Quando a SEFAZ confirmar que o documento não foi localizado, a ação de reenvio usa o mesmo XML assinado e a mesma chave. Após uma rejeição confirmada, corrija os dados e transmita novamente. Consulte relatórios ou assessoria fiscal para confirmar a sequência ao migrar de outro emissor, sobretudo quando a mesma série continuar sendo usada.
 
+### Mercadorias no PDV e contingência fiscal
+
+O PDV bloqueia mercadorias com pendências fiscais na busca, na leitura por código de barras e no fechamento do carrinho. Corrija a ficha no estoque antes de vender. O sistema confere NCM vigente, CEST quando aplicável, unidade, CFOP, CST ou CSOSN, grupos de tributos e valores compatíveis com os dados informados. Os campos exigidos podem variar conforme a operação. Serviços seguem o fluxo próprio de cobrança e NFS-e.
+
+Use **Consultar SEFAZ** no PDV para verificar os serviços de produção de NF-e e NFC-e da UF da empresa. Antes de transmitir, a Orlevet consulta novamente o autorizador. Em indisponibilidade confirmada, a NFC-e pode ser assinada em contingência off-line com QR Code e DANFE. Na NF-e, a emissão em contingência depende da ativação da SVC pela UF. Se uma transmissão ficar sem retorno, confira a chave antes de reenviar.
+
+Em **Central Fiscal → Notas emitidas → Fila de contingência**, envie o XML assinado novamente assim que o serviço estiver disponível. Caso a SEFAZ rejeite um documento, consulte o código e a descrição no histórico. Corrija as informações fiscais no cadastro do produto e use **Refazer XML com o cadastro atual**. Para uma NFC-e em contingência, a correção conserva a chave, a data e a numeração originais, e a versão rejeitada é preservada no histórico.
+
 ### Receber mercadorias de uma NF-e
 
 Abra **Estoque e serviços → Entradas por NF-e** com o perfil de administrador. Envie o XML autorizado do fornecedor ou informe a chave de acesso de 44 dígitos. A Orlevet confere o CNPJ completo do destinatário com o e-CNPJ A1 configurado em **NF-e e NFC-e → Configuração** e usa o certificado para consultar a Distribuição DF-e do Ambiente Nacional da SEFAZ.

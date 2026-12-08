@@ -14,7 +14,7 @@ export function authorityOptions(row,settings,errors) {
   if (!row.sefaz_key) errors.conflict('Este documento anterior não tem uma chave registrada para consulta direta.')
   if (row.issuer!==settings?.profile.cnpj) errors.conflict('Configure o certificado A1 do CNPJ emitente desta nota.')
   const cert=certificateFor(settings,errors)
-  return {key:row.sefaz_key,uf:row.sefaz_uf,model:row.model,environment:row.environment,cert}
+  return {key:row.sefaz_key,uf:row.sefaz_uf,model:row.model,environment:row.environment,emissionType:row.emission_type,cert}
 }
 
 export function certificateFor(settings,errors,sign=false) {
@@ -40,10 +40,15 @@ async function changeFromResponse(row,result,operation) {
   }
   if (deniedCodes.has(code)) return {status:'denegado',code,message,receipt}
   if (operation==='consult') {
+    if (row.status==='contingencia'&&!row.last_sent_at&&code==='217')
+      return {status:'contingencia',code,message,receipt}
+
     if (code==='217'&&result.key===row.sefaz_key&&Date.now()-row.last_sent_at>=queryThenRetryDelay)
       return {status:'nao_localizada',code,message,receipt}
     return null
   }
+  if (['108','109','114'].includes(code)&&row.emission_type!=='1')
+    return {status:'contingencia',code,message,receipt}
   if (code==='103'&&receipt||code==='105') return {status:'processando_autorizacao',code,message,receipt}
   if (duplicateCodes.has(code)||transientCodes.has(code)||/^1\d{2}$/.test(code))
     return {status:'indeterminado',code,message,receipt}
