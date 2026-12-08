@@ -1,3 +1,4 @@
+import { publicSector, sectorDetails, workspaceSector } from './sector-design.js'
 import { allowsService, retailModule } from './plans.js'
 import { ticoAssets, ticoContext, ticoWidget } from './tico.js'
 import { canOperateCash, functionHome, functionLabels, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
@@ -134,12 +135,15 @@ export function shell(ctx, title, content, assets) {
   const vetSpace=clinical&&(duty==='veterinary'||path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
   const section=assets?.clinicalSection||(path.startsWith(root+'/prontuario/')?'prontuarios':null)
   const serviceArea=assets?.serviceArea
+  const sector=workspaceSector(ctx,root,{vetSpace,serviceArea,duty})
+  const design=sectorDetails[sector]
   const layoutAssets={...assets,assistant:ticoContext(ctx,Boolean(vetSpace)),
-    styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[])],
+    styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[]),'/assets/sector-design.css?v=1'],
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const home=vetSpace?vetRoot:company?root+functionHome(company):base+(user.superadmin?'/admin':'/espacos')
   const subscription=company?.role==='owner'&&!ctx.demo?navItem('Assinatura','wallet',root+'/assinatura',ctx):''
+  const reports=operational&&!ctx.subscriptionLocked&&(duty!=='veterinary'||clinical)?navItem('Relatórios','trend',root+'/relatorios',ctx):''
   const nav = ctx.subscriptionLocked
     ? (subscription||navItem('Meus espaços','building',base+'/espacos',ctx))
     : company?.role === 'tutor'
@@ -192,15 +196,16 @@ export function shell(ctx, title, content, assets) {
       : user.superadmin
         ? `<div class="nav-group"><span class="group-label">PLATAFORMA</span>${navItem('Empresas','building',base+'/admin',ctx)}${!ctx.demo?navItem('Planos e pagamentos','wallet',base+'/admin/assinaturas',ctx):''}${navItem('Auditoria','shield',base+'/auditoria',ctx)}</div>`
         : navItem('Meus espaços','building',base+'/espacos',ctx)
-  return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace${operational?' tenant-workspace':''}${vetSpace?' veterinary-workspace':''}" ${company?`style="--tenant:${e(company.color)}"`:''}>
+  return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace${operational?' tenant-workspace':''}${vetSpace?' veterinary-workspace':''}" data-sector="${sector}" ${company?`style="--tenant:${e(company.color)}"`:''}>
     <header class="topbar"><div class="toolbar topbar-leading">
       <button class="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir menu" title="Abrir menu">
         <span class="nav-glyph" aria-hidden="true"><i></i><i></i><i></i></span><span class="nav-caption">Menu</span></button>
       <a class="brand topbar-brand" href="${e(home)}" aria-label="Orlevet, início">${brand}</a></div>
+    <div class="topbar-sector">${icon(design.icon)}<span>${e(design.label)}</span></div>
     <div class="toolbar topbar-tools">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria?aba=medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search aria-label="Buscar páginas">${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
     <aside class="sidebar" id="sidebar">
     <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(vetSpace?'activity':company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(vetSpace?'Área clínica':functionLabels[duty] || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
-    <nav aria-label="Menu principal">${nav}
+    <nav aria-label="Menu principal">${nav}${reports?`<div class="nav-group sector-report-link">${reports}</div>`:''}
       ${user.fiscal_lab&&!ctx.demo&&(!company||duty==='owner')?`<div class="nav-group">${navItem('Laboratório fiscal','file','/laboratorio-fiscal',ctx)}</div>`:''}</nav>
     <div class="sidebar-bottom">${vetSpace&&duty==='owner'?navItem('Painel da empresa','building',root+'/operacao',ctx):''}${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
       ${navItem('Ajuda','help',base+'/ajuda',ctx)}
@@ -235,17 +240,20 @@ export function login(ctx, { activation = false, error = '', invalid = false, em
 
 export function publicSite(ctx, profile, logo, { booking, catalog } = {}) {
   const name = e(profile.name)
+  const sector=publicSector(profile.kind)
+  const design=sectorDetails[sector]
   const services = profile.services.split('\n').map(s=>s.trim()).filter(Boolean)
   const digits = profile.phone.replace(/\D/g,'')
-  return layout(profile.name, `<div class="public-site ext-tenant-site" style="--tenant:${e(profile.color)}">
+  return layout(profile.name, `<div class="public-site ext-tenant-site" data-sector="${sector}" style="--tenant:${e(profile.color)}">
     <header>${logo?`<img src="${e(logo)}" alt="">`:icon('paw')}<strong>${name}</strong>${catalog?link('Loja',catalog,'cart'):''}${link('Área do tutor',booking||'/login','users')}</header>
     <section class="public-hero"><div><span>${e(profile.kind)}</span><h1>${e(profile.headline || profile.name)}</h1><p>${e(profile.description)}</p>
       <div class="ext-site-actions">${booking?link('Solicitar atendimento',booking,'calendar','primary'):''}
       ${digits?link('Ligar para a empresa','tel:+'+(digits.length<=11?'55':'')+digits,'arrow',booking?'secondary':'primary'):''}</div></div>
-      ${logo?`<div class="site-emblem"><img src="${e(logo)}" alt=""></div>`:'<img class="ext-site-hero-photo" src="/assets/operacao-veterinaria.webp" width="960" height="610" alt="" fetchpriority="high">'}</section>
+      <div class="tenant-hero-art"><img class="ext-site-hero-photo" src="/assets/${design.photo}" width="960" height="610" alt="" fetchpriority="high">
+      ${logo?`<div class="site-emblem"><img src="${e(logo)}" alt=""></div>`:''}</div></section>
     ${services.length?`<section class="public-section" id="servicos"><h2>Serviços</h2><div class="public-services">${services.map(s=>`<div class="card">${icon('check')}${e(s)}</div>`).join('')}</div></section>`:''}
     ${profile.address||profile.phone?`<section class="public-section" id="contato"><h2>Contato</h2><p>${e(profile.address)}</p><p>${e(profile.phone)}</p></section>`:''}
-    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true,styles:['/assets/extension.css?v=1'],assistant:{
+    <footer>${name} <span>Site gerenciado com Orlevet</span></footer></div>`,{publicPage:true,styles:['/assets/extension.css?v=1','/assets/sector-design.css?v=1'],assistant:{
       kind:'site',company:profile.name,services:Boolean(services.length),contact:Boolean(profile.address||profile.phone)
     }})
 }

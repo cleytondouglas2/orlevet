@@ -1,3 +1,4 @@
+import { breedField, breedScript } from './pet-breeds.js'
 import { all, audit, insertId, one, transaction } from './db.js'
 import { careRoot, displayTime, once } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
@@ -107,12 +108,12 @@ export async function newPatientPage(ctx,species,{form,message}={}) {
   const identity=`<div class="anam-fields">${field('Nome do paciente','name',{value:form?.get('name'),max:90,required:true})}
     ${field('Tutor','client',{value:form?.get('client'),choices:tutors.map(t=>[t.id,t.name]),required:true})}
     ${field('Espécie','species',{value:form?.get('species'),choices:species.map(item=>[item,item]),required:true})}
-    ${field('Raça','breed',{value:form?.get('breed'),max:70})}${field('Data de nascimento','birth_date',{value:form?.get('birth_date'),type:'date'})}</div>`
+    ${breedField(form?.get('breed'))}${field('Data de nascimento','birth_date',{value:form?.get('birth_date'),type:'date'})}</div>`
   return shell(ctx,'Novo paciente',`<div class="anam-page">${headline('Novo paciente','Preencha o cadastro e a anamnese inicial.',link('Voltar a Pacientes',list,'chevron'))}${flash(message,'bad')}
     ${tutors.length?startForm(ctx,list,`<input type="hidden" name="anamnese_no_cadastro" value="1">${card('Identificação',identity+petPhotoField())}
       ${questionnaire(form&&submitted(form))}${actions(list,'Salvar paciente e anamnese')}`):
       card('Responsável pelo paciente',empty('users','Cadastre um tutor primeiro','O paciente precisa estar vinculado ao responsável.')+link('Cadastrar tutor',root+'/tutores','plus','primary'))}</div>`,
-    {...assets,styles:[...assets.styles,photoStyle],scripts:[photoScript]})
+    {...assets,styles:[...assets.styles,photoStyle],scripts:['/assets/pet-breed-catalog.js',breedScript,photoScript]})
 }
 
 function responseDetails(record) {

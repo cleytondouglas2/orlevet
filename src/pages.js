@@ -1,3 +1,4 @@
+import { breedField, breedScript } from './pet-breeds.js'
 import { pixServer } from './argus-pay.js'
 import { clinicalModule, localDate, plans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { all, one } from './db.js'
@@ -169,14 +170,14 @@ export async function pets(ctx, message='', selected) {
     ${selected?card('Editar paciente',`<form class="stack" method="post" action="${root}/pacientes/${selected.id}">
       ${csrf(ctx)}${field('Nome','name',{required:true,max:90,value:selected.name})}
       ${field('Espécie','species',{required:true,choices:choices(species),value:selected.species})}
-      ${field('Raça','breed',{max:70,value:selected.breed})}${field('Data de nascimento','birth_date',{type:'date',value:selected.birth_date})}
+      ${breedField(selected.breed)}${field('Data de nascimento','birth_date',{type:'date',value:selected.birth_date})}
       ${petPhotoField(selected.has_photo?root+'/pacientes/'+selected.id+'/foto':'')}
       ${selected.has_photo?'<label class="check-field"><input type="checkbox" name="remover_foto" value="1"> Remover foto atual</label>':''}
       <div class="inline">${link('Cancelar',root+'/pacientes','x')}${button('Salvar paciente','check')}</div></form>`):''}</div>
     ${selected && company.role==='owner' && tutors.length>1?card('Transferir responsabilidade',`<form class="stack" method="post" action="${root}/pacientes/${selected.id}/transferir">
       ${csrf(ctx)}${field('Novo tutor','client',{required:true,choices:tutors.filter(t=>t.id!==selected.client_id).map(t=>[t.id,t.name])})}
       ${field('Motivo ou referência ao documento','reason',{required:true,max:500,multiline:true})}
-      ${button('Registrar transferência','arrow')}</form>`):''}`,selected?{styles:[photoStyle],scripts:[photoScript]}:undefined)
+      ${button('Registrar transferência','arrow')}</form>`):''}`,selected?{styles:[photoStyle],scripts:['/assets/pet-breed-catalog.js',breedScript,photoScript]}:undefined)
 }
 
 export const transitions = {

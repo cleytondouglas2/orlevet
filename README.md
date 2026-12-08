@@ -58,3 +58,9 @@ Em **Central veterinária → Receitas e termos**, busque o paciente pelo nome o
 O médico-veterinário pode emitir o PDF assinado com seu e-CPF A1 (PFX/P12 com a cadeia), após o CPF do titular ser vinculado ao CRMV em **Equipe e acessos**. Use **Abrir e imprimir PDF** para consultar ou imprimir. Para verificar criptograficamente a assinatura, use o arquivo PDF original. A Orlevet conserva a via emitida e os dados da emissão, inclusive quando um documento é cancelado.
 
 O tutor vinculado encontra as receitas e os termos no portal. Para termos que aguardam resposta, ele registra sua decisão com a senha da conta. O comprovante inclui autoria, data e hora, decisão e o hash do PDF original. Se houver assinatura manuscrita presencial, use o espaço de decisão na via impressa e preserve essa via no prontuário físico. As versões assinadas continuam vinculadas ao tutor identificado na emissão.
+
+### Relatórios e cadastro de raças
+
+A área **Relatórios** reúne 28 visões operacionais. O catálogo é filtrado pela função e pelo plano da empresa. É possível definir período, busca, agrupamento, medida e colunas e baixar CSV, Excel ou PDF. As visualizações salvas ficam no navegador, vinculadas à empresa e ao usuário. O texto da busca fica de fora. A exportação inclui até 2.000 registros por recorte. Para períodos maiores, divida o intervalo ou refine a busca.
+
+O seletor de raça combina os catálogos da [CBKC](https://cbkc.org/racas), [FCI](https://www.fci.be/en/nomenclature/), [FIFe](https://fifeweb.org/cats/breeds/) e [CFA](https://cfa.org/breeds/). A lista equina inclui nomes da [lista de raças de cavalos da Wikipédia](https://en.wikipedia.org/wiki/List_of_horse_breeds) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) e raças conhecidas no Brasil. Aves, roedores e répteis incluem tipos e variedades de criação. O cadastro também aceita nomes digitados e animais sem raça definida.

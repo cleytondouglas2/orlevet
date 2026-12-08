@@ -8,14 +8,14 @@ export const tenders={
 }
 export const approved=item=>item.decision==='approved'?item.discount_value:0
 export const lineTotal=item=>item.quantity*item.unit_price-approved(item)
-const assets={styles:['/assets/pdv.css?v=4'],scripts:['/assets/pdv.js?v=4']}
+const assets={styles:['/assets/pdv.css?v=5','/assets/sector-design.css?v=1'],scripts:['/assets/pdv.js?v=4']}
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`
 const actionForm=(ctx,url,action,content,attrs='')=>`<form method="post" action="${e(url)}" ${attrs}>${csrf(ctx)}${hidden('action',action)}${content}</form>`
 
 function salesFrame(ctx,pdvName,content,root,cart) {
   const {user,company}=ctx
   return layout(pdvName,`<a href="#pdv-main" class="skip">Ir para o caixa</a>
-    <div class="pos" style="--pos-brand:${e(company.color)}">
+    <div class="pos" data-sector="retail" style="--pos-brand:${e(company.color)}">
       <header class="pos-header"><div class="pos-identity">
         <span class="pos-mark">${company.logo?`<img src="${e(root)}/logo" alt="">`:icon('cart')}</span>
         <div><h1>${e(pdvName)}</h1><p>${e(company.name)}</p></div>

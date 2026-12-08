@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { all, one } from './db.js'
 import { dateKey } from './care.js'
 import { allowsDutyService, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
-import { retailModule } from './plans.js'
+import { listPlans, plans, price, retailModule, trialDays } from './plans.js'
 import { medicationCounts } from './veterinary.js'
 import { partnerCopilot } from './partner.js'
 import { TicoRuntimeError } from './tico-runtime.js'
@@ -30,6 +30,7 @@ const helpFacts=[
   [/\bcaixa\b|pdv|vend/,'No varejo, o PDV exige caixa aberto por um operador autorizado. F2 busca, F4 abre o pagamento e F7 abre o controle de caixa.'],
   [/plantao|prontuar|carteir|vacin|internac|exame/,'Os registros clínicos ficam na Central veterinária. A carteira de vacinação pode ser compartilhada com o tutor. O prontuário requer acesso clínico.'],
   [/whatsapp/,'Em Recepção no WhatsApp, o proprietário configura a conta oficial da Meta, e a recepção acompanha confirmações e remarcações. A integração exige credenciais e consentimento.'],
+  [/relat[oó]ri|exporta[rç]|excel/,'Em Relatórios, escolha o assunto, o período, o agrupamento e as colunas. É possível baixar Excel, CSV e PDF ou imprimir. Os resultados respeitam a função da pessoa.'],
   [/estoqu|compra|lote|mercador|produto/,'Estoque registra produtos, lotes e validades. O Portal do Parceiro organiza os pedidos de reposição. Entradas por NF-e faz a conferência fiscal.']
 ]
 
@@ -68,7 +69,14 @@ function scopedIntent(question,history) {
 
 async function trustedReadout(ctx,q) {
   const {company,db,user}=ctx
-  if (!company) return null
+  if (!company) {
+    if (/\b(precos?|mensalidade|quanto custa|qual (?:e o )?valor)\b/.test(q)&&/plano|orlevet|assinatura|mensalidade/.test(q)) {
+      const rows=await listPlans(db)
+      return {text:rows.map(row=>plans[row.code].name+': '+price(row.price_cents)+' por mês').join('. ')+'.',
+        label:'Ver planos da Orlevet',url:'/#planos'}
+    }
+    return null
+  }
   const duty=functionOf(company)
   const root=ctx.base+'/empresa/'+company.slug
   const countIntent=/\bquant|resumo|\bhoje\b|\bamanha\b|\bontem\b|pendentes|em atraso|atrasad|\bmeus\b|\bminha\b/.test(q)
@@ -122,6 +130,7 @@ function assistanceMessages(ctx,question,history,intent,readout) {
   const guide=!restricted?helpFacts.find(([pattern])=>pattern.test(intent))?.[1]:''
   const persona='Você é Tico, o cachorrinho assistente da Orlevet. Responda só à última pergunta, em português brasileiro, com simpatia. Escreva até duas frases curtas. Se pedirem um texto, escreva o texto solicitado.'
   const profile=profileNotes[duty]||'A Orlevet é um sistema para clínicas e pet shops. A área pública só tem informações gerais.'
+  const publicGuide=company?'':`A Orlevet oferece ${trialDays} dias gratuitos. Depois o acesso fica pausado até o pagamento por Pix. O plano Clínica Veterinária tem agenda clínica, prontuário, vacinação, receitas, exames e internação. Pet Shop tem PDV, estoque, banho e tosa, hotel e creche. O plano Completo tem os dois módulos. Use apenas estes fatos e as orientações fornecidas para falar sobre a plataforma. Não invente funções, preços ou integrações.`
   const q=normalize(question)
   const followUp=/^(?:e\s|para |pra |amanha|hoje|ontem|essa |esse |entao )|\b(?:isso|aquilo|reescreva|resuma|explica melhor|mais curto|meu nome)\b/.test(q)
   const writing=/\b(?:mensagem|rascunho|escreva|redija)\b/.test(q)
@@ -130,7 +139,7 @@ function assistanceMessages(ctx,question,history,intent,readout) {
     {role:'user',content:'Apresente a consulta '+(readout.label?.toLowerCase()||'sobre permissões do perfil')+'.'}
   ]
   return [
-    {role:'system',content:[persona,guide&&!writing?profile:'',guide&&!writing?'Use esta orientação da Orlevet: '+guide:'',
+    {role:'system',content:[persona,writing?'':publicGuide,guide&&!writing?profile:'',guide&&!writing?'Use esta orientação da Orlevet: '+guide:'',
       writing?'Escreva uma mensagem que a equipe possa copiar. Exemplo de tom: “Oi! Passando pra te lembrar do atendimento. Se precisar de ajuda, é só falar com a gente.” Comece pela mensagem. Evite inventar nomes e horários.':''].filter(Boolean).join(' ')},
     ...(followUp?history.slice(-4):[]).map(turn=>({role:turn.role,content:turn.text})),
     {role:'user',content:question}

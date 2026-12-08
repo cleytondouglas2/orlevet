@@ -1,0 +1,82 @@
+[data-sector] { --sector-deep:#281c47; --sector-dark:#211937; --sector-strong:#663bb0; --sector-day:#5e35a0; --sector-night:#d0b5ff; --sector-wash:#eee4ff; --sector-highlight:#ad83ea; --sector-paper:#f8f3ff; }
+[data-sector="veterinary"] { --sector-deep:#103747; --sector-dark:#102934; --sector-strong:#126e79; --sector-day:#105e68; --sector-night:#9ce7e6; --sector-wash:#d7f3f1; --sector-highlight:#56c6be; --sector-paper:#eef9f8; }
+[data-sector="retail"] { --sector-deep:#4b2a1c; --sector-dark:#311f19; --sector-strong:#a33d22; --sector-day:#8e321d; --sector-night:#ffc0ac; --sector-wash:#ffe6d9; --sector-highlight:#f1a070; --sector-paper:#fff6ed; }
+[data-sector="grooming"] { --sector-deep:#4c214e; --sector-dark:#351a39; --sector-strong:#a33e79; --sector-day:#873061; --sector-night:#ffc4ed; --sector-wash:#f9e2f0; --sector-highlight:#e98cbe; --sector-paper:#fff3fa; }
+[data-sector="boarding"] { --sector-deep:#204832; --sector-dark:#173329; --sector-strong:#366a45; --sector-day:#305d38; --sector-night:#c0f0ba; --sector-wash:#e5f4d9; --sector-highlight:#9fc974; --sector-paper:#f4f8eb; }
+[data-sector="inventory"] { --sector-deep:#1c3866; --sector-dark:#172942; --sector-strong:#2d579b; --sector-day:#2c5291; --sector-night:#b7d3ff; --sector-wash:#e4efff; --sector-highlight:#7eaaf1; --sector-paper:#f2f7ff; }
+[data-sector="finance"] { --sector-deep:#554020; --sector-dark:#392b19; --sector-strong:#815322; --sector-day:#704917; --sector-night:#f6d39a; --sector-wash:#fbefd8; --sector-highlight:#dfb778; --sector-paper:#fbf7ed; }
+[data-sector="reception"] { --sector-deep:#472d64; --sector-dark:#312145; --sector-strong:#70479b; --sector-day:#5d3a86; --sector-night:#d9bdfb; --sector-wash:#f1e4ff; --sector-highlight:#c297ea; --sector-paper:#f8f2fd; }
+[data-sector="reports"] { --sector-deep:#302966; --sector-dark:#22203f; --sector-strong:#5142a0; --sector-day:#46398e; --sector-night:#cbc6ff; --sector-wash:#ece9ff; --sector-highlight:#aaa2fa; --sector-paper:#f5f3ff; }
+[data-sector="fiscal"] { --sector-deep:#2b4053; --sector-dark:#202f3c; --sector-strong:#3e5b72; --sector-day:#345166; --sector-night:#bdd8ee; --sector-wash:#e8eff5; --sector-highlight:#9dbdd6; --sector-paper:#f3f7fa; }
+[data-sector="tutor"] { --sector-deep:#533440; --sector-dark:#3b2732; --sector-strong:#9a4c69; --sector-day:#803853; --sector-night:#ffbfd5; --sector-wash:#fbe6ec; --sector-highlight:#e5a1b0; --sector-paper:#fff5f6; }
+[data-sector="settings"],[data-sector="admin"] { --sector-deep:#293a55; --sector-dark:#202a3e; --sector-strong:#465982; --sector-day:#3c4f79; --sector-night:#c5d4fa; --sector-wash:#e8edf9; --sector-highlight:#a3b6e3; --sector-paper:#f5f7fc; }
+[data-sector] { --sector-soft:var(--sector-wash); --sector-text:var(--sector-day); }
+[data-theme="dark"] [data-sector] { --sector-soft:color-mix(in srgb,var(--sector-deep) 64%,var(--surface)); --sector-text:var(--sector-night); }
+
+.workspace[data-sector] {
+  --brand:var(--sector-text); --brand-strong:var(--sector-strong); --soft:var(--sector-soft);
+  --ops-dark:var(--sector-dark); --ops-panel:color-mix(in srgb,var(--sector-deep) 67%,#fff 12%);
+  --ops-line:#ffffff27; --ops-dim:#e9e2f2; --ops-on-dark:#fff;
+}
+.workspace[data-sector] .workspace-main {
+  background:radial-gradient(ellipse 80% 24rem at 100% 0,var(--sector-paper),transparent),var(--background);
+}
+[data-theme="dark"] .workspace[data-sector] .workspace-main {
+  background:radial-gradient(ellipse 80% 24rem at 100% 0,var(--sector-soft),transparent),var(--background);
+}
+.workspace[data-sector] .topbar { border-bottom-color:color-mix(in srgb,var(--sector-highlight) 31%,var(--line)); }
+.topbar-sector { min-width:0; display:inline-flex; align-items:center; gap:.55rem; font-size:.85rem; font-weight:740; color:var(--sector-text); }
+.topbar-sector svg { width:17px; height:17px; flex:none; }
+.workspace[data-sector] .sidebar { background:linear-gradient(178deg,var(--sector-deep),var(--sector-dark) 64%); border-color:var(--ops-line); }
+.workspace[data-sector] .sidebar .sidebar-bottom { border-color:var(--ops-line); }
+.workspace[data-sector] .sidebar nav a.active { background:var(--sector-strong); color:#fff; }
+.workspace[data-sector] .sidebar nav a.active::after { background:var(--sector-night); }
+.workspace[data-sector] .sidebar .profile .avatar { background:var(--sector-strong); color:white; }
+.workspace[data-sector] .sidebar .sector-report-link { border-top:1px solid var(--ops-line); padding-top:.55rem; }
+.workspace[data-sector] .menu-toggle { color:var(--sector-text); background:var(--sector-soft); }
+.workspace[data-sector] .page-heading h1 { text-wrap:balance; font-size:clamp(1.65rem,3.5vw,2.75rem); }
+.workspace[data-sector] .section { box-shadow:0 6px 26px -21px var(--sector-highlight); }
+.workspace[data-sector] .button.primary:hover { background:color-mix(in srgb,var(--sector-strong) 80%,#000); }
+.workspace[data-sector] .section h2 { line-height:1.24; text-wrap:pretty; }
+.workspace[data-sector] .page-heading { row-gap:.75rem; }
+.workspace[data-sector] .breed-field { min-width:0; display:grid; align-content:start; gap:.3rem; }
+.breed-field small { color:var(--muted); line-height:1.4; }
+.breed-field details { color:var(--brand); }
+.breed-field summary { cursor:pointer; font-size:.8rem; width:fit-content; }
+.breed-field details select { max-width:100%; margin:.35rem 0; }
+.workspace[data-sector="veterinary"] .vet-hero { background:radial-gradient(ellipse at 80% 20%,#237688,var(--sector-deep) 58%,var(--sector-dark)); }
+.workspace[data-sector="veterinary"] .vet-hero :is(p,.vet-hero-tag) { color:#dafffb; }
+.workspace[data-sector="veterinary"] .vet-hero .button.primary { background:#d9f9ef; color:#153e42; }
+.workspace[data-sector="grooming"] .service-hero { background:linear-gradient(120deg,var(--sector-dark),#874378); }
+.workspace[data-sector="boarding"] .service-hero { background:linear-gradient(120deg,var(--sector-dark),#527349); }
+.workspace[data-sector="inventory"] .service-hero { background:linear-gradient(120deg,var(--sector-dark),#365c97); }
+.pos[data-sector="retail"] {
+  --pos-night:var(--sector-deep); --pos-primary:var(--sector-strong);
+  --pos-night-line:#a474603e; --brand:var(--sector-text); --soft:var(--sector-soft);
+  background:radial-gradient(ellipse 65% 29rem at 95% 0,var(--sector-paper),transparent),var(--background);
+}
+[data-theme="dark"] .pos[data-sector="retail"] { background:radial-gradient(ellipse 65% 29rem at 95% 0,var(--sector-soft),transparent),var(--background); }
+.pos[data-sector] .pos-header { border-bottom-color:color-mix(in srgb,var(--sector-highlight) 36%,var(--line)); }
+.pos[data-sector] .pos-launch-copy { background:linear-gradient(110deg,var(--sector-dark),var(--sector-deep)); color:#fff9ef; }
+.pos[data-sector] .pos-launch-copy p { color:#ffe0d0; }
+.pos[data-sector] .pos-launch-mark { background:var(--sector-strong); }
+.pos[data-sector] .pos-launch-tile { box-shadow:0 8px 22px -20px var(--sector-highlight); }
+.pos[data-sector] .tile-sale { border-top-color:var(--sector-highlight); background:var(--sector-soft); }
+.pos[data-sector] .pos-search:focus-within { border-color:var(--sector-strong); outline-color:var(--sector-highlight); }
+.pos[data-sector] .pos-launch-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); }
+@media(max-width:550px) {
+  .pos[data-sector] .pos-launch-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.ext-tenant-site[data-sector] { --tenant-tint:color-mix(in srgb,var(--tenant) 11%,var(--sector-paper)); }
+.ext-tenant-site[data-sector] .public-hero { background:var(--tenant-tint); color:var(--sector-deep); }
+.ext-tenant-site[data-sector] .public-hero>div:first-child { min-width:0; }
+.ext-tenant-site[data-sector] .tenant-hero-art { min-width:0; position:relative; width:100%; }
+.ext-tenant-site[data-sector] .tenant-hero-art>img { display:block; width:100%; height:auto; aspect-ratio:1.45; border-radius:1.25rem; object-fit:cover; }
+.ext-tenant-site[data-sector] .tenant-hero-art .site-emblem { position:absolute; inset:auto 1rem 1rem auto; width:clamp(4rem,12vw,7rem); height:clamp(4rem,12vw,7rem); min-height:0; border-radius:1rem; display:grid; place-items:center; background:#fff; }
+.ext-tenant-site[data-sector] .tenant-hero-art .site-emblem img { width:80%; height:80%; object-fit:contain; }
+@media(max-width:760px) {
+  .topbar-sector { display:none; }
+}
+@media(max-width:420px) {
+  .workspace[data-sector] .page-heading { flex-wrap:wrap; }
+}

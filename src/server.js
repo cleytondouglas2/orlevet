@@ -1,3 +1,4 @@
+import { reportsRoute } from './reports.js'
 import { createServer } from 'node:http'
 import { readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -67,6 +68,10 @@ const fixtureTypes = new Map([
   ['/assets/subscriptions.css','text/css; charset=utf-8'], ['/assets/subscriptions.js','text/javascript; charset=utf-8'],
   ['/assets/dog.jpg','image/jpeg'], ['/assets/icon.svg','image/svg+xml'],
   ['/assets/icon-192.png','image/png'], ['/assets/icon-512.png','image/png'],
+  ['/assets/orlevet-par-pet.webp','image/webp'], ['/assets/pet-breeds.js','text/javascript; charset=utf-8'],
+  ['/assets/sector-design.css','text/css; charset=utf-8'],
+  ['/assets/reports.css','text/css; charset=utf-8'], ['/assets/reports.js','text/javascript; charset=utf-8'],
+  ['/assets/landing.js','text/javascript; charset=utf-8'],
   ['/assets/landing.css','text/css; charset=utf-8'], ['/assets/orlevet-veterinaria.webp','image/webp'],
   ['/assets/orlevet-cuidado.webp','image/webp'],
   ['/assets/landing-display.woff2','font/woff2'], ['/assets/landing-body.woff2','font/woff2'],
@@ -99,6 +104,8 @@ const assets = new Map([...fixtureTypes].map(([path,type])=>[
 const jsqrDirectory=new URL('../node_modules/jsqr/',import.meta.url)
 const qrReader=readFileSync(new URL('dist/jsQR.js',jsqrDirectory),'utf8')
 const qrLicense=readFileSync(new URL('LICENSE',jsqrDirectory),'utf8')
+const breedCatalog=readFileSync(new URL('./catalog/breeds.json',import.meta.url),'utf8')
+assets.set('/assets/pet-breed-catalog.js',[`window.orlevetPetBreeds = ${breedCatalog.trim()};\n`,'text/javascript; charset=utf-8'])
 assets.set('/assets/jsqr.js',[`/* jsQR · Apache-2.0\n${qrLicense}\n*/\n${qrReader}`,'text/javascript; charset=utf-8'])
 const ticoAudioDir=new URL('../public/tico-audio/',import.meta.url)
 const ticoVoice=JSON.parse(readFileSync(new URL('./catalog/tico-voice.json',import.meta.url),'utf8'))
@@ -519,6 +526,12 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  if (method==='GET'&&path==='relatorios') {
+    const report=await reportsRoute(ctx,root+'/relatorios',errors)
+    if (report.file) return reply(ctx,200,report.file,report.type,
+      {'Content-Disposition':`attachment; filename="${report.filename}"`,'Cache-Control':'private, no-store'})
+    return html(ctx,report.html)
+  }
   const tico=method==='POST'&&path.match(/^tico\/(conversa|voz)$/)
   if (tico) {
     ctx.ticoServices=planServices
