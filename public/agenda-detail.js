@@ -1,5 +1,6 @@
 for(const block of document.querySelectorAll('[data-agenda-details]')){
   const cfg=JSON.parse(block.dataset.agendaDetails)
+  const retail=cfg.retail||{}
   const form=block.closest('form')
   const {service,pet,starts_at:date,appointment_item:item,appointment_custom:custom,return_origin:origin,visit_address:address}=form.elements
   const vet=form.elements.veterinarian, professional=form.elements.professional
@@ -20,12 +21,13 @@ for(const block of document.querySelectorAll('[data-agenda-details]')){
     if(previousService!==undefined&&(s!==previousService||previousPet!==pet.value)){item.value='';custom.value='';origin.value=''}
     previousService=s;previousPet=pet.value
     if(vet){
-      const applicable=!Object.hasOwn(cfg.retail,s)
+      const applicable=!Object.hasOwn(retail,s)&&s!=='Banho e tosa'&&s!=='Hospedagem'
       vet.disabled=!applicable
-      vet.closest('label').hidden=!applicable
+      const label=vet.closest('label')
+      if(label) label.hidden=!applicable
       professional.required=!applicable||!vet.value
     }
-    const list=cfg.retail[s]||cfg.pets[pet.value]?.[s]||cfg.options[s]
+    const list=retail[s]||cfg.pets[pet.value]?.[s]||cfg.options[s]
     const hasItems=Boolean(list)||s==='Vacinação'||s==='Cirurgia'
     display('items',hasItems);display('complaint',s==='Consulta');display('return',s==='Retorno');display('home',s==='Atendimento domiciliar')
     refresh(item,list||[])
@@ -43,10 +45,10 @@ for(const block of document.querySelectorAll('[data-agenda-details]')){
     block.querySelector('[data-agenda-return-info]').textContent=used>=cfg.limit?'Limite mensal atingido para este pet.':options.length?'Vincule a consulta concluída.':'Sem consulta elegível para este pet na data selecionada.'
     block.querySelector('[data-agenda-help]').textContent=hasItems&&!list?.length?'Se não houver opção cadastrada, informe o nome manualmente.':''
   }
-  block.hidden=false
-  form.elements.appointment_details.disabled=false
   for(const el of [service,pet,date,item]) el.addEventListener('change',open)
   vet?.addEventListener('change',open)
   custom.addEventListener('input',open)
   open()
+  block.hidden=false
+  form.elements.appointment_details.disabled=false
 }

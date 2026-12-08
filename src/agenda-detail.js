@@ -5,7 +5,7 @@ import {serviceTemplates} from './catalog/pet-items.js'
 import {vaccineOptions} from './catalog/pet-vaccines.js'
 import {button,csrf,e,field,link} from './view.js'
 
-export const agendaScript='/assets/agenda-detail.js?v=1'
+export const agendaScript='/assets/agenda-detail.js?v=2'
 export const sectors={'Banho e tosa':'grooming','Hospedagem':'boarding'}
 const exams=['Hemograma completo','Contagem de reticulócitos','Bioquímica sérica','Perfil renal','Perfil hepático','Glicemia','Frutosamina','Eletrólitos','Coagulograma','Gasometria','Urinálise','Relação proteína/creatinina urinária','Urocultura e antibiograma','Exame coproparasitológico','Pesquisa de Giardia','Citologia cutânea','Citologia auricular','Citologia aspirativa','Raspado de pele','Cultura bacteriana e antibiograma','Cultura fúngica','Histopatologia','Teste FIV/FeLV','PCR','Sorologia','Radiografia','Ultrassonografia abdominal','Ultrassonografia gestacional','Ecocardiograma','Eletrocardiograma','Aferição de pressão arterial','Tomografia computadorizada','Ressonância magnética','Endoscopia','Otoscopia','Teste lacrimal de Schirmer','Fluoresceína','Tonometria']
 const surgery=['Castração (orquiectomia)','Castração (ovariectomia)','Castração (ovariohisterectomia)','Cesariana','Cirurgia para piometra','Ressecção de massa cutânea','Biópsia cirúrgica','Mastectomia','Correção de hérnia','Gastropexia','Gastrotomia','Enterotomia','Ressecção intestinal','Esplenectomia','Cistotomia','Uretrostomia','Extração dentária','Enucleação','Correção de entrópio','Sutura de ferida','Drenagem de abscesso','Amputação de membro','Osteossíntese de fratura','Correção de luxação patelar','Cirurgia do ligamento cruzado cranial','Artrodese','Cirurgia de coluna','Cirurgia de tecidos moles — outra']
@@ -73,16 +73,16 @@ export async function agendaFields(ctx,patients,services,date){
   const returns=origins.length?await all(ctx.db,`SELECT pet_id,substr(starts_at,1,7) AS month,COUNT(*) AS n FROM appointments
     WHERE company_id=? AND service='Retorno' AND status IN ('Agendado','Em atendimento','Concluído') AND starts_at>=? AND starts_at<?
     GROUP BY pet_id,substr(starts_at,1,7)`,ctx.company.id,startOfMonth(daysFrom(date,-60)),range(daysFrom(date,90))[1]):[]
-  const cfg={returns,options:services.filter(s=>['Exame','Atendimento domiciliar'].includes(s)).reduce((acc,s)=>({...acc,[s]:clinicalChoices(s).map(choice)}),retail),
+  const cfg={returns,retail,options:services.filter(s=>['Exame','Atendimento domiciliar'].includes(s)).reduce((acc,s)=>({...acc,[s]:clinicalChoices(s).map(choice)}),{}),
     pets:Object.fromEntries(patients.map(p=>[p.id,Object.fromEntries(services.filter(s=>['Vacinação','Cirurgia'].includes(s)).map(s=>[s,clinicalChoices(s,p).map(choice)]))])),
     origins,limit:origins.length?await returnLimit(ctx):1}
   return `<div data-agenda-details="${e(JSON.stringify(cfg))}" hidden>
     <input type="hidden" name="appointment_details" value="1" disabled>
-    <section data-agenda-items>${field('Opção do serviço','appointment_item',{choices:[]})}
+    <section data-agenda-items hidden>${field('Opção do serviço','appointment_item',{choices:[]})}
       ${field('Outro item (se não estiver na lista)','appointment_custom',{max:120})}</section>
-    <section data-agenda-complaint>${field('Queixa principal','complaint',{max:600,multiline:true})}</section>
-    <section data-agenda-return>${field('Consulta de origem','return_origin',{choices:[]})}<p data-agenda-return-info></p></section>
-    <section data-agenda-home>${field('Endereço da visita','visit_address',{max:320,multiline:true})}</section>
+    <section data-agenda-complaint hidden>${field('Queixa principal','complaint',{max:600,multiline:true})}</section>
+    <section data-agenda-return hidden>${field('Consulta de origem','return_origin',{choices:[]})}<p data-agenda-return-info></p></section>
+    <section data-agenda-home hidden>${field('Endereço da visita','visit_address',{max:320,multiline:true})}</section>
     <p data-agenda-help role="status"></p></div>`
 }
 export function returnConfig(ctx,root,limit){
