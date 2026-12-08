@@ -166,17 +166,23 @@
       audioStatus.textContent=text
       audioStatus.hidden=false
     }
-    function playReplyAudio(url,request) {
+    function playReplyAudio(url,request,text) {
       const retry='Toque em Ouvir resposta na mensagem para reproduzir.'
       audioStatus.hidden=true
-      audio.onerror=()=>reportAudio(request,retry)
+      const fallback=()=>{
+        if (request===audioRequest&&voice&&!speech&&!speakOnDevice(text,request)) reportAudio(request,retry)
+      }
+      audio.onerror=fallback
       if (audio.getAttribute('src')!==url||audio.error) audio.src=url
       else audio.currentTime=0
-      audio.play().catch(()=>reportAudio(request,retry))
+      audio.play().catch(fallback)
+    }
+    function localVoices() {
+      return (window.speechSynthesis?.getVoices()||[]).filter(candidate=>candidate.localService&&/^pt[-_]br$/i.test(candidate.lang))
     }
     function speakOnDevice(text,request) {
       if (!window.speechSynthesis||!window.SpeechSynthesisUtterance) return false
-      const voices=window.speechSynthesis.getVoices().filter(candidate=>candidate.localService&&/^pt[-_]br$/i.test(candidate.lang))
+      const voices=localVoices()
       if (!voices.length) return false
       const phrase=new SpeechSynthesisUtterance(text)
       phrase.voice=voices.find(candidate=>candidate.default)||voices[0]
@@ -190,10 +196,10 @@
         speech=null
         reportAudio(request,'Não consegui reproduzir esta fala. Toque em Ouvir resposta para tentar de novo.')
       }
-      window.speechSynthesis.speak(phrase)
-      return true
+      try { window.speechSynthesis.speak(phrase);return true }
+      catch { speech=null;return false }
     }
-    async function speak(reply) {
+    async function speak(reply,manual=false) {
       stopAudio()
       if (!voice||!reply) return
       const request=audioRequest
@@ -202,10 +208,17 @@
         if (reply.clip) playClip(reply.clip,request)
         return
       }
-      if (cachedAudio?.token===reply.token) return playReplyAudio(cachedAudio.url,request)
+      if (cachedAudio?.token===reply.token) return playReplyAudio(cachedAudio.url,request,reply.text)
+      // A direct tap can play a local voice even on browsers that block autoplay.
+      if (manual&&reply.useDeviceVoice&&speakOnDevice(reply.text,request)) return
       const controller=new AbortController()
       pendingAudio=controller
-      reportAudio(request,'Tico está preparando a voz…')
+      let timedOut=false
+      const showStatus=setTimeout(()=>reportAudio(request,'Tico está preparando a voz…'),350)
+      const timeout=setTimeout(()=>{
+        timedOut=true
+        controller.abort()
+      },localVoices().length?2400:5600)
       try {
         const response=await post('voz',{token:reply.token},controller.signal)
         if (!response.ok||response.redirected||!response.headers.get('content-type')?.startsWith('audio/wav')) throw new Error()
@@ -213,13 +226,16 @@
         if (controller.signal.aborted||request!==audioRequest) return
         if (cachedAudio) URL.revokeObjectURL(cachedAudio.url)
         cachedAudio={token:reply.token,url:URL.createObjectURL(file)}
-        playReplyAudio(cachedAudio.url,request)
+        playReplyAudio(cachedAudio.url,request,reply.text)
       } catch {
-        if (!controller.signal.aborted&&request===audioRequest) {
+        if ((!controller.signal.aborted||timedOut)&&request===audioRequest) {
+          reply.useDeviceVoice=true
           if (speakOnDevice(reply.text,request)) audioStatus.hidden=true
           else reportAudio(request,'Áudio indisponível no momento. Use Ouvir resposta para tentar de novo.')
         }
       } finally {
+        clearTimeout(showStatus)
+        clearTimeout(timeout)
         if (pendingAudio===controller) pendingAudio=null
       }
     }
@@ -231,7 +247,7 @@
         listen.type='button'
         listen.className='tico-next'
         listen.textContent='Ouvir resposta'
-        listen.addEventListener('click',()=>{setVoice(true);speak(reply)})
+        listen.addEventListener('click',()=>{setVoice(true);speak(reply,true)})
         bubble.append(listen)
         log.scrollTop=log.scrollHeight
       }
@@ -254,11 +270,12 @@
       log.scrollTop=log.scrollHeight
       return bubble
     }
-    async function respond(question,selected) {
+    async function respond(question,selected,retryBubble) {
       pendingAnswer?.abort()
       pendingAnswer=null
       thinking.hidden=true
-      message(question,false)
+      retryBubble?.remove()
+      if (!retryBubble) message(question,false)
       const normalized=question.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       const command=normalized.replace(/\b(?:tico|por favor|para mim|pra mim)\b/g,'').replace(/^[\s,!?.]+|[\s,!?.]+$/g,'')
       const trick=!selected&&[
@@ -294,14 +311,30 @@
         pendingAnswer=controller
         thinking.hidden=false
         stopAudio()
+        audioStatus.hidden=true
+        let timedOut=false
+        const timeout=setTimeout(()=>{
+          timedOut=true
+          controller.abort()
+        },19000)
+        const retry=text=>{
+          const bubble=message(text)
+          const button=document.createElement('button')
+          button.type='button'
+          button.className='tico-next'
+          button.textContent='Tentar novamente'
+          button.addEventListener('click',()=>respond(question,null,bubble))
+          bubble.append(button)
+          log.scrollTop=log.scrollHeight
+        }
         try {
           const response=await post('conversa',{q:question,history:JSON.stringify(history)},controller.signal)
           if (response.redirected||!response.headers.get('content-type')?.includes('application/json')) throw new Error()
           const result=await response.json()
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted) {if (timedOut) throw controller.signal.reason;return}
           poseFrame('sit')
           if (!response.ok) {
-            answer({text:result.error||lines['live-error']})
+            retry(result.error||lines['live-error'])
             return
           }
           if (typeof result.text!=='string'||typeof result.token!=='string') throw new Error()
@@ -309,8 +342,9 @@
           if (history.length>8) history.splice(0,2)
           answer({text:result.text,token:result.token},result.url,result.label)
         } catch {
-          if (!controller.signal.aborted) answer({clip:'live-error',text:lines['live-error']})
+          if (pendingAnswer===controller&&(!controller.signal.aborted||timedOut)) retry(lines['live-error'])
         } finally {
+          clearTimeout(timeout)
           if (pendingAnswer===controller) {
             pendingAnswer=null
             thinking.hidden=true
@@ -373,7 +407,7 @@
     chat.addEventListener('keydown',event=>{if (event.key==='Escape'){event.stopPropagation();closeChat()}})
     voiceControl.addEventListener('click',()=>{
       setVoice(!voice)
-      if (voice) speak(lastReply)
+      if (voice) speak(lastReply,true)
     })
     document.addEventListener('tico:perguntar',event=>{
       const question=String(event.detail||'').trim().slice(0,450)

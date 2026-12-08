@@ -66,12 +66,18 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
   function schedule(work,signal) {
     if (jobs>=3) throw new TicoRuntimeError(503,'Au! Tô respondendo outras conversas agora. Tenta de novo em instantes.')
     jobs+=1
-    const operation=tail.then(()=>{
-      signal?.throwIfAborted()
-      return work()
+    let abort
+    const cancelled=new Promise((_,reject)=>{
+      abort=()=>reject(signal.reason)
+      signal.addEventListener('abort',abort,{once:true})
+      if (signal.aborted) abort()
     })
-    tail=operation.catch(()=>{}).finally(()=>{jobs-=1})
-    return operation
+    const operation=tail.then(()=>{
+      signal.throwIfAborted()
+      return work()
+    }).finally(()=>{jobs-=1})
+    tail=operation.catch(()=>{})
+    return Promise.race([operation,cancelled]).finally(()=>signal.removeEventListener('abort',abort))
   }
 
   async function generate(messages,signal) {
@@ -101,7 +107,7 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
         await delay(120,undefined,{signal})
       }
       const model=await fetch(origin+'/v1/chat/completions',{method:'POST',headers,signal,body:JSON.stringify({
-        messages,stream:false,temperature:0.35,top_p:0.88,max_tokens:92,repeat_penalty:1.12
+        messages,stream:false,temperature:0.35,top_p:0.88,max_tokens:75,repeat_penalty:1.12
       })})
       if (!model.ok) {
         await model.body?.cancel()
@@ -136,8 +142,12 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
         else chunks.push(chunk)
       })
       child.stdin.on('error',()=>{})
-      child.on('error',reject)
+      child.on('error',error=>{
+        // On cancellation, wait for close before another worker can start.
+        if (!signal.aborted||!child.pid) reject(error)
+      })
       child.once('close',status=>{
+        if (signal.aborted) return reject(signal.reason)
         if (status!==0||bytes<1024||bytes%2||bytes>1800000) return reject(ticoSilence())
         resolve(wav(Buffer.concat(chunks,bytes)))
       })
@@ -148,11 +158,14 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
 
   return {
     answer(messages,signal) {
-      const limit=AbortSignal.any([signal,AbortSignal.timeout(42000)])
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(16000)])
       return schedule(()=>generate(messages,limit),limit)
     },
     voice(text,signal) {
-      const limit=AbortSignal.any([signal,AbortSignal.timeout(58000)])
+      // Speech is optional. Keep it off the waiting line for new answers and cap
+      // concurrent workers because the free instance has limited memory.
+      if (jobs) throw ticoSilence()
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(5000)])
       return schedule(()=>synthesize(text,limit),limit)
     }
   }

@@ -1,7 +1,7 @@
 import { retailModule } from './plans.js'
 import { functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
 
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=5"><script defer src="/assets/tico-voice.js?v=2"></script><script defer src="/assets/tico.js?v=15"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=5"><script defer src="/assets/tico-voice.js?v=2"></script><script defer src="/assets/tico.js?v=16"></script>`
 
 export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {

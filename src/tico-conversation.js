@@ -12,7 +12,7 @@ const voiceTTL=15*minute
 const plain=value=>value.replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim()
 const normalize=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
 const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
-const unavailable='Au! A conversa com IA está indisponível agora. As opções abaixo abrem as áreas da Orlevet.'
+const unavailable='Au! Não consegui responder a esta pergunta agora. Toque em Tentar novamente.'
 const profileNotes={
   owner:'O proprietário administra módulos contratados e gerencia Equipe e acessos. Ajude com navegação, organização e uso.',
   reception:'A recepção usa Agenda, Solicitações de agenda, cadastro de tutores e, se houver varejo, PDV e caixa.',
@@ -122,22 +122,45 @@ async function trustedReadout(ctx,q) {
   return null
 }
 
-function assistanceMessages(ctx,question,history,intent,readout) {
+const writingIntent=q=>/\b(?:mensagem|rascunho|escreva|redija)\b/.test(q)
+const unrelatedToGuide=q=>writingIntent(q)||/\b(?:piada|historia|poema|conto|traduza)\b/.test(q)
+function guideFor(ctx,intent) {
+  const duty=ctx.company&&functionOf(ctx.company)
+  if (duty==='tutor'||(ctx.company&&serviceDepartment(ctx.company))||unrelatedToGuide(intent)) return ''
+  return helpFacts.find(([pattern])=>pattern.test(intent))?.[1]||''
+}
+
+function quickAnswer(ctx,question,intent) {
+  const q=normalize(question).replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim()
+  const direct=q.replace(/^(?:oi |ola )?tico /,'').replace(/ tico$/,'')
+  if (/^(?:qual (?:e )?(?:o )?(?:seu|teu) nome|como (?:voce|vc) se chama|como (?:e )?seu nome|quem e (?:voce|vc|o tico)|quem (?:e|eh) tico|quem (?:e|eh) voce)$/.test(direct)||/^(?:quem|como) (?:e|eh) (?:o )?tico$/.test(q))
+    return {text:'Au! Meu nome é Tico, o assistente da Orlevet.'}
+  if (ctx.company||unrelatedToGuide(q)) return null
+  if (/\b(?:nfs e|nfse|notas? (?:fisca(?:l|is) )?de servicos?)\b/.test(q))
+    return {text:'Para notas de serviço (NFS-e), use o emissor aplicável à empresa. A Central Fiscal da Orlevet emite NF-e e NFC-e para vendas de mercadorias.'}
+  if (/\b(?:notas? fisca(?:l|is)|nf e|nfe|nfc e|nfce)\b/.test(q)&&!/\b(?:erro|falha|rejei|cancel|xml|corrig|ajuste|devolu)/.test(q))
+    return {text:'Sim. A Orlevet emite NF-e e NFC-e para vendas de mercadorias nos planos Pet Shop e Completo, após a configuração fiscal da empresa.',label:'Ver planos',url:'/#planos'}
+  if (/\b(?:teste(?: gratuito| gratis)?|periodo de teste|7 dias)\b/.test(q)&&/^(?:como|quanto|tem|posso|qual|o que|e )/.test(q))
+    return {text:`Você pode testar a Orlevet por ${trialDays} dias sem cobrança automática. Depois, o acesso fica pausado até a confirmação do pagamento por Pix.`,label:'Testar grátis',url:'/cadastro'}
+  if (/^(?:como|qual|quais|tem|o que|e )/.test(q)&&/\bplano\b/.test(intent)&&!/\b(?:preco|precos|valor|quanto|mensalidade|pagamento|pix|assinatura|trocar|mudar|renovar)\b/.test(q)) {
+    const retail=/pet shop|petshop|loja|varejo/.test(q)
+    const clinical=/clinica|veterinari/.test(q)
+    const plan=retail&&clinical||/completo/.test(q)?plans.completo:retail?plans.petshop:clinical?plans.clinica:null
+    if (plan) return {text:plan.name+': '+plan.features.join('; ')+'.',label:'Ver planos',url:'/#planos'}
+  }
+  return null
+}
+
+function assistanceMessages(ctx,question,history,intent) {
   const company=ctx.company
   const duty=company&&functionOf(company)
-  const department=company&&serviceDepartment(company)
-  const restricted=duty==='tutor'||Boolean(department)
-  const guide=!restricted?helpFacts.find(([pattern])=>pattern.test(intent))?.[1]:''
+  const guide=guideFor(ctx,intent)
   const persona='Você é Tico, o cachorrinho assistente da Orlevet. Responda só à última pergunta, em português brasileiro, com simpatia. Escreva até duas frases curtas. Se pedirem um texto, escreva o texto solicitado.'
   const profile=profileNotes[duty]||'A Orlevet é um sistema para clínicas e pet shops. A área pública só tem informações gerais.'
-  const publicGuide=company?'':`A Orlevet oferece ${trialDays} dias gratuitos. Depois o acesso fica pausado até o pagamento por Pix. O plano Clínica Veterinária tem agenda clínica, prontuário, vacinação, receitas, exames e internação. Pet Shop tem PDV, estoque, banho e tosa, hotel e creche. O plano Completo tem os dois módulos. Use apenas estes fatos e as orientações fornecidas para falar sobre a plataforma. Não invente funções, preços ou integrações.`
+  const publicGuide=company?'':`A Orlevet oferece ${trialDays} dias gratuitos. Depois o acesso fica pausado até o pagamento por Pix. Clínica Veterinária: agenda, prontuário, vacinação, receitas, exames e internação. Pet Shop: PDV, estoque, banho e tosa, hotel e creche, emissão de NF-e e NFC-e para mercadorias após configuração fiscal. Completo: ambos os módulos. Não invente funções, preços ou integrações.`
   const q=normalize(question)
   const followUp=/^(?:e\s|para |pra |amanha|hoje|ontem|essa |esse |entao )|\b(?:isso|aquilo|reescreva|resuma|explica melhor|mais curto|meu nome)\b/.test(q)
-  const writing=/\b(?:mensagem|rascunho|escreva|redija)\b/.test(q)
-  if (readout) return [
-    {role:'system',content:'Você é Tico, assistente da Orlevet. Escreva em português brasileiro uma frase curta para apresentar os dados que serão mostrados ao usuário. Use somente o assunto dado. Não inclua números, resultados, previsões, nomes nem instruções clínicas.'},
-    {role:'user',content:'Apresente a consulta '+(readout.label?.toLowerCase()||'sobre permissões do perfil')+'.'}
-  ]
+  const writing=writingIntent(q)
   return [
     {role:'system',content:[persona,writing?'':publicGuide,guide&&!writing?profile:'',guide&&!writing?'Use esta orientação da Orlevet: '+guide:'',
       writing?'Escreva uma mensagem que a equipe possa copiar. Exemplo de tom: “Oi! Passando pra te lembrar do atendimento. Se precisar de ajuda, é só falar com a gente.” Comece pela mensagem. Evite inventar nomes e horários.':''].filter(Boolean).join(' ')},
@@ -157,6 +180,14 @@ function cleanAnswer(text) {
 export function ticoConversation(engine) {
   const tickets=new Map()
   const usage=new Map()
+  const audioCache=new Map()
+  let audioBytes=0
+
+  function removeAudio(token) {
+    const cached=audioCache.get(token)
+    if (cached) audioBytes-=cached.length
+    audioCache.delete(token)
+  }
 
   function budget(scope,type,limit) {
     const now=Date.now()
@@ -174,8 +205,12 @@ export function ticoConversation(engine) {
 
   function voiceRequest(scope,text) {
     const now=Date.now()
-    for (const [key,value] of tickets) if (value.expires<=now) tickets.delete(key)
-    if (tickets.size>=160) tickets.delete(tickets.keys().next().value)
+    for (const [key,value] of tickets) if (value.expires<=now) {tickets.delete(key);removeAudio(key)}
+    if (tickets.size>=160) {
+      const oldest=tickets.keys().next().value
+      tickets.delete(oldest)
+      removeAudio(oldest)
+    }
     const token=randomBytes(28).toString('base64url')
     tickets.set(token,{scope,text,expires:now+voiceTTL})
     return token
@@ -188,40 +223,45 @@ export function ticoConversation(engine) {
     res.once('close',stop)
     const scope=user?[ctx.base||'public',company?.id||0,user.id].join(':'):'visitor'
     try {
-      if (!engine) throw new TicoRuntimeError(503,unavailable)
       budget(user?scope:'network:'+(req.socket.remoteAddress||'local'),action,user?16:22)
       if (action==='voz') {
         const token=form.get('token')||''
         if (!/^[A-Za-z0-9_-]{38}$/.test(token)) bad('Identificador de áudio inválido.')
         const ticket=tickets.get(token)
         if (!ticket||ticket.expires<=Date.now()||ticket.scope!==scope) missing()
-        try { return {audio:await engine.voice(ticket.text,controller.signal)} }
-        catch (error) {
-          if (controller.signal.aborted||error instanceof TicoRuntimeError) throw error
+        try {
+          const cached=audioCache.get(token)
+          if (cached) return {audio:cached}
+          if (!engine) throw new Error()
+          const audio=await engine.voice(ticket.text,controller.signal)
+          if (audio.length<=1024*1024&&tickets.get(token)===ticket) {
+            removeAudio(token)
+            while (audioBytes+audio.length>3*1024*1024) removeAudio(audioCache.keys().next().value)
+            audioCache.set(token,audio)
+            audioBytes+=audio.length
+          }
+          return {audio}
+        } catch (error) {
+          if (controller.signal.aborted) throw error
           throw new TicoRuntimeError(503,'O áudio desta resposta está indisponível. Você pode tentar ouvir novamente.')
         }
       }
       const {question,history}=conversationHistory(form,bad)
       const intent=scopedIntent(question,history)
       const medical=medicalAnswer(normalize(question))
-      const readout=medical?null:await trustedReadout(ctx,intent)
-      let text=medical
+      const reply=medical?{text:medical}:quickAnswer(ctx,question,intent)||await trustedReadout(ctx,intent)
+      let text=reply?.text
       if (!text) {
         try {
-          const generated=cleanAnswer(await engine.answer(assistanceMessages(ctx,question,history,intent,readout),controller.signal))
-          if (readout) {
-            // Keep numbers and operational details authoritative even if the model improvises.
-            const greeting=/^au\b/i.test(generated)&&!/^au\b/i.test(readout.text)?'Au! ':''
-            text=greeting+readout.text
-          } else text=generated
-          if (!text) throw new TicoRuntimeError(503,unavailable)
+          if (!engine) throw new Error()
+          text=cleanAnswer(await engine.answer(assistanceMessages(ctx,question,history,intent),controller.signal))
+          if (!text) throw new Error()
         } catch (error) {
           if (controller.signal.aborted) throw error
-          if (!readout) throw error instanceof TicoRuntimeError?error:new TicoRuntimeError(503,unavailable)
-          text=readout.text
+          throw new TicoRuntimeError(503,unavailable)
         }
       }
-      return {json:{text,token:voiceRequest(scope,text),url:readout?.url,label:readout?.label}}
+      return {json:{text,token:voiceRequest(scope,text),url:reply?.url,label:reply?.label}}
     } finally {
       res.off('close',stop)
     }
