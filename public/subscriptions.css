@@ -150,3 +150,11 @@
 @media(max-width: 900px) {
   .marketing-header .header-inner { grid-template-columns: minmax(0,1fr) auto; padding-block: .5rem; gap: .5rem }
 }
+@media(max-width: 730px) {
+  .self-onboarding ~ .tico-shell, body:has(.subscription-page, .blocked-panel) > .tico-shell {
+    position: relative;
+    inset: auto;
+    width: max-content;
+    margin: .5rem .8rem .8rem auto;
+  }
+}

@@ -1196,7 +1196,8 @@ test('staff can save the initial patient anamnesis atomically and update it with
   assert.match((await get(path+'?versao='+original.id,staffSession)).text,/Pele sensível informada pelo tutor/)
 })
 
-test('public registration scopes modules and expires after seven days until the ArgusPay confirms the exact Pix',async ()=>{
+test('public registration scopes modules and expires after seven days until the ArgusPay confirms the exact Pix',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
   const landing=await get('/')
   assert.match(landing.text,/href="\/cadastro\?plano=clinica"/)
   const selection=await get('/cadastro?plano=clinica')
@@ -1207,7 +1208,7 @@ test('public registration scopes modules and expires after seven days until the 
   const registered=await post('/cadastro',values)
   assert.equal(registered.status,303,registered.text)
   const tenant=registered.response.headers.get('location')
-  const cookie=cookieOf(registered)
+  let cookie=cookieOf(registered)
   const row=await one(db,'SELECT s.* FROM platform_subscriptions s JOIN users u ON u.id=s.registered_by WHERE u.email=?',values.email)
   assert.ok(row.trial_ends_at>=clock+7*86400000&&row.trial_ends_at<=Date.now()+7*86400000)
   assert.equal((await one(db,'SELECT COUNT(*) AS count FROM pets WHERE company_id=?',row.company_id)).count,0)
@@ -1228,29 +1229,33 @@ test('public registration scopes modules and expires after seven days until the 
 
   const staffId=await insertId(db,"INSERT INTO users(name,email,password) VALUES ('Equipe','trial-staff@example.test',?)",await hashPassword(pass))
   await run(db,"INSERT INTO members VALUES (?,?,'staff')",row.company_id,staffId)
-  const staff=cookieOf(await post('/login',{email:'trial-staff@example.test',password:pass}))
+  let staff=cookieOf(await post('/login',{email:'trial-staff@example.test',password:pass}))
   assert.equal((await get(tenant,staff)).status,200)
-  await run(db,'UPDATE platform_subscriptions SET trial_ends_at=? WHERE company_id=?',Date.now()-1000,row.company_id)
+  t.mock.timers.tick(7*86400000+1000)
+  cookie=cookieOf(await post('/login',{email:values.email,password:pass}))
+  staff=cookieOf(await post('/login',{email:'trial-staff@example.test',password:pass}))
+  const superSession=cookieOf(await post('/login',{email:'admin@example.test',password:pass}))
+  const legacySession=cookieOf(await post('/login',{email:ownerA,password:pass}))
   assert.equal((await get(tenant+'/pacientes',cookie)).response.headers.get('location'),tenant+'/assinatura')
   assert.equal((await get(tenant+'/operacao/ao-vivo',staff)).status,403)
   assert.equal((await get(tenant+'/assinatura',staff)).status,403)
-  assert.equal((await get(a,aSession)).status,200)
+  assert.equal((await get(a,legacySession)).status,200)
 
   const config='/admin/assinaturas'
   const endpoint='https://arguspay.com.br'
   const key='test-argus-key'
   const secret='test-argus-secret'
-  assert.equal((await submit(config+'/gateway',{endpoint,api_key:key,api_secret:secret},adminSession,config)).status,303)
+  assert.equal((await submit(config+'/gateway',{endpoint,api_key:key,api_secret:secret},superSession,config)).status,303)
   const saved=await one(db,'SELECT credentials FROM platform_gateway_credentials ORDER BY id DESC LIMIT 1')
   assert.doesNotMatch(saved.credentials,/test-argus/)
-  assert.doesNotMatch((await get(config,adminSession)).text,/test-argus/)
+  assert.doesNotMatch((await get(config,superSession)).text,/test-argus/)
   const form=tenant+'/assinatura'
   const request={payer_name:'Responsável de Teste',payer_document:'529.982.247-25',amount:'1'}
   assert.equal((await post(form+'/pix',request,cookie)).status,403)
   temporaryArgusFailure=true
   assert.equal((await submit(form+'/pix',request,cookie,form)).status,303)
   assert.equal((await one(db,'SELECT status FROM platform_pix WHERE company_id=?',row.company_id)).status,'creating')
-  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  t.mock.timers.tick(15000)
   temporaryArgusFailure=false
   const retried=await Promise.all([
     submit(form+'/pix',{},cookie,form),submit(form+'/pix',{},cookie,form)
@@ -1265,20 +1270,20 @@ test('public registration scopes modules and expires after seven days until the 
   assert.match((await get(form,cookie)).text,/000201PIX-ORLEVET-TESTE/)
   assert.equal((await one(db,'SELECT payer FROM platform_pix WHERE company_id=?',row.company_id)).payer,null)
   // Rotate credentials after issuance. The open charge remains linked to its original merchant.
-  assert.equal((await submit(config+'/gateway',{endpoint,api_key:'rotated-test-key',api_secret:'rotated-test-secret'},adminSession,config)).status,303)
-  assert.equal((await submit(config+'/plano',{plan:'clinica',price:'85,90'},adminSession,config)).status,303)
-  assert.equal((await submit(config+'/plano',{plan:'clinica',price:'101,00'},adminSession,config)).status,400)
+  assert.equal((await submit(config+'/gateway',{endpoint,api_key:'rotated-test-key',api_secret:'rotated-test-secret'},superSession,config)).status,303)
+  assert.equal((await submit(config+'/plano',{plan:'clinica',price:'85,90'},superSession,config)).status,303)
+  assert.equal((await submit(config+'/plano',{plan:'clinica',price:'101,00'},superSession,config)).status,400)
   assert.match((await get('/divulgacao')).text,/85,90/)
-  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  t.mock.timers.tick(15000)
   assert.match((await submit(form+'/verificar',{},cookie,form)).response.headers.get('location'),/estado=aguarde/)
   assert.equal((await get(tenant,cookie)).status,303)
   paymentStatus='paid'
   wrongPaymentAmount=true
-  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  t.mock.timers.tick(15000)
   assert.match((await submit(form+'/verificar',{},cookie,form)).response.headers.get('location'),/estado=consulta/)
   assert.equal((await get(tenant,cookie)).status,303)
   wrongPaymentAmount=false
-  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  t.mock.timers.tick(15000)
   assert.match((await submit(form+'/verificar',{},cookie,form)).response.headers.get('location'),/estado=pago/)
   assert.equal(pixRequests.at(-1).headers['X-Argus-Key'],key)
   assert.equal(pixRequests.at(-1).method,'GET')
