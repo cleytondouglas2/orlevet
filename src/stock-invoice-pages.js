@@ -1,7 +1,7 @@
 import { all, one } from './db.js'
 import { button, chip, csrf, dataTable, e, empty, field, flash, icon, link } from './view.js'
 import { loadSettings } from './fiscal.js'
-import { reviewWindow, stockInvoice, stockInvoicePath } from './stock-invoices.js'
+import { compareStockInvoice, equivalentUnit, reviewWindow, stockInvoice, stockInvoicePath, stockPurchases } from './stock-invoices.js'
 import { fiscalHero, fiscalLayout, fiscalPanel } from './fiscal-layout.js'
 import { maxInvoiceBytes } from './sefaz-distribution.js'
 
@@ -56,7 +56,6 @@ export async function stockInvoicesPage(ctx,error) {
       }).join('')}</div>`):'')+fiscalPanel('Histórico de recebimentos','Consulte as últimas 25 entradas e baixe o XML oficial de cada nota.',registered))
 }
 
-const equivalentUnit=unit=>unit?.toUpperCase().trim().replace(/^UND?$/, 'UN')
 const expectedUnits=(item,product)=>{
   const units=Number(item.quantity), unit=equivalentUnit(item.unit)
   return Number.isInteger(units)&&(product?.unit?unit===equivalentUnit(product.unit):unit==='UN')?String(units):''
@@ -75,6 +74,8 @@ export async function stockInvoiceReview(ctx,id,errors,error) {
   const canonical=gtin=>gtin?.replace(/^0+/,'')
   const byGtin=new Map(products.filter(p=>p.gtin).map(p=>[canonical(p.gtin),p]))
   const bySku=new Map(products.map(p=>[p.sku,p]))
+  const purchases=!received&&!stale?await stockPurchases(ctx):[]
+  const comparisons=ctx.form&&!received&&!stale&&!error?new Map((await compareStockInvoice(ctx,invoice,errors)).map(item=>[item.index,item])):new Map()
   const allocations=new Map(received?JSON.parse(row.allocations).map(item=>[item.index,item]):[])
   const canConfirm=!received&&!stale&&products.length
   const items=`<ol class="fiscal-invoice-lines">${invoice.items.map(item=>{
@@ -84,13 +85,25 @@ export async function stockInvoiceReview(ctx,id,errors,error) {
     const unit=product?.profile?JSON.parse(product.profile).unidade_comercial:null
     const units=ctx.form?.get('units_'+item.index)??expectedUnits(item,{unit})
     const allocation=allocations.get(item.index)
+    const comparison=comparisons.get(item.index)
+    const matching=purchases.filter(order=>order.sku===selected&&(!order.supplier_cnpj||order.supplier_cnpj===invoice.issuerId))
+    const suggested=matching.length===1?matching[0].id:''
     return `<li><div class="fiscal-line-title"><div><small>Item ${item.index} · Cód. fornecedor ${e(item.sku)}</small><h3>${e(item.name)}</h3>
       <p>${e(quantity.format(Number(item.quantity)))} ${e(item.unit)} na NF-e · NCM ${e(item.ncm)} · CFOP ${e(item.cfop)}
-      ${item.gtin?' · GTIN '+e(item.gtin):''}</p></div>
+      ${item.gtin?' · GTIN '+e(item.gtin):''}${item.amount?' · Valor bruto '+e(currency.format(Number(item.amount))):''}</p></div>
       ${allocation?chip('+'+quantity.format(allocation.units)+' em estoque','green'):matched?chip('GTIN encontrado','violet'):''}</div>
-      ${allocation?`<p>SKU vinculado ${e(allocation.sku)}</p>`:canConfirm?`<div class="fiscal-line-fields">
+      ${item.lots?.length?`<ul>${item.lots.map(lot=>`<li>Lote ${e(lot.batch)} · ${e(quantity.format(Number(lot.units)))} ${e(item.unit)} · Vence ${e(lot.expires.split('-').reverse().join('/'))}</li>`).join('')}</ul>`:''}
+      ${comparison?`<p>${comparison.problems.length?chip('Divergência a resolver','rose'):chip('Conferido','green')}</p>
+      <ul>${[...comparison.problems,...comparison.differences].map(message=>'<li>'+e(message)+'</li>').join('')}</ul>`:''}
+      ${allocation?`<p>SKU vinculado ${e(allocation.sku)}${allocation.purchase?' · Pedido #'+allocation.purchase:''}</p>
+      ${[allocation.conversion,allocation.reason,allocation.batchNote].filter(Boolean).map(note=>'<p>'+e(note)+'</p>').join('')}`:canConfirm?`<div class="fiscal-line-fields">
         ${field('SKU no estoque','sku_'+item.index,{max:32,required:true,value:selected,list:'fiscal-inventory-products',placeholder:'Busque pelo código interno'})}
-        ${field('Unidades para dar entrada','units_'+item.index,{max:8,required:true,value:units,inputmode:'numeric'})}</div>`:''}</li>`
+        ${field('Contagem física em unidades de estoque','units_'+item.index,{max:8,required:true,value:units,inputmode:'numeric'})}
+        ${purchases.length?field('Pedido aprovado','purchase_'+item.index,{max:12,value:ctx.form?.get('purchase_'+item.index)??suggested,inputmode:'numeric',list:'stock-purchase-list'}):''}
+        ${field('Conversão de unidade, se necessário','conversion_'+item.index,{max:200,value:ctx.form?.get('conversion_'+item.index)})}
+        ${purchases.length?field('Justificativa se o valor bruto divergir','cost_note_'+item.index,{max:300,value:ctx.form?.get('cost_note_'+item.index)}):''}
+        ${item.lots?.length?field('Observação se a contagem de lotes divergir','batch_note_'+item.index,{max:220,value:ctx.form?.get('batch_note_'+item.index)}):''}
+      </div>`:''}</li>`
   }).join('')}</ol>`
   const actions=link('Voltar às entradas',root,'chevron')+(received?link('Baixar XML oficial',root+'/'+id+'/xml','file','primary'):'')
   const info=fiscalPanel('Dados conferidos','Informações obtidas do XML da SEFAZ.',`<dl class="fiscal-facts">
@@ -104,7 +117,10 @@ export async function stockInvoiceReview(ctx,id,errors,error) {
   const form=canConfirm?`<form method="post" action="${root}/${id}/confirmar" class="stack fiscal-receive">${csrf(ctx)}
     <input type="hidden" name="verified_at" value="${row.verified_at}">
     <datalist id="fiscal-inventory-products">${products.map(p=>`<option value="${e(p.sku)}" label="${e(p.name)}"></option>`).join('')}</datalist>
+    <datalist id="stock-purchase-list">${purchases.map(order=>`<option value="${order.id}" label="${e(order.sku+' · '+order.name+' · '+order.units+' un.'+
+      (order.expected_unit_cents!==null?' · '+currency.format(order.expected_unit_cents/100)+'/un.':'')+(order.supplier_cnpj?' · '+order.supplier_cnpj:''))}"></option>`).join('')}</datalist>
     ${items}
+    <button class="button secondary" formaction="${root}/${id}/conferir" formnovalidate>${icon('search')} Comparar nota, pedido e contagem</button>
     <div class="fiscal-confirm"><label class="check-field"><input type="checkbox" name="confirm_receipt" value="1" required>
       Conferi os produtos e as quantidades recebidas, incluindo conversões de caixas, pacotes ou unidades fracionadas.</label>
     ${button('Confirmar entrada no estoque','check')}</div></form>`:items
@@ -118,8 +134,8 @@ export async function stockInvoiceReview(ctx,id,errors,error) {
       received?'Recebimento concluído':'Conferência da mercadoria',actions,'box')+
     flash(ctx.url.searchParams.has('recebida')?'Entrada confirmada.':'')+
     (error?`<p class="fiscal-error" role="alert">${e(error)}</p>`:'')+message+info+
-    fiscalPanel('Mercadorias da nota',received?'Itens e quantidades lançados nesta entrada.':
-      'Vincule cada item a uma mercadoria e informe a quantidade na unidade usada pelo seu estoque.',
+    fiscalPanel('Conferência de compras',received?'Itens e quantidades lançados nesta entrada.':
+      'Vincule o pedido aprovado de cada mercadoria, compare com o XML oficial e informe a contagem física antes de receber.',
     (!received&&!stale?`<div class="fiscal-actions">${link('Cadastrar mercadoria em outra aba',root.replace(/\/notas$/,'')+'?acao=cadastrar#form-produto','plus')
       .replace('<a ', '<a target="_blank" rel="noopener" ')}</div>`:'')+form))
 }

@@ -32,7 +32,9 @@
 .tico-bubble.tico-user{align-self:flex-end;background:#f2f2f6;border-color:#e9e6ef;border-radius:9px 9px 3px 9px}
 .tico-bubble a{color:#503391;font-weight:750;text-decoration:underline;display:inline-block;margin-top:4px}
 .tico-topics{display:flex;gap:5px;padding:7px;overflow:auto;white-space:nowrap;border-top:1px solid #f2edf7}
-.tico-topics button{background:#fff;color:#543491;border:1px solid #ddd0ee;border-radius:17px;padding:4px 7px;font-size:.72rem}
+.tico-topics button,.tico-topics a,.tico-next{background:#fff;color:#543491;border:1px solid #ddd0ee;border-radius:17px;padding:4px 7px;font-size:.72rem}
+.tico-topics a{text-decoration:none;line-height:1.4}
+.tico-next{margin-top:5px}
 .tico-message{padding:7px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;border-top:1px solid #f1e9f8}
 .tico-audio-status{grid-column:1/-1;padding:3px 5px;color:#792b20;font-size:.74rem}
 .tico-message input {width:100%;min-width:0;min-height:35px;background:#fff;border:1px solid #d9cfe8;border-radius:7px;color:#251a37;padding:6px}

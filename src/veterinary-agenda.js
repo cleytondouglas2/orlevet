@@ -107,6 +107,7 @@ export async function veterinaryAgenda(ctx,day,scope,services) {
       <div class="vet-visit-info"><h3>${e(row.pet)}</h3><p>${e(row.service)} · ${e(row.species)} · ${e(row.tutor)}</p>
       <p>${e(row.assigned_name||row.professional)}${!row.veterinarian_id?' · Sem vínculo à agenda individual':''}</p>
       ${controls}</div><div class="vet-visit-end">${row.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(row.status)}
+      ${row.status==='Agendado'&&row.tutor_confirmed_at?chip('Tutor confirmou','green'):''}
       ${link('Abrir ficha',root+'/paciente/'+row.pet_id+'?consulta='+row.id,'arrow')}</div></article>`
   }).join('')
   let creation=''
@@ -167,8 +168,9 @@ export function veterinaryAgendaAction(ctx,id,action,errors) {
     if (active.includes(status)&&await one(db,`SELECT id FROM appointments WHERE company_id=? AND id<>? AND starts_at=?
       AND status IN ('Agendado','Em atendimento') AND (veterinarian_id=? OR LOWER(professional)=LOWER(?)) LIMIT 1`,
       company.id,id,starts,owner,professional)) conflict('Já existe um atendimento ativo para este profissional nesse horário.')
-    await run(db,`UPDATE appointments SET starts_at=?,professional=?,veterinarian_id=?,status=?,billing_ready=? WHERE company_id=? AND id=?`,
-      starts,professional,owner,status,Number(status==='Concluído'),company.id,id)
+    await run(db,`UPDATE appointments SET starts_at=?,professional=?,veterinarian_id=?,status=?,billing_ready=?,
+      tutor_confirmed_at=CASE WHEN starts_at<>? THEN NULL ELSE tutor_confirmed_at END WHERE company_id=? AND id=?`,
+      starts,professional,owner,status,Number(status==='Concluído'),starts,company.id,id)
     await run(db,`INSERT INTO veterinary_appointment_events(company_id,appointment_id,actor_id,kind,previous_at,starts_at,reason,created_at)
       VALUES (?,?,?,?,?,?,?,?)`,company.id,id,user.id,kind,item.starts_at,starts,reason,Date.now())
     await audit(db,company.id,user.id,action==='remarcar'?'Atendimento remarcado':action==='atribuir'?'Veterinário vinculado ao atendimento':'Atendimento: '+status,id)

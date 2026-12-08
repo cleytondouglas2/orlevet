@@ -1,0 +1,11 @@
+.workflow-columns,.workflow-option-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem;align-items:start;margin-block:1rem}
+.workflow-option-grid form,.workflow-summary,.workflow-task{border:1px solid var(--line);background:var(--surface);border-radius:1rem;padding:1rem;min-width:0}
+.workflow-summary,.workflow-task{margin-block:.75rem}
+.workflow-summary header,.workflow-task header{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.workflow-summary h3,.workflow-task h3{margin:0}
+.workflow-hint{font-size:.88rem;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.workflow-option-grid form span,.workflow-summary small,.workflow-task small{display:block}
+.workflow-status{display:flex;flex-wrap:wrap;gap:.5rem}
+.workflow-timeline{padding-inline-start:1.2rem;overflow-wrap:anywhere}
+.workflow-timeline li+li{margin-top:.45rem}
+@media(max-width:640px){.content .page-heading{flex-wrap:wrap}.content .page-heading>div,.content .page-heading>form{min-width:0;max-width:100%}.workflow-columns .button,.workflow-task .button{white-space:normal}}

@@ -1,7 +1,7 @@
 import { retailModule } from './plans.js'
 import { canOperateCash, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
 
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico-voice.js?v=1"></script><script defer src="/assets/tico.js?v=11"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=4"><script defer src="/assets/tico-voice.js?v=1"></script><script defer src="/assets/tico.js?v=12"></script>`
 
 export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {
@@ -12,12 +12,12 @@ export function ticoContext(ctx,veterinary=false) {
     const duty=functionOf(ctx.company)
     const department=serviceDepartment(ctx.company)
     const first=ctx.user.name.trim().split(/\s+/)[0]
-    if (department&&retailModule(ctx.company)) return {kind:'department',root,department,first}
+    if (department&&retailModule(ctx.company)) return {kind:'department',root,department,first,scheduleCsrf:ctx.user.csrf}
     if (ctx.company.role==='staff'&&!['reception','veterinary'].includes(duty)||duty==='veterinary'&&!isClinicalOperator(ctx.company)) {
       return {kind:'account',root:ctx.base,first}
     }
     return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,duty,
-      root,company:ctx.company.name,first,copilot:!veterinary&&canOperateCash(ctx.company),
+      root,company:ctx.company.name,first,copilot:!veterinary&&canOperateCash(ctx.company),scheduleCsrf:ctx.company.role!=='tutor'?ctx.user.csrf:undefined,
       retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:isClinicalOperator(ctx.company),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }
   if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}

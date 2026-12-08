@@ -105,11 +105,15 @@ function staffNavigation(ctx,root) {
   const item=(label,symbol,path='',active)=>navItem(label,symbol,root+path,ctx,active)
   if (department&&retailModule(company)) return `<div class="nav-group"><span class="group-label">MEU AMBIENTE</span>
     ${item(functionLabels[duty],department==='grooming'?'paw':'building',functionHome(company),ctx.url.pathname.startsWith(root+'/cuidados'))}
-    ${item('Agenda do setor','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}${item('Ler visita','barcode','/mobilidade')}</div>`
+    ${item('Agenda do setor','calendar','/agenda')}${item('Agendar com o Tico','spark','/parceiro/tico/agendar')}
+    ${item('Solicitações de agenda','clock','/solicitacoes')}${item('Ler visita','barcode','/mobilidade')}</div>`
   if (duty!=='reception') return ''
   return `<div class="nav-group"><span class="group-label">RECEPÇÃO</span>
     ${item('Visão da recepção','grid','',ctx.url.pathname===root||ctx.url.pathname===root+'/operacao')}
     ${item('Agenda','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}
+    ${item('Agendar com o Tico','spark','/parceiro/tico/agendar')}
+    ${ctx.demo?'':item('Recepção no WhatsApp','users','/whatsapp')}
+    ${item('Minhas tarefas','check','/automacoes')}
     ${item('Chegadas e chamadas','barcode','/mobilidade')}
     ${item('Encaixes e avisos','spark','/parceiro?aba=agenda',ctx.url.pathname===root+'/parceiro')}
     ${item('Pacientes','paw','/pacientes')}${item('Tutores','users','/tutores')}</div>
@@ -149,6 +153,9 @@ export function shell(ctx, title, content, assets) {
       ? `<div class="nav-group"><span class="group-label">CENTRAL VETERINÁRIA</span>
         ${navItem('Visão clínica','grid',vetRoot,ctx,section==='painel')}
         ${navItem('Ler visita','barcode',root+'/mobilidade',ctx)}
+        ${navItem('Agendar com o Tico','spark',root+'/parceiro/tico/agendar',ctx)}
+        ${navItem('Passagem de plantão','clock',vetRoot+'/plantao',ctx)}
+        ${navItem('Tarefas da equipe','check',root+'/automacoes',ctx)}
         ${duty==='veterinary'?navItem('Jornadas e encaminhamentos','shield',root+'/parceiro?aba=jornadas',ctx,path===root+'/parceiro'):
           navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
         ${veterinarySections.map(([key,label,symbol,url])=>navItem(label,symbol,root+url,ctx,section===key)).join('')}</div>`
@@ -161,6 +168,9 @@ export function shell(ctx, title, content, assets) {
         ${navItem('Visitas conectadas','barcode',root+'/mobilidade',ctx)}
         ${navItem('Agenda','calendar',root+'/agenda',ctx)}
         ${navItem('Solicitações de agenda','clock',root+'/solicitacoes',ctx)}
+        ${navItem('Agendar com o Tico','spark',root+'/parceiro/tico/agendar',ctx)}
+        ${ctx.demo?'':navItem('Recepção no WhatsApp','users',root+'/whatsapp',ctx)}
+        ${navItem('Automações e tarefas','check',root+'/automacoes',ctx)}
         ${navItem('Central de cuidados','activity',root+'/cuidados',ctx,serviceArea?false:undefined)}
         ${retail?navItem('Banho e tosa','paw',root+'/cuidados?area=grooming',ctx,serviceArea==='grooming')+
           navItem('Hotel e creche','building',root+'/cuidados?area=boarding',ctx,serviceArea==='boarding'):''}

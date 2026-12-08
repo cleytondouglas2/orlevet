@@ -151,6 +151,8 @@ export async function clients(ctx, {invite='', message='', selected} = {}) {
     ${field('Telefone','phone',{type:'tel',max:25,value:selected?.phone})}
     ${field('CPF ou CNPJ','document',{max:18,value:selected?.document})}
     <label class="check-field"><input type="checkbox" name="consent" value="1" ${selected?.consent?'checked':''}> Consentimento para comunicação registrado</label>
+    <label class="check-field"><input type="checkbox" name="whatsapp_consent" value="1" ${selected?.whatsapp_consent?'checked':''}> Autorizou confirmações, remarcações e convites pelo WhatsApp neste telefone</label>
+    <small>Ao trocar um telefone autorizado, confira a autorização para o novo número e registre-a depois de salvar.</small>
     ${button(selected?'Salvar tutor':'Cadastrar tutor',selected?'check':'plus')}</form>`)}</div>`)
 }
 export async function pets(ctx, message='', selected) {
@@ -250,7 +252,8 @@ export async function agenda(ctx, day, message='') {
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
     company.crmv&&!billing&&isClinicalVisit(a.service)?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
-    e(a.service),e(a.professional),a.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(a.status),
+    e(a.service),e(a.professional),a.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(a.status)+
+      (a.status==='Agendado'&&a.tutor_confirmed_at?chip('Tutor confirmou','green'):''),
     a.partner_hold_until?(department?'Aguardando tutor':link('Ver convite',root+'/parceiro?aba=agenda','clock')):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
     <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')

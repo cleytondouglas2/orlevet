@@ -214,6 +214,13 @@ export async function financeAction(ctx,action,errors) {
       }
       target=await insertId(db,`INSERT INTO partner_stock_tasks(company_id,product_id,case_id,units,kind,note,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?)`,id,product.id,caseId,units,caseId?'consumption':'purchase',value(form,'note',400),Date.now(),Date.now())
+      if (action==='pedido') {
+        const supplier=value(form,'supplier_cnpj',18).replace(/[.\/\s-]/g,'')
+        if (supplier&&!/^\d{14}$/.test(supplier)) bad('Informe os 14 dígitos do CNPJ do fornecedor.')
+        const price=value(form,'expected_unit',10)
+        if (supplier||price) await run(db,'UPDATE partner_stock_tasks SET supplier_cnpj=?,expected_unit_cents=? WHERE company_id=? AND id=?',
+          supplier||null,price?moneyNumber(price,errors,1):null,id,target)
+      }
     }
   }
   if (['aprovar-estoque','receber-estoque','cancelar-estoque'].includes(action)) {
@@ -227,6 +234,7 @@ export async function financeAction(ctx,action,errors) {
     if (incoming&&task.kind!=='purchase'||task.status!==(incoming?'approved':'pending')&&!(action==='cancelar-estoque'&&task.status==='approved')) {
       conflict('Esta operação já mudou de situação.')
     }
+    if (incoming&&(task.supplier_cnpj||task.expected_unit_cents!==null)) conflict('Receba este pedido pela conferência de NF-e no estoque.')
     if (action==='aprovar-estoque'&&task.kind==='purchase') status='approved'
     if (incoming||action==='aprovar-estoque'&&task.kind==='consumption') {
       const delta=incoming?task.units:-task.units

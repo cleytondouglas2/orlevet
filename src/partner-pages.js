@@ -135,16 +135,19 @@ async function stockPage(ctx) {
   const pickProduct=input('Mercadoria','product',{choices:productChoices(d.products)})
   const taskLabel={pending:'A revisar',approved:'Pedido aprovado',completed:'Concluído',cancelled:'Cancelado'}
   const taskRows=rows(d.tasks.filter(task=>owner||task.kind==='consumption'),t=>line(t.product+' · '+t.units+' un.',(t.kind==='purchase'?'Reposição':'Consumo em atendimento #'+t.case_id)+(t.note?' · '+t.note:''),
-    `<div class="partner-actions">${chip(taskLabel[t.status],t.status==='completed'?'green':'gray')}${!owner?'':t.status==='pending'?
+    `<div class="partner-actions">${chip(taskLabel[t.status],t.status==='completed'?'green':'gray')}${t.invoice_receipt_id?link('Ver entrada fiscal',careRoot(ctx)+'/estoque/notas/'+t.invoice_receipt_id,'file'):''}${!owner?'':t.status==='pending'?
       submit(ctx,'aprovar-estoque',t.kind==='purchase'?'Aprovar pedido':'Confirmar baixa',hidden('task',t.id)):
-      t.status==='approved'?submit(ctx,'receber-estoque','Registrar recebimento',hidden('task',t.id)):''}
+      t.status==='approved'?(ctx.demo?'':link('Conferir com NF-e',careRoot(ctx)+'/estoque/notas','file'))+
+        (!t.supplier_cnpj&&t.expected_unit_cents===null?submit(ctx,'receber-estoque','Receber sem NF-e',hidden('task',t.id)):''):''}
       ${owner&&['pending','approved'].includes(t.status)?submit(ctx,'cancelar-estoque','Cancelar',hidden('task',t.id),'x'):''}</div>`))
   return grid(panel('Consumo e pedidos',taskRows+(d.products.length&&visible.length?
     reveal('Lançar consumo de material',submit(ctx,'material','Registrar para baixa',input('Atendimento','case',{choices:optionList(visible,c=>c.pet+' · '+c.title+' #'+c.id)})+
       pickProduct+number('Unidades utilizadas','units',1,1)+field('Detalhes','note',{max:400}),'box')):'')),
   ...(owner?[panel('Reposição sugerida',rows(d.suggestions,p=>line(p.name,p.stock+' em estoque · '+p.demand+' saídas em 30 dias · '+p.incoming+' a receber',
     submit(ctx,'pedido','Preparar '+p.units+' un.',hidden('product',p.id)+hidden('units',p.units),'box')))+
-    (d.products.length?reveal('Criar pedido manual',submit(ctx,'pedido','Preparar pedido',pickProduct+number('Unidades','units',1,1)+field('Fornecedor ou observação','note',{max:400}),'box')):''),
+    (d.products.length?reveal('Criar pedido manual',submit(ctx,'pedido','Preparar pedido',pickProduct+number('Unidades','units',1,1)+
+      field('CNPJ do fornecedor','supplier_cnpj',{max:18,inputmode:'numeric'})+field('Custo bruto por unidade (R$)','expected_unit',{max:10,inputmode:'decimal'})+
+      field('Observação','note',{max:400}),'box')):''),
     'Estima 14 dias de cobertura pelo ritmo dos últimos 30 dias e desconta pedidos aprovados já visíveis na fila.'),
     panel('Lotes e vencimentos',rows(d.lots,l=>line(l.product,l.batch+' · '+l.units+' un. · vence '+displayDate(l.expires_on),
       chip(l.expires_on<localDay()?'Vencido':'A vencer',l.expires_on<localDay()?'rose':'amber')))+

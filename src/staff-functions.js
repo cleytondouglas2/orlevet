@@ -43,16 +43,16 @@ export function allowsCompanyRoute(company,path,area) {
   if (company.role!=='staff'||path===''||path==='logo') return true
   const code=functionOf(company)
   if (code==='reception') {
-    return ['operacao','operacao/ao-vivo','parceiro','mobilidade','agenda','solicitacoes','pacientes','tutores','pdv','vendas','pedidos'].some(prefix=>at(path,prefix))||
+    return ['operacao','operacao/ao-vivo','parceiro','mobilidade','agenda','solicitacoes','pacientes','tutores','pdv','vendas','pedidos','whatsapp','automacoes'].some(prefix=>at(path,prefix))||
       (company.reviewer_id&&at(path,'retaguarda'))||patientAdministrative.test(path)
   }
   if (code==='veterinary') {
     if (!isClinicalOperator(company)) return false
-    return ['veterinaria','prontuario','parceiro','mobilidade','cuidados/paciente'].some(prefix=>at(path,prefix))||
+    return ['veterinaria','prontuario','parceiro','mobilidade','cuidados/paciente','automacoes'].some(prefix=>at(path,prefix))||
       patientPhoto.test(path)||anamnesis.test(path)||path==='cuidados/abrir'||careCase.test(path)||
       (path==='cuidados'&&(!area||['hospital','lab'].includes(area)))
   }
-  return Boolean(retailModule(company)&&(at(path,'agenda')||at(path,'solicitacoes')||at(path,'mobilidade')||path==='cuidados/abrir'||careCase.test(path)||
+  return Boolean(retailModule(company)&&(at(path,'agenda')||at(path,'solicitacoes')||at(path,'mobilidade')||at(path,'parceiro/tico/agendar')||path==='cuidados/abrir'||careCase.test(path)||
     (path==='cuidados'&&(!area||area===serviceDepartment(company)))))
 }
 

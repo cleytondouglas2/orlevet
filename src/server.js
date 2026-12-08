@@ -49,6 +49,12 @@ import { answerDocument, documentsPath, issueDocument, issuedDocumentFile, print
 import { standardDocumentSigner } from './document-pdf.js'
 import { documentTemplates } from './document-templates.js'
 import { readPhoto } from './vaccine-label.js'
+import { appointmentAssistant } from './appointment-assistant.js'
+import { handoffRoute } from './hospital-handoffs.js'
+import { automationRoute } from './operation-rules.js'
+import { handleWhatsappWebhook, metaWhatsApp, phoneNumber } from './whatsapp.js'
+import { whatsappRoute } from './whatsapp-pages.js'
+import { startOperationalWorker } from './operational-worker.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -66,6 +72,7 @@ const fixtureTypes = new Map([
   ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/partner.css','text/css; charset=utf-8'], ['/assets/partner.js','text/javascript; charset=utf-8'],
+  ['/assets/workflows.css','text/css; charset=utf-8'], ['/assets/workflows.js','text/javascript; charset=utf-8'],
   ['/assets/team.js','text/javascript; charset=utf-8'],
   ['/assets/fieldwork.css','text/css; charset=utf-8'], ['/assets/fieldwork.js','text/javascript; charset=utf-8'],
   ['/assets/fieldwork-offline.js','application/javascript; charset=utf-8'],
@@ -147,6 +154,20 @@ function logoValue(form) {
   }
   return bytes
 }
+async function webhookBody(req) {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new RequestError(415,'Formato de notificação inválido.')
+  const chunks=[]
+  let size=0
+  for await (const chunk of req) {
+    size+=chunk.length
+    if (size>320000) {
+      req.resume()
+      throw new RequestError(413,'Notificação acima do limite permitido.')
+    }
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
 async function formBody(req) {
   if (!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) throw new RequestError(415,'Formato de formulário inválido.')
   const chunks = []
@@ -217,6 +238,9 @@ async function routes(ctx) {
     await one(db,'SELECT 1 FROM migrations LIMIT 1')
     return reply(ctx,200,'{"status":"ok"}','application/json')
   }
+  const webhook=!demo&&route.match(/^\/integracoes\/whatsapp\/([a-z0-9-]{1,100})$/)
+  if (webhook) return reply(ctx,200,await handleWhatsappWebhook(ctx,webhook[1],method==='POST'?await webhookBody(req):null,{missing,forbidden,bad,conflict,numeric}),
+    'text/plain; charset=utf-8')
   if (!base && (method==='GET'||method==='HEAD') && ticoAudio.has(route)) return replyAudio(ctx,ticoAudio.get(route))
   if (method==='GET' && !base && assets.has(route)) {
     const [file,type]=assets.get(route)
@@ -480,6 +504,16 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  const ticoAgenda=path.match(/^parceiro\/tico\/agendar(?:\/(buscar|confirmar))?$/)
+  if (ticoAgenda&&method===(ticoAgenda[1]?'POST':'GET')) {
+    const action={buscar:'preview',confirmar:'commit'}[ticoAgenda[1]]
+    if (action==='commit') await expireHolds(ctx)
+    return sendConnected(ctx,await appointmentAssistant(ctx,planServices,action,errors))
+  }
+  const automation=path.match(/^automacoes(?:\/(criar|desativar|concluir|atualizar))?$/)
+  if (automation&&method===(automation[1]?'POST':'GET')) return sendConnected(ctx,await automationRoute(ctx,automation[1],errors))
+  const whatsapp=path.match(/^whatsapp(?:\/(configurar|confirmar|sincronizar))?$/)
+  if (whatsapp&&method===(whatsapp[1]?'POST':'GET')) return sendConnected(ctx,await whatsappRoute(ctx,whatsapp[1],planServices,errors))
   if (path==='mobilidade'||path.startsWith('mobilidade/')) return sendConnected(ctx,await connectedRoute(ctx,path,{
     ...errors,limited:()=>{throw new RequestError(429,'Muitas tentativas. Aguarde antes de repetir.')}}))
   if (path==='parceiro'||path.startsWith('parceiro/')) {
@@ -500,6 +534,8 @@ async function companyRoutes(ctx,path) {
   }
   if (path==='veterinaria'||path.startsWith('veterinaria/')) {
     if (!company.crmv||role==='tutor') forbidden()
+    const shift=path.match(/^veterinaria\/plantao(?:\/(\d+)(?:\/(registrar|confirmar))?)?$/)
+    if (shift&&method===(shift[2]?'POST':'GET')) return sendConnected(ctx,await handoffRoute(ctx,shift[1]?numeric(shift[1]):null,shift[2],errors))
     if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors,planServices))
     if (method==='GET'&&path==='veterinaria/documentos') return html(ctx,await clinicDocuments(ctx,null,errors))
     if (method==='GET'&&path==='veterinaria/alertas') return html(ctx,await veterinaryAlerts(ctx))
@@ -769,7 +805,7 @@ async function companyRoutes(ctx,path) {
     })
     return redirect(ctx,root+'/equipe?salvo')
   }
-  const incoming=path.match(/^estoque\/notas(?:\/(validar|\d+)(?:\/(confirmar|xml))?)?$/)
+  const incoming=path.match(/^estoque\/notas(?:\/(validar|\d+)(?:\/(conferir|confirmar|xml))?)?$/)
   if (incoming) {
     if (role!=='owner'||ctx.demo) forbidden()
     const [,target,action]=incoming
@@ -790,6 +826,7 @@ async function companyRoutes(ctx,path) {
       if (!row?.received_at) missing()
       return reply(ctx,200,row.xml,'application/xml',{'Content-Disposition':`attachment; filename="NFe-${row.access_key}.xml"`})
     }
+    if (method==='POST'&&action==='conferir') return html(ctx,await stockInvoiceReview(ctx,receipt,errors))
     if (method==='POST'&&action==='confirmar') {
       try { await receiveStockInvoice(ctx,receipt,errors) }
       catch (error) {
@@ -943,19 +980,23 @@ async function companyRoutes(ctx,path) {
     const doc=value(form,'document',18).replace(/[.\-/\s]/g,'')
     if (doc && !/^(\d{11}|\d{14})$/.test(doc)) bad('Informe um CPF ou CNPJ com o número de dígitos correspondente.')
     const email=emailValue(form,false)
-    const fields=[value(form,'name',90,true),email,value(form,'phone',25),doc,Number(form.get('consent')==='1')]
+    const phone=value(form,'phone',25)
+    const consent=Number(form.get('whatsapp_consent')==='1')
+    if (consent&&!phoneNumber(phone)) bad('Informe um telefone brasileiro com DDD para o WhatsApp.')
+    const fields=[value(form,'name',90,true),email,phone,doc,Number(form.get('consent')==='1')]
     await transaction(db,async ()=>{
       let target
       if (clientMatch) {
         target=numeric(clientMatch[1])
-        const current=await one(db,'SELECT email FROM clients WHERE company_id=? AND id=?',id,target)
+        const current=await one(db,'SELECT email,phone,whatsapp_consent FROM clients WHERE company_id=? AND id=?',id,target)
         if (!current) missing()
         if (current.email!==email && await one(db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',id,target)) {
           conflict('O e-mail de uma conta com portal ativo precisa ser alterado com suporte.')
         }
-        await run(db,'UPDATE clients SET name=?,email=?,phone=?,document=?,consent=? WHERE company_id=? AND id=?',...fields,id,target)
+        const confirmed=consent&&!(current.whatsapp_consent&&phoneNumber(current.phone)!==phoneNumber(phone))?1:0
+        await run(db,'UPDATE clients SET name=?,email=?,phone=?,document=?,consent=?,whatsapp_consent=? WHERE company_id=? AND id=?',...fields,confirmed,id,target)
       } else {
-        target=await insertId(db,'INSERT INTO clients(company_id,name,email,phone,document,consent,created_at) VALUES (?,?,?,?,?,?,?)',id,...fields,Date.now())
+        target=await insertId(db,'INSERT INTO clients(company_id,name,email,phone,document,consent,whatsapp_consent,created_at) VALUES (?,?,?,?,?,?,?,?)',id,...fields,consent,Date.now())
       }
       await audit(db,id,user.id,clientMatch?'Tutor atualizado':'Tutor cadastrado',target)
     })
@@ -1154,7 +1195,7 @@ async function serveVaccineLabel(ctx,pet,id,errors) {
 
 export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,
   cardSigner=standardCardSigner, documentSigner=standardDocumentSigner, argusGateway=argusPay(), paymentKey=billingKey(),
-  distribution={...sefazDistribution(),inspect:inspectCompanyCertificate}, sefaz=sefazIssuer() }) {
+  distribution={...sefazDistribution(),inspect:inspectCompanyCertificate}, sefaz=sefazIssuer(), whatsappGateway=metaWhatsApp() }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -1162,7 +1203,8 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     res.setHeader('Referrer-Policy','strict-origin')
     const toolRoute=/^(?:\/demo)?\/empresa\/[a-z0-9-]+\/(?:mobilidade(?:[/?]|$)|prontuario\/|veterinaria\/paciente\/|cuidados\/(?:paciente|atendimento)\/)/.test(req.url||'')
     const camera=toolRoute||/^\/recepcao\/[\w-]{43}\/totem(?:\?|$)/.test(req.url||'')
-    res.setHeader('Permissions-Policy',`camera=${camera?'(self)':'()'}, microphone=${toolRoute?'(self)':'()'}, serial=${toolRoute?'(self)':'()'}, geolocation=()`)
+    const microphone=toolRoute||/^\/(?:demo\/)?empresa\/[a-z0-9-]+\/parceiro\/tico\/agendar(?:\/buscar)?(?:\?|$)/.test(req.url||'')
+    res.setHeader('Permissions-Policy',`camera=${camera?'(self)':'()'}, microphone=${microphone?'(self)':'()'}, serial=${toolRoute?'(self)':'()'}, geolocation=()`)
     res.setHeader('Cache-Control','no-store')
     const url=new URL('http://localhost'+(req.url?.startsWith('/')?req.url:'/'))
     const wantsDemo=url.pathname==='/demo'||url.pathname.startsWith('/demo/')
@@ -1173,7 +1215,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,documentSigner,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,distribution,sefaz,user:null }
+      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,distribution,sefaz,whatsappGateway,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method) && !(req.method==='HEAD'&&!base&&ticoAudio.has(ctx.route))) throw new RequestError(405,'Método inválido.')
@@ -1211,13 +1253,17 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   if (demoDb) await seedDemo(demoDb)
   const argusGateway=argusPay()
   const paymentKey=billingKey()
-  const server = createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1',argusGateway,paymentKey})
+  const whatsappGateway=metaWhatsApp()
+  const server = createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1',argusGateway,paymentKey,whatsappGateway})
   const stopReconciliation=startPaymentReconciliation({db,argusGateway,billingKey:paymentKey})
+  const stopOperations=startOperationalWorker({db,billingKey:paymentKey,whatsappGateway},services,
+    {value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt})
   server.listen(port,'0.0.0.0',()=>console.log('Orlevet disponível na porta '+port))
   process.once('SIGTERM', () => {
     const reconciliation=stopReconciliation()
+    const operations=stopOperations()
     server.close(async () => {
-      await reconciliation
+      await Promise.all([reconciliation,operations])
       await db.close()
       await demoDb?.close()
     })

@@ -37,3 +37,4 @@ jobs:
           node --test test/partner.test.js
           node --test test/staff-functions.test.js
           node --test test/connected-visits.test.js
+          node --test test/operational-workflows.test.js

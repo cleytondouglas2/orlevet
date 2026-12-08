@@ -103,8 +103,16 @@ export function invoiceFromXml(xml,destination,expectedKey) {
     seen.add(index)
     const gtin=read(product,'cEAN',14), quantity=read(product,'qCom',16)
     if (!/^\d{1,11}(\.\d{1,4})?$/.test(quantity)||Number(quantity)<=0) throw malformed()
+    const amount=named(product,'vProd').length?read(product,'vProd',17):null
+    if (amount&&!/^\d{1,13}\.\d{2}$/.test(amount)) throw malformed()
+    const lots=named(product,'rastro').map(lot=>{
+      const batch=read(lot,'nLote',20), units=read(lot,'qLote',16), expires=read(lot,'dVal',10)
+      if (!/^\d{1,11}(\.\d{1,4})?$/.test(units)||Number(units)<=0||
+        !/^\d{4}-\d{2}-\d{2}$/.test(expires)||new Date(expires+'T00:00Z').toJSON()?.slice(0,10)!==expires) throw malformed()
+      return {batch,units,expires}
+    })
     return {index:Number(index),cfop:read(product,'CFOP',4),sku:read(product,'cProd',60),name:read(product,'xProd',120),gtin:isValidGtin(gtin)?gtin:null,
-      ncm:read(product,'NCM',8),quantity,unit:read(product,'uCom',6)}
+      ncm:read(product,'NCM',8),quantity,unit:read(product,'uCom',6),...(amount?{amount}:{}),...(lots.length?{lots}:{})}
   })
   return {key,issuerId,destination,series:Number(series),number:Number(number),issuedAt,authorization,digest,amount,
     issuer:read(issuer,'xNome',60),operation:read(header,'natOp',60),items}

@@ -2,6 +2,7 @@ import { audit, one, run, transaction } from './db.js'
 import { authorizedInvoiceXml, validateFiscalXml } from './sefaz-invoice.js'
 import { inspectCompanyCertificate } from './sefaz-distribution.js'
 import { SefazError } from './sefaz-soap.js'
+import { queueFiscalRejection } from './operation-rules.js'
 
 const finalCodes=new Set(['100','150'])
 const cancelledCodes=new Set(['101','151','155'])
@@ -58,7 +59,7 @@ async function changeFromResponse(row,result,operation) {
 async function record(ctx,row,change,operation) {
   if (!change) return
   await transaction(ctx.db,async()=>{
-    const current=await one(ctx.db,`SELECT status,sefaz_key,digest,last_sent_at,receipt
+    const current=await one(ctx.db,`SELECT id,model,environment,number,series,reference,status,sefaz_key,digest,last_sent_at,receipt
       FROM fiscal_documents WHERE company_id=? AND id=?`,ctx.company.id,row.id)
     if (!current||current.sefaz_key!==row.sefaz_key||current.digest!==row.digest||current.last_sent_at!==row.last_sent_at) return
     if (current.status==='cancelado'||current.status==='denegado'||
@@ -66,10 +67,12 @@ async function record(ctx,row,change,operation) {
       current.status==='erro_autorizacao'&&change.status==='nao_localizada'||
       current.status==='transmitindo'&&operation==='consult'&&change.status==='nao_localizada'&&Date.now()-current.last_sent_at<queryThenRetryDelay) return
     const authorized=change.status==='autorizado'
+    const now=Date.now()
     await run(ctx.db,`UPDATE fiscal_documents SET status=?,authority_code=?,authority_message=?,
       receipt=COALESCE(?,receipt),authorized_xml=COALESCE(?,authorized_xml),access_key=CASE WHEN ?=1 THEN sefaz_key ELSE access_key END,updated_at=?
-      WHERE company_id=? AND id=?`,change.status,change.code,change.message,change.receipt,change.authorized||null,authorized?1:0,Date.now(),
+      WHERE company_id=? AND id=?`,change.status,change.code,change.message,change.receipt,change.authorized||null,authorized?1:0,now,
       ctx.company.id,row.id)
+    await queueFiscalRejection(ctx,current,change,now)
     await audit(ctx.db,ctx.company.id,ctx.user.id,'Retorno SEFAZ '+change.code+' · '+change.status,row.id)
   })
 }

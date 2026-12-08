@@ -3,6 +3,7 @@ import { careRoot, dateKey, once } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
 import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, link, shell } from './view.js'
 import { assignedProfessional, isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
+import { appointmentConflict } from './appointment-assistant.js'
 
 const requestStatus={pending:['Aguardando confirmação','amber'],accepted:['Confirmado','green'],declined:['Recusado','rose'],cancelled:['Cancelado','gray']}
 const statusChip=status=>chip(...requestStatus[status])
@@ -35,7 +36,7 @@ export async function bookingPage(ctx,services,errors) {
       ${button('Solicitar atendimento','calendar')}`):empty('paw','Nenhum animal vinculado','A empresa precisa vincular o animal à sua conta.');
     const table=items.length?dataTable(['Animal e serviço','Preferência','Situação','Resposta da equipe'],items.map(item=>[
       `<strong>${e(item.pet)}</strong><small>${e(item.service)}</small>`,e(dateTime(item.preferred_at)),
-      statusChip(item.status)+(item.appointment_status?appointmentChip(item.appointment_status):''),
+      statusChip(item.status)+(item.appointment_status?appointmentChip(item.appointment_status):'')+(item.source_appointment_id?chip('Remarcação','violet'):''),
       (item.scheduled_at?`<strong>${e(dateTime(item.scheduled_at))}</strong><br>`:'')+e(item.decision_note)+
         (item.status==='pending'?startForm(ctx,root+'/'+item.id+'/cancelar',button('Cancelar solicitação','x')):'')
     ])):empty('calendar','Nenhuma solicitação','Envie uma preferência de data para a equipe confirmar o horário.')
@@ -59,7 +60,7 @@ export async function bookingPage(ctx,services,errors) {
         field('Orientação ao tutor','decision_note',{max:500,multiline:true})+button('Confirmar na agenda','calendar')):''}
       ${startForm(ctx,root+'/'+item.id+'/recusar',field('Motivo para o tutor','decision_note',{max:500,multiline:true,required:true})+button('Recusar solicitação','x'))}</details>`:
       `<p>${e(item.decision_note)}${item.scheduled_at?' · '+e(dateTime(item.scheduled_at)):''}</p>`
-    return `<article class="card section ext-request"><div class="ext-request-title"><h2>${e(item.pet)} · ${e(item.service)}</h2>${statusChip(item.status)}</div>
+    return `<article class="card section ext-request"><div class="ext-request-title"><h2>${e(item.pet)} · ${e(item.service)}</h2>${statusChip(item.status)}${item.source_appointment_id?chip('Remarcação','violet'):''}</div>
       <p>${e(item.tutor)} · Preferência em ${e(dateTime(item.preferred_at))}</p>${item.note?`<p>${e(item.note)}</p>`:''}${details}</article>`
   }).join('')
   return shell(ctx,'Solicitações de agenda',headline('Solicitações de agenda','Confirme horários do portal diretamente na agenda da equipe.',link('Abrir agenda',careRoot(ctx)+'/agenda','calendar'))+
@@ -105,8 +106,22 @@ export async function bookingAction(ctx,services,action,id,errors) {
       const starts=startsAt(form)
       if (+new Date(starts+'-03:00')<=now) bad('Escolha um horário futuro.')
       const professional=await assignedProfessional(ctx,errors,request.service)
-      appointment=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)`,
-        company.id,request.pet_id,request.service,professional.name,starts,professional.id)
+      if (request.source_appointment_id) {
+        const original=await one(db,`SELECT id,starts_at,booked_client_id FROM appointments WHERE company_id=? AND id=? AND pet_id=?
+          AND service=? AND status='Agendado' AND partner_hold_until IS NULL AND NOT EXISTS (
+            SELECT 1 FROM visit_checkins z WHERE z.company_id=appointments.company_id AND z.appointment_id=appointments.id
+          )`,company.id,request.source_appointment_id,request.pet_id,request.service)
+        if (!original||original.booked_client_id&&original.booked_client_id!==request.client_id) conflict('O horário original mudou. Confira na agenda antes de responder.')
+        if (original.starts_at===starts) bad('Escolha um horário diferente do original.')
+        if (await appointmentConflict(db,company.id,request.pet_id,professional,starts,original.id))
+          conflict('O pet ou o profissional já tem outro atendimento nessa faixa.')
+        await run(db,`UPDATE appointments SET starts_at=?,professional=?,veterinarian_id=?,tutor_confirmed_at=NULL WHERE company_id=? AND id=?`,
+          starts,professional.name,professional.id,company.id,original.id)
+        appointment=original.id
+      } else {
+        appointment=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)`,
+          company.id,request.pet_id,request.service,professional.name,starts,professional.id)
+      }
     }
     const decision=action==='cancel'?'':value(form,'decision_note',500,action==='decline')
     await run(db,`UPDATE booking_requests SET status=?,appointment_id=?,decision_note=?,decided_at=?,reviewed_by=? WHERE company_id=? AND id=?`,

@@ -130,9 +130,11 @@ async function veterinaryHospital(ctx) {
   return card('Pacientes internados',rows.length?`<div class="ext-cards vet-bed-grid">${rows.map(h=>`<article class="ext-space vet-bed">
     <span>${icon('activity')} ${e(h.bed)}</span><h3>${e(h.pet)}</h3><p>${e(h.title)}</p>
     ${chip(h.doses===1?'1 dose pendente':h.doses+' doses pendentes',h.doses?'amber':'green')}
-    ${link('Abrir internação',patientLink(ctx,h.pet_id)+'?internacao='+h.id,'arrow','primary')}</article>`).join('')}</div>`:
+    ${link('Abrir internação',patientLink(ctx,h.pet_id)+'?internacao='+h.id,'arrow','primary')}
+    ${link('Plantão do paciente',veterinaryRoot(ctx)+'/plantao/'+h.id,'clock')}</article>`).join('')}</div>`:
     empty('activity','Sem internações ativas','Os pacientes internados aparecem com seu leito e suas doses pendentes.'))+
-    link('Mapa de leitos e admissões',careRoot(ctx)+'/cuidados?area=hospital','activity')
+    link('Mapa de leitos e admissões',careRoot(ctx)+'/cuidados?area=hospital','activity')+
+    link('Abrir passagem de plantão',veterinaryRoot(ctx)+'/plantao','clock')
 }
 
 async function veterinaryVaccines(ctx) {

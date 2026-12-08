@@ -14,6 +14,7 @@ import { fiscalDocumentMarkup, fiscalDocumentPage, readFiscalDocument } from './
 import { attempt, digest } from './auth.js'
 import { fiscalItemIssue, invoiceItem } from './fiscal-items.js'
 import { firstEmissionMode, requireSefazAvailable, serviceAvailability } from './fiscal-service.js'
+import { queueFiscalRejection } from './operation-rules.js'
 
 const environments=['homologacao','producao']
 const models=['nfce','nfe']
@@ -389,11 +390,14 @@ async function updateLegacyDocument(ctx,row,data) {
   await transaction(ctx.db,async()=>{
     const current=await one(ctx.db,'SELECT status FROM fiscal_documents WHERE company_id=? AND id=?',ctx.company.id,row.id)
     if (!current || current.status==='cancelado' || current.status==='autorizado'&&!authorized) return
+    const code=/^\d{1,6}$/.test(String(data.status_sefaz||''))?String(data.status_sefaz):null
+    const message=typeof data.mensagem_sefaz==='string'?data.mensagem_sefaz.slice(0,240):null
+    const now=Date.now()
     await run(ctx.db,`UPDATE fiscal_documents SET status=?,authority_code=?,authority_message=?,access_key=?,xml_path=?,danfe_path=?,updated_at=?
-      WHERE company_id=? AND id=?`,data.status,/^\d{1,6}$/.test(String(data.status_sefaz||''))?String(data.status_sefaz):null,
-      typeof data.mensagem_sefaz==='string'?data.mensagem_sefaz.slice(0,240):null,
+      WHERE company_id=? AND id=?`,data.status,code,message,
       authorized?key:null,normalizePath(data.caminho_xml_nota_fiscal,row.environment),normalizePath(data.caminho_danfe,row.environment),
-      Date.now(),ctx.company.id,row.id)
+      now,ctx.company.id,row.id)
+    await queueFiscalRejection(ctx,row,{status:data.status,code,message},now)
     await audit(ctx.db,ctx.company.id,ctx.user.id,'Situação fiscal: '+statuses[data.status],row.id)
   })
   return true

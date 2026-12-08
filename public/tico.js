@@ -80,6 +80,7 @@
       topics=[account,topic('try','Testar por 7 dias',/teste|gratis|cadastro|plano|assina/,'/cadastro'),
         topic('product','Conhecer a Orlevet',/recurs|orlevet|pet|agend|venda|sistem|funcion/,'/divulgacao#recursos')]
     }
+    const agendaAssistant=root+'/parceiro/tico/agendar'
     const lines=window.orlevetTicoVoice
     const intro=lines[introClip]
     let lastReply={clip:introClip,text:intro}
@@ -196,6 +197,7 @@
       log.append(bubble)
       if (log.childElementCount>24) log.firstElementChild.remove()
       log.scrollTop=log.scrollHeight
+      return bubble
     }
     async function respond(question,selected) {
       pendingAnswer?.abort()
@@ -209,6 +211,27 @@
         [/\b(coc[ae]|cocar|coceira)\b/,'scratch'],
         [/\b(rabinho|balanca|abana)\b/,'idle']
       ].find(([pattern])=>pattern.test(normalized)&&normalized.split(/\s+/).length<=6)
+      if (!trick&&!selected&&context.scheduleCsrf&&/\b(?:agend[ae]|agendar|marque|marcar|encaixe|encaixar)\b/.test(normalized)&&
+        !/^(?:mostre|quais|quantos|consulte|onde|como)\b/.test(normalized)) {
+        const bubble=message('Posso preparar o agendamento. Confira o paciente e escolha um horário antes de confirmar.')
+        const form=document.createElement('form')
+        form.method='post'
+        form.action=agendaAssistant+'/buscar'
+        for (const [name,value] of Object.entries({csrf:context.scheduleCsrf,q:question})) {
+          const hidden=document.createElement('input')
+          hidden.type='hidden'
+          hidden.name=name
+          hidden.value=value
+          form.append(hidden)
+        }
+        const submit=document.createElement('button')
+        submit.className='tico-next'
+        submit.textContent='Revisar agendamento →'
+        form.append(submit)
+        bubble.append(form)
+        log.scrollTop=log.scrollHeight
+        return
+      }
       if (!trick&&!selected&&context.copilot&&/resumo|hoje|atras|encaix|mostrar pix|mostr[ae] os pix|concili|vencim|rascunh|preparar mensage/.test(normalized)) {
         const controller=new AbortController()
         pendingAnswer=controller
@@ -259,6 +282,12 @@
       control.textContent=item.label
       control.addEventListener('click',()=>respond(item.label,item))
       topicsBox.append(control)
+    }
+    if (context.scheduleCsrf) {
+      const assistant=document.createElement('a')
+      assistant.href=agendaAssistant
+      assistant.textContent='Agendar por voz'
+      topicsBox.prepend(assistant)
     }
     widget.hidden=false
     launcher.addEventListener('click',()=>{
