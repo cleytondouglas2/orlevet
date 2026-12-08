@@ -4,7 +4,7 @@ import { listPlans, plans, localDate, planChange, price, subscriptionActive, tri
 import { companyPayment, gatewayConfiguration, paymentHistory } from './subscriptions.js'
 import { brand, button, chip, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
 
-const assets={styles:['/assets/subscriptions.css?v=2'],scripts:['/assets/subscriptions.js']}
+const assets={styles:['/assets/subscriptions.css?v=3'],scripts:['/assets/subscriptions.js?v=2']}
 const planIcon = plan => `<span class="tile plan-icon ${plan.theme}">${icon(plan.icon)}</span>`
 const planFeatures = plan => `<ul class="plan-features">${plan.features.map(item=>`<li>${icon('check')}${e(item)}</li>`).join('')}</ul>`
 const dateFor = company => localDate(Math.max(company.trial_ends_at,company.paid_until||0))
@@ -107,6 +107,41 @@ function historyPanel(path,rows,before) {
   </section>`
 }
 
+function pixPaymentWindow(ctx,path,invoice,plan) {
+  const total=price(invoice.amount_cents)
+  const code=invoice.pix_code
+  const codePreview=code?code.slice(0,Math.min(20,code.length-1))+'…':''
+  return `<p>${plan.name} · ${total}</p>
+    <button class="button primary" type="button" data-pix-open aria-haspopup="dialog" aria-controls="pix-dialog" hidden>
+      ${icon('arrow')} Abrir Pix</button>
+    <dialog id="pix-dialog" class="pix-dialog" data-pix-dialog open aria-labelledby="pix-title" aria-describedby="pix-payment-info">
+      <header class="pix-dialog-header">
+        <div><h2 id="pix-title">Pagar com Pix</h2><p id="pix-payment-info">${plan.name} <span>·</span> <strong>${total}</strong></p></div>
+        <button class="icon-button" type="button" data-pix-close aria-label="Fechar janela do Pix" title="Fechar" autofocus hidden>${icon('x')}</button>
+      </header>
+      <p class="pix-invoice">Cobrança #${invoice.id}${invoice.expires_at?' · Válida até '+e(localDate(invoice.expires_at)):''}</p>
+      ${invoice.qr_png?`<figure class="pix-scan">
+        <img class="pix-qr" width="208" height="208" src="${e(invoice.qr_png)}" alt="QR Code da cobrança Pix">
+        <figcaption>Escaneie no aplicativo do seu banco.</figcaption>
+      </figure>`:''}
+      ${code?`<div class="pix-copy">
+        <span class="pix-copy-label" id="pix-copy-label">Pix Copia e Cola</span>
+        <div class="pix-copy-row">
+          <code class="pix-code-preview" data-pix-preview>${e(codePreview)}</code>
+          <input class="pix-copy-field" type="text" value="${e(code)}" data-pix-code readonly hidden aria-label="Código Pix completo">
+          <button type="button" data-copy-pix class="button secondary" aria-label="Copiar código Pix" hidden>Copiar</button>
+        </div>
+        <p class="pix-copy-status" data-pix-copy-status role="status"></p>
+      </div>`:'<p class="payment-note">Estamos aguardando o código da ArgusPay. Consulte o pagamento em instantes.</p>'}
+      <div class="pix-actions">
+        <form method="post" action="${path}/verificar" data-pix-check>${csrf(ctx)}
+          <input type="hidden" name="invoice" value="${invoice.id}">${button('Verificar pagamento','check')}
+        </form>
+        <span role="status" data-pix-status></span>
+      </div>
+    </dialog>`
+}
+
 export async function subscriptionPage(ctx,{message='',result=''}={}) {
   const {company,form,url}=ctx
   const root='/empresa/'+company.slug
@@ -124,8 +159,6 @@ export async function subscriptionPage(ctx,{message='',result=''}={}) {
   const enabled=gateway&&ctx.billingKey
   const status=!current?'Cadastro administrativo':active?(paid?'Assinatura ativa':'Teste ativo'):'Acesso bloqueado'
   const notified=Object.hasOwn(billingMessages,result)&&(result!=='pago'||paid)?billingMessages[result]:''
-  const checkForm=invoice?`<form method="post" action="${path}/verificar" data-pix-check>${csrf(ctx)}
-    <input type="hidden" name="invoice" value="${invoice.id}">${button('Verificar pagamento','check')}</form>`:''
   return shell(ctx,'Assinatura',`<div class="subscription-page">
     <section class="subscription-hero"><div>
       <span class="subscription-status ${active?'':'suspended'}">${icon(active?'check':'clock')}${status}</span>
@@ -138,13 +171,7 @@ export async function subscriptionPage(ctx,{message='',result=''}={}) {
     <section class="subscription-card checkout" id="pagamento">
       <h2>${invoice?'Seu Pix':selectedPlan?'Pagamento do plano '+selectedPlan.name:'Selecione um plano'}</h2>
       ${!enabled?'<p>A cobrança Pix está indisponível enquanto a ArgusPay aguarda configuração.</p>':
-        invoice?.provider_id?`<p><strong>${selectedPlan.name} · ${price(invoice.amount_cents)}</strong> pelo aplicativo do seu banco.</p>
-          <p class="payment-note">Cobrança #${invoice.id}${invoice.expires_at?' · Válida até '+e(localDate(invoice.expires_at)):''}</p>
-          ${invoice.qr_png?`<img class="pix-qr" width="192" height="192" src="${e(invoice.qr_png)}" alt="QR Code da cobrança Pix">`:''}
-          ${invoice.pix_code?`<label class="field"><span>Pix Copia e Cola</span><textarea rows="2" readonly data-pix-code>${e(invoice.pix_code)}</textarea></label>
-            <button type="button" data-copy-pix class="button secondary" hidden>Copiar código Pix</button>`:
-            '<p>Estamos aguardando o código da ArgusPay. Consulte o pagamento em instantes.</p>'}
-          <div class="pix-actions">${checkForm}<span role="status" data-pix-status></span></div>`:
+        invoice?.provider_id?pixPaymentWindow(ctx,path,invoice,selectedPlan):
         invoice?`<p>A cobrança de ${price(invoice.amount_cents)} para ${selectedPlan.name} foi solicitada. Retome a emissão para recuperar o mesmo Pix.</p>
           <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>`:
         selectedPlan?`<p>${paymentDescriptions[planChange(current,selected)]}</p>

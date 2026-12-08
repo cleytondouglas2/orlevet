@@ -123,11 +123,77 @@
 .subscription-card > p, .payment-note { color: var(--muted, #51465f); margin: .5rem 0; overflow-wrap: anywhere }
 .subscription-card .plan-icon { margin-bottom: .65rem }
 .subscription-card .plan-price { display: block; margin: 1rem 0 }
-.pix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .75rem }
-.pix-actions [role=status] { font-size: .82rem }
-.pix-qr { max-width: 100%; height: auto; display: block; margin-block: 1rem; padding: .35rem; border-radius: .45rem; background: #fff }
-[data-copy-pix] { margin-top: .5rem }
-.checkout textarea { overflow-wrap: anywhere; resize: vertical }
+.pix-dialog {
+  width: 100%;
+  max-width: none;
+  margin: .75rem 0 0;
+  position: static;
+  padding: clamp(.95rem, 4vw, 1.65rem);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--surface);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.pix-dialog:modal {
+  width: min(26rem, calc(100% - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 1rem 3rem #1c0e3a54;
+}
+.pix-dialog::backdrop { background: #241a3bb5 }
+body:has(.pix-dialog:modal) { overflow: hidden }
+.pix-dialog-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .65rem;
+}
+.pix-dialog-header p { margin: .2rem 0 0; color: var(--muted); overflow-wrap: anywhere }
+.pix-dialog-header strong { color: var(--ink) }
+.pix-dialog-header [data-pix-close] { min-width: 2.6rem; min-height: 2.6rem }
+.pix-invoice { margin: .45rem 0 0; color: var(--muted); font-size: .82rem }
+.pix-scan { margin: .8rem 0; text-align: center }
+.pix-qr {
+  display: block;
+  box-sizing: border-box;
+  width: clamp(9rem, 50vw, 13rem);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  padding: .55rem;
+  margin: 0 auto .5rem;
+  background: #fff;
+  border: 1px solid #eae5f0;
+  border-radius: .65rem;
+}
+.pix-scan figcaption, .pix-copy-status, .pix-actions [role=status] { font-size: .82rem; color: var(--muted) }
+.pix-copy-label { display: block; margin-bottom: .3rem; font-weight: 650 }
+.pix-copy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: stretch }
+.pix-code-preview, input.pix-copy-field {
+  min-width: 0;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  padding: .65rem;
+  color: var(--ink);
+  background: var(--background);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: .84rem/1.35 ui-monospace, monospace;
+}
+.pix-copy-row [data-copy-pix] { min-height: 2.75rem; padding-inline: .75rem }
+.pix-dialog [hidden] { display: none }
+.pix-copy-status { margin: .3rem 0 0; min-height: 1.15rem }
+.pix-actions { display: grid; gap: .3rem; margin-top: .5rem }
+.pix-dialog form[data-pix-check] { float: none; margin: 0 }
+.pix-actions .button { width: 100%; justify-content: center; min-height: 2.75rem }
 .price-editor { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .65rem; margin: .8rem 0 }
 .price-editor .button { min-height: 2.6rem }
 .subscription-history ul { margin: 0; padding: 0; list-style: none }
