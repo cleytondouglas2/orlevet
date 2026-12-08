@@ -36,7 +36,18 @@ test('the designated account can see and download inert fiscal examples without 
       assert.match(ui,/Pet Shop Exemplo/)
       assert.match(ui,/Sem valor fiscal/)
       assert.doesNotMatch(ui,/Protocolo de autorização|Consultar na SEFAZ/)
-      if (model==='nfce') assert.match(ui,/QR Code ilustrativo/)
+      if (model==='nfce') {
+        const sections=['DANFE NFC-e · Documento Auxiliar','Descrição do produto','Petiscos naturais 300 g','Qtd. total de itens',
+          'Forma de pagamento','Dinheiro','R$ 100,00','Troco','R$ 11,00','Tributos aproximados R$ 3,72',
+          'DEMONSTRAÇÃO — SEM VALOR FISCAL','Série 999','Chave de acesso','Consumidor não identificado',
+          'QR Code ilustrativo','Sem protocolo de autorização']
+        let previous=-1
+        for (const section of sections) {
+          const position=ui.indexOf(section,previous+1)
+          assert.ok(position>previous,section+' fora da ordem do cupom')
+          previous=position
+        }
+      }
       const xml=await get(root+'/'+model+'/xml',allowed)
       assert.equal(xml.status,200)
       assert.match(xml.headers.get('content-disposition'),/^attachment/)
@@ -46,12 +57,21 @@ test('the designated account can see and download inert fiscal examples without 
       assert.doesNotMatch(content,/<(protNFe|Signature)\b|https?:\/\/[^<]*fazenda/)
       assert.match(content,/<CNPJ>0{14}<\/CNPJ>/)
       assert.match(content,/Id="NFe0{44}"/)
+      if (model==='nfce') {
+        assert.match(content,/<vPag>100\.00<\/vPag><\/detPag><vTroco>11\.00<\/vTroco>/)
+        assert.doesNotMatch(content,/<dest>/)
+      }
       const pdf=await get(root+'/'+model+'/pdf',allowed)
       assert.equal(pdf.status,200)
       assert.match(pdf.headers.get('content-disposition'),/^inline/)
       const file=await PDFDocument.load(await pdf.arrayBuffer())
       assert.ok(file.getPageCount()>0)
       assert.match(file.getTitle(),/de demonstração da Orlevet/)
+      if (model==='nfce') {
+        assert.equal(file.getPageCount(),1)
+        assert.ok(Math.abs(file.getPage(0).getWidth()-80*72/25.4)<0.01)
+        assert.match(file.getSubject(),/SEM VALOR FISCAL/)
+      }
       assert.match((await get(root+'/'+model+'/pdf?baixar=1',allowed)).headers.get('content-disposition'),/^attachment/)
     }
     assert.equal((await one(db,'SELECT count(*) AS n FROM fiscal_documents')).n,0)

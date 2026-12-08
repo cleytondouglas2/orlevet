@@ -1,11 +1,13 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib'
 import { readFiscalDocument, fiscalDocumentMarkup } from './fiscal-document-view.js'
+import { labCouponMarkup, labCouponPdf } from './fiscal-lab-coupon.js'
 import { fiscalHero, fiscalLayout, fiscalPanel } from './fiscal-layout.js'
 import { presentationInvoice } from './sefaz-invoice.js'
 import { chip, e, icon, link } from './view.js'
 
 const root='/laboratorio-fiscal'
 const issuer='0'.repeat(14)
+const errorsInExample={conflict:message=>{throw new Error(message)}}
 const examples={
   nfe:{name:'NF-e',model:'55',pdf:'DANFE A4',symbol:'file',number:'101',
     products:[['EX-101','Ração premium 10 kg',2,14500],['EX-102','Petiscos naturais 300 g',3,2500]]},
@@ -16,27 +18,31 @@ const examples={
 function example(model) {
   if (!Object.hasOwn(examples,model)) return null
   const {products,number}=examples[model]
+  const coupon=model==='nfce'
   const totalCents=products.reduce((sum,[,,quantity,price])=>sum+quantity*price,0)
   const total=totalCents/100
   const items=products.map(([code,label,quantity,price],index)=>({
     numero_item:index+1,codigo_produto:code,descricao:label,codigo_ncm:'23091000',cfop:'5102',unidade_comercial:'UN',unidade_tributavel:'UN',
     quantidade_comercial:quantity,quantidade_tributavel:quantity,valor_unitario_comercial:price/100,valor_unitario_tributavel:price/100,
     valor_bruto:quantity*price/100,valor_desconto:0,inclui_no_total:1,icms_origem:'0',icms_situacao_tributaria:'102',
-    pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'
+    pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07',
+    ...(coupon?{valor_total_tributos:Math.round(quantity*price*.0418)/100}:{})
   }))
   const payload={
-    cnpj_emitente:issuer,nome_emitente:'Pet Shop Exemplo · Demonstração',inscricao_estadual_emitente:'000000000000',regime_tributario_emitente:1,
+    cnpj_emitente:issuer,nome_emitente:coupon?'Pet Shop Exemplo':'Pet Shop Exemplo · Demonstração',inscricao_estadual_emitente:'000000000000',regime_tributario_emitente:1,
     logradouro_emitente:'Avenida dos Exemplos',numero_emitente:'100',bairro_emitente:'Bairro Exemplo',municipio_emitente:'São Paulo',
     codigo_municipio_emitente:'3550308',uf_emitente:'SP',cep_emitente:'00000000',
-    cpf_destinatario:'00000000000',nome_destinatario:'Cliente Exemplo',logradouro_destinatario:'Rua de Demonstração',numero_destinatario:'50',
+    cpf_destinatario:coupon?undefined:'00000000000',nome_destinatario:'Cliente Exemplo',logradouro_destinatario:'Rua de Demonstração',numero_destinatario:'50',
     bairro_destinatario:'Bairro Exemplo',municipio_destinatario:'São Paulo',codigo_municipio_destinatario:'3550308',uf_destinatario:'SP',
     cep_destinatario:'00000000',indicador_inscricao_estadual_destinatario:9,
     natureza_operacao:'Venda demonstrativa',data_emissao:'2026-01-15T10:30:00-03:00',serie:'999',numero:number,
-    valor_produtos:total,valor_desconto:0,valor_total:total,troco:0,
-    formas_pagamento:[{forma_pagamento:model==='nfe'?'17':'01',valor_pagamento:total}],items
+    valor_produtos:total,valor_desconto:0,valor_total:total,troco:coupon?(10000-totalCents)/100:0,
+    formas_pagamento:[{forma_pagamento:coupon?'01':'17',valor_pagamento:total}],items
   }
-  return presentationInvoice(payload,model,message=>{throw new Error(message)})
+  return presentationInvoice(payload,model,errorsInExample.conflict)
 }
+
+const labNote=(model,{xml,key},errors)=>readFiscalDocument(xml,{model,environment:'homologacao',issuer,key,authorized:false},errors)
 
 export async function fiscalLabPage(ctx,model,errors) {
   if (model!==null&&!Object.hasOwn(examples,model)) errors.missing()
@@ -51,14 +57,14 @@ export async function fiscalLabPage(ctx,model,errors) {
   let content=''
   if (model) {
     const sample=examples[model]
-    const {xml,key}=example(model)
-    const note=readFiscalDocument(xml,{model,environment:'homologacao',issuer,key,authorized:false},errors)
+    const note=labNote(model,example(model),errors)
     const path=root+'/'+model
+    const openLabel=model==='nfce'?'Abrir DANFE NFC-e':'Abrir '+sample.pdf
     content=`<div id="documento" class="fiscal-lab-result">${fiscalPanel('Documento de apresentação',
       'Os arquivos têm dados fictícios e a indicação “Sem valor fiscal”.',
-      `<div class="fiscal-actions">${link('Abrir '+sample.pdf,path+'/pdf','diagonal','primary')}
+      `<div class="fiscal-actions">${link(openLabel,path+'/pdf','diagonal','primary')}
       ${link('Baixar PDF',path+'/pdf?baixar=1','file')}${link('Baixar XML',path+'/xml','file')}</div>`)}
-      ${await fiscalDocumentMarkup(note,{presentation:true})}
+      ${model==='nfce'?await labCouponMarkup(note):await fiscalDocumentMarkup(note,{presentation:true})}
     </div>`
   }
   return fiscalLayout(ctx,'Laboratório fiscal',
@@ -67,27 +73,24 @@ export async function fiscalLabPage(ctx,model,errors) {
 }
 
 export async function fiscalLabFile(model,kind) {
-  const {xml}=example(model)
+  const sample=example(model)
+  const {xml}=sample
   const base='Orlevet-Demonstracao-'+examples[model].name
   if (kind==='xml') return {blob:xml,name:base+'.xml',type:'application/xml'}
-  const {DANFe,DANFCe}=await import('node-sped-pdf')
-  const render=model==='nfce'?DANFCe:DANFe
-  const generated=await render({xml,creditos:false})
+  if (model==='nfce') {
+    return {blob:await labCouponPdf(labNote(model,sample,errorsInExample)),name:base+'.pdf',type:'application/pdf'}
+  }
+  const {DANFe}=await import('node-sped-pdf')
+  const generated=await DANFe({xml,creditos:false})
   const pdf=await PDFDocument.load(generated)
   const font=await pdf.embedFont(StandardFonts.HelveticaBold)
   const stamp='DEMONSTRAÇÃO · SEM VALOR FISCAL'
   pdf.setTitle(examples[model].name+' de demonstração da Orlevet')
   for (const page of pdf.getPages()) {
     const {width,height}=page.getSize()
-    const footerHeight=model==='nfce'?26:0
-    if (footerHeight) {
-      page.setSize(width,height+footerHeight)
-      page.translateContent(0,footerHeight)
-      page.resetPosition()
-    }
     const size=Math.min(25,(width-30)/font.widthOfTextAtSize(stamp,1))
     const stampWidth=font.widthOfTextAtSize(stamp,size)
-    page.drawText(stamp,{x:(width-stampWidth)/2+12,y:footerHeight+height*.48,font,size,rotate:degrees(19),
+    page.drawText(stamp,{x:(width-stampWidth)/2+12,y:height*.48,font,size,rotate:degrees(19),
       color:rgb(.24,.12,.53),opacity:.31})
     const labelSize=Math.min(9,(width-18)/font.widthOfTextAtSize(stamp,1))
     const labelWidth=font.widthOfTextAtSize(stamp,labelSize)

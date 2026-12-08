@@ -50,8 +50,9 @@ export function readFiscalDocument(xml,{model,environment,issuer,key,authorized}
       model,environment,
       issuer:{name:text(emit,'xNome'),document:issuer,ie:text(emit,'IE'),address:fiscalAddress(tag(emit,'enderEmit')),uf:text(tag(emit,'enderEmit'),'UF')},
       buyer:{name:text(buyer,'xNome'),document:text(buyer,'CNPJ')||text(buyer,'CPF'),ie:text(buyer,'IE'),address:fiscalAddress(tag(buyer,'enderDest'))},
-      nature:text(ide,'natOp'), number:text(ide,'nNF'),series:text(ide,'serie'),emission:text(ide,'dhEmi'),
+      nature:text(ide,'natOp'), number:text(ide,'nNF'),series:text(ide,'serie'),emission:text(ide,'dhEmi'),software:text(ide,'verProc'),
       gross:text(totals,'vProd'),discount:text(totals,'vDesc'),total:text(totals,'vNF'),change:text(pay,'vTroco'),count:details.length,
+      estimatedTaxes:text(totals,'vTotTrib'),
       items:details.map(item=>{
         const product=tag(item,'prod'), taxes=tag(item,'imposto')
         const icms=Array.from(tag(taxes,'ICMS')?.childNodes||[]).find(el=>el.nodeType===1&&el.namespaceURI===nfeNamespace)
