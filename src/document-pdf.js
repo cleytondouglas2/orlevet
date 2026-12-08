@@ -63,7 +63,8 @@ async function documentLayout({title,company,pet,reference,now,preview=false}) {
       draw(line,{font:strong,size:11,color:accent})
       y-=15
     }
-    for(const line of wrap(title,strong,22,width-65)) {
+    y-=8
+    for (const line of wrap(title,strong,22,width-65)) {
       draw(line,{font:strong,size:22})
       y-=26
     }
