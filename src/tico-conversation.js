@@ -122,6 +122,12 @@ function creativeRequest(question,history) {
   return Boolean(prior&&writingIntent(normalize(prior))&&/^(?:e )?(?:conta (?:mais )?uma|faz (?:outro|outra)|mais (?:curto|curta|formal|leve)|pode continuar)[?.! ]*$/.test(q))
 }
 
+function completedBathNotice(question) {
+  const match=question.match(/^(?:escreva|redija|crie|faça) (?:uma? )?(?:mensagem|aviso)(?: curto| curta)? (?:avisando|informando|dizendo) que o banho (?:do|da) (?:cachorro |cachorra |pet )?([\p{L}][\p{L}'’-]*(?: [\p{L}][\p{L}'’-]*)?) (?:terminou|acabou|foi concluído)[.!?]?$/iu)
+  if (!match) return ''
+  return 'Olá! O banho de '+match[1]+' já terminou.'
+}
+
 const unrelatedToGuide=q=>writingIntent(q)||/\b(?:piada|historia|poema|conto|traduza)\b/.test(q)
 function guideFor(ctx,intent) {
   const duty=ctx.company&&functionOf(ctx.company)
@@ -269,7 +275,7 @@ export function ticoConversation(engine) {
       const direct=quickAnswer(ctx,question,intent)
       const medical=medicalAnswer(normalize(question))
       const reply=medical&&!direct?.petName?{text:medical}:direct||(creative?null:await trustedReadout(ctx,intent))
-      let text=reply?.text
+      let text=reply?.text||(creative?completedBathNotice(question):'')
       if (!text&&!creative) text=guideFor(ctx,intent)||
         'Au! Não tenho uma informação confirmada sobre isso. Se for sobre a Orlevet, diga qual tela ou função você quer usar que eu tento te orientar.'
       if (!text) {
