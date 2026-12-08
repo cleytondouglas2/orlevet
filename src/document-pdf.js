@@ -22,10 +22,11 @@ async function documentLayout({title,company,pet,reference,now,preview=false}) {
   pdf.setCreationDate(new Date(now))
   let page,y
   function wrap(text,font,size,max=width) {
-    const cleaned=Array.from(String(text??''),char=>{
+    const cleaned=Array.from(String(text??'').replace(/\r\n?/g,'\n').replace(/\t/g,' '),char=>{
+      if (char==='\n') return char
       try { font.encodeText(char); return char } catch { return '?' }
     }).join('')
-    return cleaned.split(/\r?\n/).flatMap(paragraph=>{
+    return cleaned.split('\n').flatMap(paragraph=>{
       let line=''
       const lines=[]
       for (const word of paragraph.trim().split(/\s+/)) {
