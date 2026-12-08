@@ -135,6 +135,8 @@ function quickAnswer(ctx,question,intent) {
   const direct=q.replace(/^(?:oi |ola )?tico /,'').replace(/ tico$/,'')
   if (/^(?:qual (?:e )?(?:o )?(?:seu|teu) nome|como (?:voce|vc) se chama|como (?:e )?seu nome|quem e (?:voce|vc|o tico)|quem (?:e|eh) tico|quem (?:e|eh) voce)$/.test(direct)||/^(?:quem|como) (?:e|eh) (?:o )?tico$/.test(q))
     return {text:'Au! Meu nome é Tico, o assistente da Orlevet.'}
+  if (/^(?:de onde (?:voce |vc )?(?:veio|e)|quem (?:te criou|criou voce)|qual (?:e )?a sua origem)$/.test(direct))
+    return {text:'Au! Fui criado pela Orlevet para ajudar clínicas veterinárias e pet shops. Sou um cachorrinho virtual!'}
   // Match a whole greeting so "Olá, como emito uma nota?" still gets its real answer.
   const greeting=q.replace(/\btico\b/g,' ').replace(/\s+/g,' ').trim()
   const hello='(?:o+i+|ola+|opa|e ai|bom dia|boa tarde|boa noite)'
@@ -169,7 +171,7 @@ function assistanceMessages(ctx,question,history,intent) {
   const company=ctx.company
   const duty=company&&functionOf(company)
   const guide=guideFor(ctx,intent)
-  const persona='Você é Tico, o cachorrinho virtual da Orlevet. Responda à última pergunta em português brasileiro, com uma ou duas frases curtas e amigáveis. Você foi criado pela Orlevet para ajudar clínicas e pet shops; não tem cidade natal.'
+  const persona='Você é Tico, cão virtual da Orlevet. Responda em português brasileiro, direto e breve.'
   const profile=profileNotes[duty]||'A Orlevet é um sistema para clínicas e pet shops. A área pública só tem informações gerais.'
   const q=normalize(question)
   const aboutProduct=/orlevet|plano|clinica|pet shop|sistema|plataforma|vacin|banho e tosa|nota fiscal|estoque|agenda|prontuario|pagamento|\bpdv\b/.test(intent)
@@ -180,7 +182,7 @@ function assistanceMessages(ctx,question,history,intent) {
   const writing=writingIntent(q)
   return [
     {role:'system',content:[persona,writing?'':publicGuide,guide&&!writing?profile:'',guide&&!writing?'Use esta orientação da Orlevet: '+guide:'',
-      writing?'Escreva uma mensagem que a equipe possa copiar. Exemplo de tom: “Oi! Passando pra te lembrar do atendimento. Se precisar de ajuda, é só falar com a gente.” Comece pela mensagem. Evite inventar nomes e horários.':''].filter(Boolean).join(' ')},
+      writing?'Entregue só a mensagem para copiar. Use os dados do pedido; não invente nomes nem horários.':''].filter(Boolean).join(' ')},
     ...(followUp?history.slice(-4):[]).map(turn=>({role:turn.role,content:turn.text})),
     {role:'user',content:question}
   ]

@@ -120,6 +120,7 @@ test('Tico answers the reported questions and plan FAQs even without its AI runt
   const x=await fixture(t,null)
   for (const [q,expected] of [
     ['Olá tudo bem?',/Tudo bem por aqui/],
+    ['De onde você veio ?',/Fui criado pela Orlevet/],
     ['Oi, Tico! Tudo bom?',/Tudo bem por aqui/],
     ['Boa tarde, como você está?',/Tudo bem por aqui/],
     ['Como vai?',/Tudo bem por aqui/],

@@ -137,7 +137,7 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
       const readyMs=Date.now()-started
       phase='completion'
       const response=await fetch(origin+'/v1/chat/completions',{method:'POST',headers,signal,body:JSON.stringify({
-        messages,stream:false,cache_prompt:true,temperature:0.45,top_p:0.9,max_tokens:44,repeat_penalty:1.09
+        messages,stream:false,cache_prompt:true,temperature:0.45,top_p:0.9,max_tokens:30,repeat_penalty:1.09
       })})
       if (!response.ok) {
         await response.body?.cancel()
