@@ -1,4 +1,5 @@
-import { allowsService } from './plans.js'
+import {canOperateCash} from './staff-functions.js'
+import {allowsService,retailModule} from './plans.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 import { dayKey } from './pages.js'
@@ -37,6 +38,7 @@ export async function pdvProducts(ctx,term='',kind='') {
   const search='%'+term.toLowerCase().replace(/[!%_]/g,matched=>'!'+matched)+'%'
   const products=await all(ctx.db,`SELECT p.id,p.name,p.sku,p.gtin,p.stock,p.price,p.item_type,f.profile
     FROM products p LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=?
+    AND NOT EXISTS (SELECT 1 FROM pet_service_catalog m WHERE m.company_id=p.company_id AND m.product_id=p.id AND (m.active=0 OR m.category='package'))
     AND (p.stock>0 OR p.item_type='service') AND (?='' OR p.item_type=?)
     AND (LOWER(p.name) LIKE ? ESCAPE '!' OR LOWER(p.sku) LIKE ? ESCAPE '!' OR p.gtin LIKE ? ESCAPE '!'
       OR (p.gtin IS NOT NULL AND ltrim(p.gtin,'0')=?)) ORDER BY p.name,p.id LIMIT 36`,
@@ -120,7 +122,18 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
   if (!cartId) {
     const drawer=await activeCash(ctx)
     const open=drawer?await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL',company.id,user.id):null
-    return startPdv(ctx,root,pdvName,open,error,drawer)
+    const pending=canOperateCash(company)?await all(db,`SELECT c.id,c.title,p.name AS pet,q.total FROM pet_case_catalog q
+      JOIN care_cases c ON c.company_id=q.company_id AND c.id=q.case_id
+      JOIN pets p ON p.company_id=c.company_id AND p.id=c.pet_id
+      WHERE q.company_id=? AND c.outcome='completed' AND q.total>0
+      AND NOT EXISTS (SELECT 1 FROM pet_case_sales l WHERE l.company_id=q.company_id AND l.case_id=q.case_id AND l.released_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM visit_tags t JOIN appointment_sales a ON a.company_id=t.company_id AND a.appointment_id=t.appointment_id
+         WHERE t.company_id=c.company_id AND t.case_id=c.id AND a.released_at IS NULL)
+      ORDER BY c.finished_at DESC LIMIT 30`,company.id):[]
+    const queue=pending.length?card('Serviços pet a cobrar',dataTable(['Pet','Atendimento','Total','Cobrança'],pending.map(row=>[
+      e(row.pet),e(row.title),e(money(row.total)),drawer?post(ctx,root+'/pdv/servico-pet/'+row.id,button('Cobrar','wallet')):'Abra o caixa'
+    ]))):''
+    return startPdv(ctx,root,pdvName,open,error,drawer,queue)
   }
   const cart=await one(db,'SELECT * FROM sales_carts WHERE company_id=? AND id=?',company.id,cartId)
   if (!cart) errors.missing()
@@ -131,13 +144,17 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
   const mutable=openForOperator&&!restricted
   const drawer=openForOperator?await activeCash(ctx):null
   if (openForOperator&&!drawer) return startPdv(ctx,root,pdvName,null,error,null)
-  const suggested=mutable&&appointment?await one(db,`SELECT id,name FROM products WHERE company_id=? AND item_type='service'
+  const fixedService=await one(db,`SELECT c.title,p.name AS pet FROM pet_case_sales l
+    JOIN care_cases c ON c.company_id=l.company_id AND c.id=l.case_id
+    JOIN pets p ON p.company_id=c.company_id AND p.id=c.pet_id
+    WHERE l.company_id=? AND l.cart_id=? AND l.released_at IS NULL`,company.id,cart.id)
+  const suggested=mutable&&appointment&&!fixedService?await one(db,`SELECT id,name FROM products WHERE company_id=? AND item_type='service'
     AND LOWER(name)=LOWER(?) ORDER BY id LIMIT 1`,company.id,appointment.service):null
   const pickup=await one(db,`SELECT o.id,c.name AS tutor FROM store_orders o JOIN clients c ON c.company_id=o.company_id AND c.id=o.client_id
     WHERE o.company_id=? AND o.cart_id=?`,company.id,cart.id)
   const regime=mutable?await productFiscalRegime(ctx):null
-  return activePdv(ctx,{pdvName,root,cart,mutable,restricted,notice,error,appointment,pickup,suggested,drawer,
-    items:(await cartItems(db,company.id,cart.id)).map(item=>({...item,fiscalIssue:mutable&&!ctx.demo?fiscalItemIssue(item,regime):''})),products:mutable&&!pickup?await pdvProducts(ctx):[]})
+  return activePdv(ctx,{pdvName,root,cart,mutable,restricted,notice,error,appointment,pickup,suggested,drawer,fixedService,
+    items:(await cartItems(db,company.id,cart.id)).map(item=>({...item,fiscalIssue:mutable&&!ctx.demo?fiscalItemIssue(item,regime):''})),products:mutable&&!pickup&&!fixedService?await pdvProducts(ctx):[]})
 }
 
 export async function salesAction(ctx,path,key,errors) {
@@ -147,6 +164,42 @@ export async function salesAction(ctx,path,key,errors) {
   const root=saleRoot(ctx)
   return transaction(db, async () => {
     const now=Date.now()
+    if (path==='case'||(path==='novo'&&key)) {
+      if (!canOperateCash(company)||!retailModule(company)) forbidden()
+      const caseId=path==='case'?key:(await one(db,`SELECT t.case_id FROM visit_tags t JOIN pet_case_catalog p
+        ON p.company_id=t.company_id AND p.case_id=t.case_id WHERE t.company_id=? AND t.appointment_id=?`,id,key))?.case_id
+      if (caseId) {
+        await requireCash(ctx,errors)
+        const quote=await one(db,`SELECT p.lines,p.total,c.outcome FROM pet_case_catalog p JOIN care_cases c
+          ON c.company_id=p.company_id AND c.id=p.case_id WHERE p.company_id=? AND p.case_id=? AND c.kind IN ('grooming','boarding')`,id,caseId)
+        if (!quote) missing()
+        if (quote.outcome!=='completed') conflict('Conclua o atendimento antes de cobrar.')
+        if (!quote.total) conflict('Este atendimento já está coberto pelo saldo do pacote.')
+        const existing=await one(db,`SELECT s.id,s.operator_id,s.closed_at FROM pet_case_sales l JOIN sales_carts s
+          ON s.company_id=l.company_id AND s.id=l.cart_id WHERE l.company_id=? AND l.case_id=? AND l.released_at IS NULL`,id,caseId)
+        if (existing) {
+          if (existing.operator_id===user.id||(existing.closed_at&&canReviewSales(company))) return cartLink(ctx,existing.id)
+          conflict(existing.closed_at?'Este serviço já foi pago.':'Este serviço está no caixa de outro operador.')
+        }
+        const appointment=(await one(db,'SELECT appointment_id FROM visit_tags WHERE company_id=? AND case_id=? AND appointment_id IS NOT NULL',id,caseId))?.appointment_id
+        if (appointment&&await one(db,'SELECT 1 FROM appointment_sales WHERE company_id=? AND appointment_id=? AND released_at IS NULL',id,appointment))
+          conflict('A visita já tem uma cobrança no caixa.')
+        const open=await one(db,`SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL`,id,user.id)
+        if (open&&(await one(db,`SELECT 1 FROM sales_cart_items WHERE company_id=? AND cart_id=? AND removed_at IS NULL
+          UNION ALL SELECT 1 FROM appointment_sales WHERE company_id=? AND cart_id=?
+          UNION ALL SELECT 1 FROM pet_case_sales WHERE company_id=? AND cart_id=?
+          UNION ALL SELECT 1 FROM store_orders WHERE company_id=? AND cart_id=? LIMIT 1`,id,open.id,id,open.id,id,open.id,id,open.id)))
+          conflict('Finalize ou cancele a venda aberta antes de cobrar este atendimento.')
+        const cartId=open?.id||await insertId(db,'INSERT INTO sales_carts(company_id,operator_id,created_at) VALUES (?,?,?)',id,user.id,now)
+        await run(db,'INSERT INTO pet_case_sales(company_id,case_id,cart_id) VALUES (?,?,?)',id,caseId,cartId)
+        if (appointment) await run(db,'INSERT INTO appointment_sales(company_id,cart_id,appointment_id) VALUES (?,?,?)',id,cartId,appointment)
+        for (const line of JSON.parse(quote.lines).filter(line=>line.price)) await run(db,`INSERT INTO sales_cart_items(company_id,cart_id,product_id,label,sku,quantity,unit_price)
+          VALUES (?,?,?,?,?,?,?)`,id,cartId,line.id,line.name,line.sku,line.quantity,line.price)
+        await audit(db,id,user.id,'Serviço pet encaminhado ao caixa',caseId)
+        return cartLink(ctx,cartId)
+      }
+      if (path==='case') missing()
+    }
     if (path==='novo') {
       await requireCash(ctx,errors)
       const open=await one(db,'SELECT id FROM sales_carts WHERE company_id=? AND operator_id=? AND closed_at IS NULL AND cancelled_at IS NULL',id,user.id)
@@ -215,10 +268,13 @@ export async function salesAction(ctx,path,key,errors) {
     }
     const drawer=await requireCash(ctx,errors)
     const pickup=await one(db,'SELECT id,product_id,quantity,unit_price FROM store_orders WHERE company_id=? AND cart_id=?',id,key)
+    const quoted=await one(db,'SELECT 1 FROM pet_case_sales WHERE company_id=? AND cart_id=? AND released_at IS NULL',id,key)
+    if (quoted&&['add','quantity','remove','discount'].includes(action)) conflict('Esta cobrança usa os valores registrados no atendimento. Cancele o carrinho se precisar refazer.')
     if (pickup&&['add','quantity','remove'].includes(action)) conflict('Este pedido deve ser cobrado com a mercadoria e a quantidade solicitadas.')
     if (action==='cancel') {
       await run(db,'UPDATE sales_carts SET cancelled_at=? WHERE company_id=? AND id=?',now,id,key)
       await run(db,'UPDATE appointment_sales SET released_at=? WHERE company_id=? AND cart_id=?',now,id,key)
+      await run(db,'UPDATE pet_case_sales SET released_at=? WHERE company_id=? AND cart_id=?',now,id,key)
       if (pickup) {
         await run(db,'UPDATE store_orders SET cart_id=NULL WHERE company_id=? AND id=?',id,pickup.id)
         await audit(db,id,user.id,'Pedido devolvido à fila de retirada',pickup.id)
@@ -239,6 +295,7 @@ export async function salesAction(ctx,path,key,errors) {
         (sku=? OR (gtin IS NOT NULL AND ltrim(gtin,'0')=?)) ORDER BY CASE WHEN sku=? THEN 0 ELSE 1 END LIMIT 1`,
         id,sku,sku.replace(/^0+/,''),sku):
         await one(db,'SELECT * FROM products WHERE company_id=? AND id=?',id,numeric(form.get('product')))
+      if (product&&await one(db,"SELECT 1 FROM pet_service_catalog WHERE company_id=? AND product_id=? AND (active=0 OR category='package')",id,product.id)) bad('Item inativo ou pacote que deve ser lançado pelo atendimento.')
       if (!product) bad('Código não encontrado. Confira a leitura ou selecione o produto na busca.')
       const existing=items.find(i=>i.product_id===product.id)
       if (!existing && items.length>=50) bad('Cada venda aceita até 50 itens diferentes.')

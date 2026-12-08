@@ -1,3 +1,5 @@
+import {vaccineOptions} from './catalog/pet-vaccines.js'
+import {serviceSelection} from './pet-catalog.js'
 import { clinicalModule, retailModule } from './plans.js'
 import { allowsCareKind } from './staff-functions.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
@@ -124,7 +126,7 @@ export async function careAction(ctx,action,id,errors) {
       await audit(db,company.id,user.id,space.active?'Espaço bloqueado':'Espaço liberado',id)
       return root+'/cuidados?area='+space.kind+'&salvo'
     }
-    const pet=await one(db,'SELECT id,client_id FROM pets WHERE company_id=? AND id=?',company.id,id||numeric(form.get('pet')))
+    const pet=await one(db,'SELECT id,client_id,species,breed FROM pets WHERE company_id=? AND id=?',company.id,id||numeric(form.get('pet')))
     if (!pet) missing()
     if (action==='start') {
       const kind=select(form,'kind',Object.keys(workflows))
@@ -137,12 +139,15 @@ export async function careAction(ctx,action,id,errors) {
         if (await one(db,'SELECT id FROM care_cases WHERE company_id=? AND space_id=? AND finished_at IS NULL',company.id,space)) conflict('Esse espaço já está ocupado.')
         if (await one(db,'SELECT id FROM care_cases WHERE company_id=? AND pet_id=? AND kind=? AND finished_at IS NULL',company.id,pet.id,kind)) conflict('Este paciente já está nesta fila.')
       }
-      const title=value(form,'title',100,true)
+      const selected=await serviceSelection(ctx,kind,pet,errors)
+      const title=selected?selected.lines[0].name:value(form,'title',100,true)
       const internal=value(form,'internal_note',1600)
       const target=await insertId(db,`INSERT INTO care_cases(company_id,pet_id,client_id,space_id,kind,title,created_at)
         VALUES (?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,space,kind,title,now)
       await run(db,`INSERT INTO care_events(company_id,case_id,author_id,stage,internal_note,created_at)
         VALUES (?,?,?,0,?,?)`,company.id,target,user.id,internal,now)
+      if (selected) await run(db,'INSERT INTO pet_case_catalog(company_id,case_id,lines,total,package_case_id,package_product_id) VALUES (?,?,?,?,?,?)',
+        company.id,target,JSON.stringify(selected.lines),selected.total,selected.debit?.case||null,selected.debit?.id||null)
       await attachCareToVisit(ctx,form.get('visit'),{id:target,kind,petId:pet.id},errors)
       await audit(db,company.id,user.id,'Atendimento aberto em '+flow.name,target)
       return root+'/cuidados/atendimento/'+target+'?salvo'
@@ -161,7 +166,12 @@ export async function careAction(ctx,action,id,errors) {
     }
     if (action==='dose') {
       await requireClinicalIdentity(ctx,errors)
-      const name=value(form,'name',100,true).replace(/\s+/g,' ')
+      const custom=value(form,'name',100).replace(/\s+/g,' ')
+      const chosen=value(form,'catalog_vaccine',100)
+      if (chosen&&!vaccineOptions(pet.species,pet.breed).includes(chosen)) bad('Selecione uma vacina do catálogo desta espécie.')
+      if (chosen&&custom) bad('Selecione uma vacina do catálogo ou preencha o nome manualmente.')
+      const name=custom||chosen
+      if (!name) bad('Selecione ou informe o nome da vacina.')
       const applied=value(form,'applied_on',10,true)
       const due=value(form,'due_on',10)
       const expiry=value(form,'expires_on',10,true)

@@ -115,7 +115,7 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
       ctx.url.searchParams.has('retirada')?'Carteira retirada do portal.':ctx.url.searchParams.has('vacina-registrada')?'Vacina registrada na carteira.':
       ctx.url.searchParams.has('foto-salva')?'Foto do rótulo salva. Emita uma nova via assinada para incluir a foto no PDF.':'')+
     vaccineOverview(vaccines)+
-    (ctx.url.searchParams.has('registrar')?`<section id="registrar-vacina" class="vet-anchor">${card('Registrar aplicação',vaccineForm(ctx,path+'/vacina'))}</section>`:'')+
+    (ctx.url.searchParams.has('registrar')?`<section id="registrar-vacina" class="vet-anchor">${card('Registrar aplicação',vaccineForm(ctx,path+'/vacina',pet))}</section>`:'')+
     `<section class="vax-applications"><h2>Vacinas aplicadas</h2>${rows}</section>`+
     (vaccines.length?`<div class="vax-wallet-actions"><div><strong>${activeCard?'Última via assinada':'Gerar carteira'}</strong>
       <span>${activeCard?e(activeCard.certificate_holder)+' · CRMV '+e(activeCard.crmv)+' · '+e(displayTime(activeCard.created_at)):'Use o e-CPF A1 para publicar a via assinada no portal do tutor.'}</span></div>

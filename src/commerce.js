@@ -1,3 +1,4 @@
+import {suggestedProductName} from './pet-catalog.js'
 import { enforceFiscalGoods, fiscalItemIssue } from './fiscal-items.js'
 import { token } from './auth.js'
 import { all, one, run, transaction, audit, insertId } from './db.js'
@@ -37,7 +38,7 @@ function productForm(ctx,root,product,regime) {
       ${product?`<p>${service?'Serviço':'Mercadoria'}</p>`:field('Tipo de item','item_type',{
         choices:[['goods','Mercadoria'],['service','Serviço']],value:'goods',required:true
       })}
-      ${field('Nome','name',{required:true,max:90,value:product?.name})}
+      ${field('Nome','name',{required:true,max:90,value:product?.name||suggestedProductName(ctx.url.searchParams.get('modelo'))})}
       <div class="form-grid">${field('Código interno (SKU)','sku',{required:true,max:32,value:product?.sku})}
       ${service?'':`<div data-goods-only>${field('Código de barras (GTIN)','gtin',{max:14,value:product?.gtin,placeholder:'Leia ou digite o código',inputmode:'numeric'})}</div>`}</div>
       ${fiscal&&!service?`<section class="product-lookup" data-goods-only data-product-lookup="${e(lookupUrl)}"
@@ -119,7 +120,7 @@ async function stockPage(ctx,root) {
     '<p>Cadastre uma mercadoria para registrar a primeira entrada.</p>'
   const action=url.searchParams.get('acao')
   const showTools=action==='entrada'||action==='cadastrar'
-  const shortcuts=(fiscal?link('Entradas por NF-e',stock+'/notas','file','primary'):'')+
+  const shortcuts=(ctx.company.role==='owner'?link('Modelos de produtos pet',root+'/catalogo-pet/produtos','grid'):'')+(fiscal?link('Entradas por NF-e',stock+'/notas','file','primary'):'')+
     link('Cadastrar item',href(filter,page,'cadastrar')+'#form-produto','plus',fiscal?'secondary':'primary')+
     link('Entrada manual',href(filter,page,'entrada')+'#form-entrada','box')+link('Ver movimentações','#movimentacoes','clock')
   return shell(ctx,'Estoque',`<div class="service-page stock-page"><header class="service-hero service-stock"><div><h1>Estoque e serviços</h1>

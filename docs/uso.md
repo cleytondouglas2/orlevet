@@ -146,3 +146,13 @@ Após a validação, vincule cada item a uma mercadoria cadastrada e confira a q
 - Em **Central veterinária → Passagem de plantão**, abra a internação. O resumo reúne doses das últimas e próximas 12 horas, doses atrasadas, última aferição, observações, alertas e exames abertos. O veterinário registra as orientações junto com a cópia dos dados daquele momento. Outro profissional habilitado pode confirmar a leitura e consultar a ficha original.
 - Em **Portal do Parceiro → Estoque**, crie e aprove o pedido. Se houver cotação, informe o CNPJ do fornecedor e o custo bruto por unidade. Em **Estoque → Entradas por NF-e**, consulte o XML na SEFAZ, vincule o pedido aprovado, conte a mercadoria e compare os três registros. Informe a conversão de embalagem quando for necessária e justifique divergências de custo. Lotes do XML compatíveis com a contagem são registrados com lote e validade. O pedido vinculado é concluído junto com a entrada.
 - Em **Automações e tarefas**, o proprietário escolhe o gatilho, o limite quando aplicável, o responsável e o prazo. As regras podem encaminhar rejeições fiscais de produção, saldo baixo, doses hospitalares atrasadas e atrasos na agenda. O responsável registra o resultado na fila e pode abrir a fonte do evento. Tarefas clínicas seguem o acesso por CRMV.
+
+### Catálogo pet
+
+No painel de **Banho e tosa** ou **Hotel e creche**, o proprietário abre **Serviços, pacotes e preços**, ativa os modelos que utiliza e informa os preços praticados. Também pode cadastrar serviços e adicionais próprios e montar pacotes com vários componentes, quantidades e validade.
+
+No recebimento, selecione o pet e um item do catálogo ou um saldo já pago. Os adicionais são lançados separadamente. O atendimento guarda o preço da seleção; mudanças de preço valem para novos atendimentos. Depois de concluir, use **Levar valores ao caixa** ou a fila **Serviços pet a cobrar** no PDV. Após o pagamento de um pacote, o saldo fica disponível para o mesmo pet e tutor. Cada atendimento consome uma unidade do item escolhido, e um cancelamento anterior à conclusão devolve essa unidade.
+
+Na carteira de vacinação, escolha uma vacina da espécie do paciente ou informe o nome do rótulo. O catálogo é uma referência de registro, sem indicação automática de produto, dose ou reforço. Confira a disponibilidade e a bula aplicável. As referências do catálogo são WSAVA (cães e gatos), AAEP/Merck (equinos), Merck (furões e aves de criação) e VMD (coelhos).
+
+No **Estoque**, use **Modelos de produtos pet** para preencher o nome de uma mercadoria. Informe o SKU, preço e demais dados do item comercial; o estoque começa zerado até a entrada ser registrada.

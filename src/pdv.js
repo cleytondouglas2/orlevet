@@ -35,7 +35,7 @@ function salesFrame(ctx,pdvName,content,root,cart) {
     </div>`,{...assets,assistant:ticoContext(ctx)})
 }
 
-export function startPdv(ctx,root,pdvName,open,error,drawer) {
+export function startPdv(ctx,root,pdvName,open,error,drawer,extra='') {
   const state=drawer?chip('Caixa #'+drawer.id+' aberto','green'):chip('Caixa fechado','amber')
   return salesFrame(ctx,pdvName,flash(error,'bad')+`<section class="pos-launch">
     <div class="pos-launch-copy"><span class="pos-launch-mark">${icon(drawer?'cart':'shield')}</span><div>${state}
@@ -53,7 +53,7 @@ export function startPdv(ctx,root,pdvName,open,error,drawer) {
       ${drawer?`<div class="pos-launch-tile tile-clinic">${icon('calendar')}<strong>Atendimentos</strong>
         ${link('Cobrar atendimento',root+'/agenda?cobrancas=1','arrow')}</div>`:''}
     </div>
-  </section>`,root)
+  </section>`+extra,root)
 }
 
 function catalogProduct(product) {
@@ -126,7 +126,7 @@ function checkout(ctx,current,total,pending) {
   `,'class="pos-checkout" data-pos-total="'+total+'"')
 }
 
-export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restricted,notice,error,appointment,pickup,suggested,drawer}) {
+export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restricted,notice,error,appointment,pickup,suggested,drawer,fixedService}) {
   const current=root+'/pdv/carrinho/'+cart.id
   const total=cart.closed_at?cart.amount:items.reduce((sum,item)=>sum+lineTotal(item),0)
   const gross=items.reduce((sum,item)=>sum+item.quantity*item.unit_price,0)
@@ -142,11 +142,11 @@ export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restrict
       ${actionForm(ctx,root+'/pdv/novo','',`<button class="pos-finish" type="submit">${icon('plus')} Nova venda</button>`)}`:''
   const itemList=`<section class="pos-panel pos-items" aria-labelledby="pos-cart-title"><div class="pos-panel-title">
     <div><h2 id="pos-cart-title">Itens da venda</h2><p>${units} ${units===1?'unidade':'unidades'}</p></div></div>
-    ${items.length?`<ul class="pos-lines">${items.map(item=>line(ctx,current,item,mutable,pickup)).join('')}</ul>`:
+    ${items.length?`<ul class="pos-lines">${items.map(item=>line(ctx,current,item,mutable&&!fixedService,pickup)).join('')}</ul>`:
       '<p class="pos-empty-items">Os itens lançados aparecem aqui.</p>'}
   </section>`
   const shortcuts=mutable?`<nav class="pos-shortcuts" aria-label="Atalhos do caixa">
-    ${pickup?'':`<a class="pos-key pos-key-search" href="#pos-catalog-title" data-action-focus="search"><kbd>F2</kbd><span>Buscar item</span>${icon('search')}</a>`}
+    ${pickup||fixedService?'':`<a class="pos-key pos-key-search" href="#pos-catalog-title" data-action-focus="search"><kbd>F2</kbd><span>Buscar item</span>${icon('search')}</a>`}
     <details class="pos-key-cancel" data-pos-cancel><summary class="pos-key"><kbd>F3</kbd><span>Cancelar venda</span>${icon('x')}</summary>
       <div class="pos-cancel-panel"><strong>Cancelar a venda #${cart.id}?</strong><p>${pickup?'O pedido volta para a fila de retirada.':'A venda fica no histórico como cancelada.'}</p>
       ${actionForm(ctx,current,'cancel','<button class="button pos-confirm-cancel" type="submit">Confirmar cancelamento</button>')}</div></details>
@@ -154,7 +154,7 @@ export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restrict
     <a class="pos-key pos-key-drawer" href="${root}/pdv/caixa" data-pos-drawer><kbd>F7</kbd><span>Meu caixa</span>${icon('shield')}</a>
     <a class="pos-key pos-key-history" href="${root}/vendas" data-pos-history><kbd>F8</kbd><span>Vendas</span>${icon('wallet')}</a>
     </nav>`:''
-  const charge=pickup?`<div class="pos-appointment"><span class="pos-product-icon">${icon('box')}</span><div><strong>Pedido #${pickup.id} · ${e(pickup.tutor)}</strong><p>Retirada no estabelecimento</p></div>
+  const charge=fixedService?`<div class="pos-appointment"><span class="pos-product-icon">${icon('paw')}</span><div><strong>${e(fixedService.pet)} · ${e(fixedService.title)}</strong><p>Valores registrados no atendimento.</p></div></div>`:pickup?`<div class="pos-appointment"><span class="pos-product-icon">${icon('box')}</span><div><strong>Pedido #${pickup.id} · ${e(pickup.tutor)}</strong><p>Retirada no estabelecimento</p></div>
     ${link('Fila de pedidos',root+'/pedidos','arrow')}</div>`:appointment?`<div class="pos-appointment"><span class="pos-product-icon">${icon('paw')}</span><div><strong>${e(appointment.pet)} · ${e(appointment.service)}</strong>
     <p>Atendimento de ${e(appointment.starts_at.slice(0,10).split('-').reverse().join('/'))} às ${e(appointment.starts_at.slice(11,16))}</p></div>
     ${suggested&&!items.some(item=>item.item_type==='service')?`<button type="submit" class="button secondary" form="pos-product" name="product" value="${suggested.id}">
@@ -164,8 +164,8 @@ export function activePdv(ctx,{pdvName,root,cart,items,products,mutable,restrict
     ${actionForm(ctx,current,'cancel','<button class="button secondary" type="submit">Cancelar venda</button>')}
     </section>`:''
   const cashStatus=drawer?`<div class="pos-drawer-state">${chip('Caixa #'+drawer.id+' aberto','green')}<a href="${root}/pdv/caixa">Abertura e fechamento ${icon('arrow')}</a></div>`:''
-  return salesFrame(ctx,pdvName,cashStatus+shortcuts+flash(error,'bad')+notice+charge+restrictedCharge+`<div class="pos-grid ${mutable&&!pickup?'':'pos-readonly'}">
-    ${mutable&&!pickup?catalog(ctx,root,current,products,units):''}
+  return salesFrame(ctx,pdvName,cashStatus+shortcuts+flash(error,'bad')+notice+charge+restrictedCharge+`<div class="pos-grid ${mutable&&!pickup&&!fixedService?'':'pos-readonly'}">
+    ${mutable&&!pickup&&!fixedService?catalog(ctx,root,current,products,units):''}
     <div class="pos-work">${itemList}
     <aside class="pos-payment" id="pos-payment" aria-labelledby="pos-total-title">
       <div class="pos-total-price"><h2 id="pos-total-title">${cart.cancelled_at?'Total cancelado':cart.closed_at?'Total da venda':'Total a pagar'}</h2><strong>${money(total)}</strong></div>

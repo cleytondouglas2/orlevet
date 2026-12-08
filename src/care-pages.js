@@ -1,8 +1,10 @@
+import {brl,catalogItems,packageBalances} from './pet-catalog.js'
+import {vaccineOptions} from './catalog/pet-vaccines.js'
 import { clinicalModule } from './plans.js'
 import { token } from './auth.js'
 import { all, audit, one } from './db.js'
 import { careKinds, careRoot, dateKey, displayDate, displayTime, getCase, nextSteps, patientCases, preventionQueue, stepName, workflows } from './care.js'
-import { functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
+import { canOperateCash, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 import { vaccineLabelField, vaccinationScripts, vaccinationStyles } from './vaccine-presentation.js'
 import { issueTag, pickupForm, scaleControl, visitAssets } from './visit-pages.js'
@@ -10,11 +12,16 @@ import { issueTag, pickupForm, scaleControl, visitAssets } from './visit-pages.j
 export const extensionAssets={styles:['/assets/extension.css?v=1']}
 export const operationField=()=>`<input type="hidden" name="operation" value="${token()}">`
 export const startForm=(ctx,route,fields)=>`<form method="post" action="${e(route)}" class="stack">${csrf(ctx)}${operationField()}${fields}</form>`
-export const vaccineForm=(ctx,action)=>startForm(ctx,action,
-  field('Vacina','name',{required:true,max:100})+field('Fabricante','manufacturer',{required:true,max:90})+
+export const vaccineForm=(ctx,action,pet)=>startForm(ctx,action,
+  (vaccineOptions(pet?.species,pet?.breed).length?field('Vacinas do catálogo','catalog_vaccine',{
+    choices:vaccineOptions(pet.species,pet.breed).map(name=>[name,name])
+  }):'')+field('Outra vacina (nome no rótulo)','name',{max:100,required:!vaccineOptions(pet?.species,pet?.breed).length})+
+  '<p>Selecione a vacina ou digite o nome do rótulo. A indicação e o reforço são definidos pelo veterinário.</p>'+
+  field('Fabricante','manufacturer',{required:true,max:90})+
   field('Lote','batch',{required:true,max:50})+field('Validade do lote','expires_on',{type:'date',required:true})+
   field('Aplicada em','applied_on',{type:'date',required:true,value:dateKey()})+
   field('Próximo reforço (dia, mês e ano)','due_on',{type:'date'})+vaccineLabelField()+button('Registrar aplicação','shield'))
+
 const saved=ctx=>flash(ctx.url.searchParams.has('salvo')?'Registro salvo.':'')
 const areaRoot=ctx=>careRoot(ctx)+'/cuidados'
 const formatWeight=grams=>new Intl.NumberFormat('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3}).format(grams/1000)+' kg'
@@ -68,7 +75,7 @@ async function servicePage(ctx,kind) {
   const root=areaRoot(ctx)
   const flow=workflows[kind]
   const boarding=kind==='boarding'
-  const [patients,active,recent,spaces]=await Promise.all([
+  const [patients,active,recent,spaces,catalog,balances]=await Promise.all([
     all(db,`SELECT p.id,p.name,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
       WHERE p.company_id=? ORDER BY p.name,p.id`,company.id),
     all(db,`SELECT b.id,b.pet_id,b.title,b.stage,b.kind,b.created_at,b.finished_at,b.outcome,p.name AS pet,p.photo IS NOT NULL AS has_photo,
@@ -78,7 +85,7 @@ async function servicePage(ctx,kind) {
     all(db,patientCases+` WHERE b.company_id=? AND b.kind=? AND b.finished_at IS NOT NULL ORDER BY b.finished_at DESC,b.id DESC LIMIT 30`,company.id,kind),
     boarding?all(db,`SELECT s.id,s.name,s.active,b.id AS case_id,p.name AS pet FROM care_spaces s
       LEFT JOIN care_cases b ON b.company_id=s.company_id AND b.space_id=s.id AND b.finished_at IS NULL
-      LEFT JOIN pets p ON p.company_id=b.company_id AND p.id=b.pet_id WHERE s.company_id=? AND s.kind='boarding' ORDER BY s.name,s.id`,company.id):[]
+      LEFT JOIN pets p ON p.company_id=b.company_id AND p.id=b.pet_id WHERE s.company_id=? AND s.kind='boarding' ORDER BY s.name,s.id`,company.id):[],catalogItems(ctx,kind),packageBalances(ctx,kind)
   ])
   const free=spaces.filter(space=>space.active&&!space.case_id)
   const occupied=spaces.filter(space=>space.case_id)
@@ -92,11 +99,19 @@ async function servicePage(ctx,kind) {
     ['Prontos para retirada',stages.at(-1).cases.length,'green','check']]
   const metrics=`<div class="service-metrics">${counts.map(([label,count,tone,symbol])=>`<article class="service-metric service-tone-${tone}">
     <span>${icon(symbol)}</span><div><strong>${count}</strong><small>${label}</small></div></article>`).join('')}</div>`
+  const purchasable=catalog.filter(i=>i.active&&i.category!=='extra')
+  const extras=catalog.filter(i=>i.active&&i.category==='extra')
+  const selection=(purchasable.length||balances.length)?`
+    ${purchasable.length?field('Serviço ou pacote','service_product',{choices:purchasable.map(i=>[i.id,i.name+' · '+brl(i.price)])}):''}
+    ${purchasable.length?field('Quantidade do serviço avulso','service_quantity',{type:'number',value:1}):''}
+    ${balances.length?field('Usar um saldo já pago','use_package',{choices:balances.map(i=>[i.case+':'+i.id,(patients.find(p=>p.id===i.pet)?.name||'Pet')+' · '+i.name+' ('+i.left+' disponíveis) · '+i.package])}):''}
+    ${extras.length?`<fieldset class="service-choice-grid"><legend>Adicionais</legend>${extras.map(i=>`<label><input type="checkbox" name="service_extras" value="${i.id}"> ${e(i.name)} · ${e(brl(i.price))}</label>`).join('')}</fieldset>`:''}`:''
   const start=(!boarding||free.length)&&patients.length?startForm(ctx,root+'/abrir',`<input type="hidden" name="kind" value="${kind}">
     ${url.searchParams.has('visita')?`<input type="hidden" name="visit" value="${e(url.searchParams.get('visita'))}">`:''}
     ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:url.searchParams.get('patient')})}
     ${boarding?field('Vaga disponível','space',{choices:free.map(s=>[s.id,s.name]),required:true,value:url.searchParams.get('vaga')}):''}
-    ${field(boarding?'Identificação da estadia':'Serviço solicitado','title',{max:100,required:true,placeholder:boarding?'Ex.: Creche diária':'Ex.: Banho e tosa higiênica'})}
+    ${selection}
+    ${field('Descrição para atendimento fora do catálogo','title',{max:100,required:!selection,placeholder:'Preencha se não selecionar um item'})}
     ${field('Observação para a equipe','internal_note',{max:1600,multiline:true})}${button(boarding?'Confirmar entrada':'Receber para o serviço','check')}`):
     `<p>${patients.length?'Não há vagas disponíveis neste momento.':'Cadastre um paciente para registrar a entrada.'}</p>`+
     (patients.length?'':link('Cadastrar paciente',careRoot(ctx)+'/pacientes/novo','plus'))
@@ -108,7 +123,7 @@ async function servicePage(ctx,kind) {
   const subtitle=boarding?'Acompanhe as vagas, organize as entradas e registre a saída de cada pet.':'Acompanhe cada pet da chegada à retirada e encontre os serviços por etapa.'
   return shell(ctx,flow.name,`<div class="service-page service-${kind}">${serviceHeader(kind,subtitle,
     link(boarding?'Registrar entrada':'Receber pet','#recepcao','plus','primary')+
-    (boarding?link('Ver vagas','#vagas','grid'):link('Ver fila','#atendimentos','grid'))+link('Central de cuidados',root,'chevron'))}
+    (boarding?link('Ver vagas','#vagas','grid'):link('Ver fila','#atendimentos','grid'))+link('Central de cuidados',root,'chevron')+(company.role==='owner'?link('Serviços, pacotes e preços',careRoot(ctx)+'/catalogo-pet/'+kind,'box'):''))}
     ${saved(ctx)}${metrics}${boarding?spaceMap(ctx,spaces,root):''}
     <section class="service-section" id="atendimentos"><header><div><h2>${boarding?'Pets em atendimento':'Fila de banho e tosa'}</h2>
     <p>${boarding?'Veja os pets recebidos e os que já estão hospedados.':'Toque em uma etapa para ver os pets que estão nela.'}</p></div></header>${filters}${columns}</section>
@@ -199,11 +214,17 @@ export async function casePage(ctx,id,errors) {
     link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+item.pet_id+(item.kind==='hospital'?'?internacao='+item.id:''),'activity','primary'):
     link('Ficha do paciente',root+'/paciente/'+item.pet_id,'paw')
   if (item.kind==='grooming'||item.kind==='boarding') {
+    const quoted=await one(ctx.db,'SELECT lines,total FROM pet_case_catalog WHERE company_id=? AND case_id=?',ctx.company.id,id)
+    const checkout=quoted&&item.outcome==='completed'&&quoted.total>0&&canOperateCash(ctx.company)
+      ?startForm(ctx,careRoot(ctx)+'/pdv/servico-pet/'+id,button('Levar valores ao caixa','check')):''
+    const billing=quoted?card('Serviços e valores',dataTable(['Item','Quantidade','Subtotal'],JSON.parse(quoted.lines).map(line=>[
+      e(line.name),line.quantity,line.price?e(brl(line.price*line.quantity)):'Saldo do pacote'
+    ]))+`<p><strong>Total: ${e(brl(quoted.total))}</strong></p>`+checkout):''
     const pickup=await one(ctx.db,`SELECT r.delegate,r.collected_at,r.belongings,r.expires_at FROM visit_pickups r JOIN pets p
       ON p.company_id=r.company_id AND p.client_id=r.client_id AND p.id=? WHERE r.company_id=? AND r.case_id=?`,item.pet_id,ctx.company.id,id)
     return shell(ctx,flow.name,`<div class="service-page">
       ${serviceHeader(item.kind,item.title+(item.space?' · '+item.space:''),link('Voltar ao painel',root+'?area='+item.kind,'chevron')+patient+tag,item.pet)}
-      ${saved(ctx)}${card('Etapas',state(item)+timeline)}<div class="ext-split"><div>${log}</div><div>${pickup?card('Retirada autorizada',pickupForm(ctx,id,pickup)):''}${actions}</div></div></div>`,
+      ${saved(ctx)}${billing}${card('Etapas',state(item)+timeline)}<div class="ext-split"><div>${log}</div><div>${pickup?card('Retirada autorizada',pickupForm(ctx,id,pickup)):''}${actions}</div></div></div>`,
       {...serviceAssets,styles:[...serviceAssets.styles,...visitAssets.styles],scripts:visitAssets.scripts,serviceArea:item.kind})
   }
   return shell(ctx,flow.name,headline(item.title,item.pet+(item.space?' · '+item.space:''),`<div class="vet-actions">${patient}${tag}</div>`)+
@@ -250,7 +271,7 @@ export async function patientCarePage(ctx,petId,errors) {
     field('Peso (kg)','weight',{required:true,max:10,inputmode:'decimal',placeholder:'4,250'})+
     scaleControl()+
     field('Data da pesagem','measured_on',{type:'date',required:true,value:dateKey()})+button('Salvar pesagem','check')))
-  const registerVaccine=tutor||!ctx.company.crmv?'':'<div id="vacinas">'+card('Registrar vacina',vaccineForm(ctx,base+'/vacina'))+'</div>'
+  const registerVaccine=tutor||!ctx.company.crmv?'':'<div id="vacinas">'+card('Registrar vacina',vaccineForm(ctx,base+'/vacina',pet))+'</div>'
   const showVaccines=isClinicalOperator(ctx.company)||tutor&&(clinicalModule(ctx.company)||doses.length>0)
   const newest=weights[0]
   const older=weights[1]

@@ -8,7 +8,7 @@ import { petPhotoField, photoScript, photoStyle } from './photo-field.js'
 import { allowsDutyService, canOperateCash, functionChoices, functionJoins, functionLabels, functionOf, serviceDepartment, staffFunctionColumn } from './staff-functions.js'
 
 export const kinds = ['Clínica veterinária','Hospital veterinário','Pet shop','Banho e tosa','Hotel e creche','Atendimento domiciliar','Outro']
-export const species = ['Canina','Felina','Ave','Equina','Roedor','Réptil','Outra']
+export const species = ['Canina','Felina','Ave','Equina','Roedor','Coelho','Furão','Réptil','Outra']
 export const services = ['Consulta','Retorno','Vacinação','Exame','Cirurgia','Banho e tosa','Hospedagem','Atendimento domiciliar']
 const choices = items => items.map(item=>[item,item])
 const companyPath = ctx => `${ctx.base}/empresa/${ctx.company.slug}`

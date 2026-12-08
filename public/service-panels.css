@@ -101,3 +101,8 @@ a.service-metric:hover{border-color:var(--tone-ink,var(--brand))}
   .stock-card-grid{grid-template-columns:repeat(auto-fill,minmax(min(135px,100%),1fr));gap:6px}.stock-item{padding:8px}
   .stock-item dl{grid-template-columns:minmax(0,1fr)}
 }
+
+.service-choice-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.service-choice-grid label{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:5px 7px;border-radius:8px;background:var(--surface);overflow-wrap:anywhere}
+.service-choice-grid input[type=number]{width:72px;min-width:0;flex:none}
+.service-choice-grid input[type=checkbox]{width:1.1rem;height:1.1rem;flex:none}

@@ -1,3 +1,4 @@
+import {petCatalogRoute} from './pet-catalog.js'
 import { reportsRoute } from './reports.js'
 import { sectorDetails } from './sector-design.js'
 import { createServer } from 'node:http'
@@ -691,6 +692,8 @@ async function companyRoutes(ctx,path) {
     }
     missing()
   }
+  const petCatalog=path.match(/^catalogo-pet\/(grooming|boarding|produtos)$/)
+  if (petCatalog) return sendConnected(ctx,await petCatalogRoute(ctx,petCatalog[1],errors))
   const care=path.match(/^cuidados\/(paciente|atendimento|espacos)(?:\/(\d+)(?:\/(pesagem|vacina|avancar|anotar|cancelar))?)?$/)
   if (path==='cuidados'&&method==='GET') {
     const area=url.searchParams.get('area')
@@ -779,8 +782,9 @@ async function companyRoutes(ctx,path) {
   }
   const review=path.match(/^retaguarda\/(configurar|\d+)$/)
   const checkoutAppointment=path.match(/^pdv\/atendimento\/(\d+)$/)
-  if (method==='POST' && (path==='pdv/novo'||checkoutAppointment)) {
-    try { return redirect(ctx,await salesAction(ctx,'novo',checkoutAppointment?numeric(checkoutAppointment[1]):null,errors)) }
+  const checkoutCare=path.match(/^pdv\/servico-pet\/(\d+)$/)
+  if (method==='POST' && (path==='pdv/novo'||checkoutAppointment||checkoutCare)) {
+    try { return redirect(ctx,await salesAction(ctx,checkoutCare?'case':'novo',checkoutCare?numeric(checkoutCare[1]):checkoutAppointment?numeric(checkoutAppointment[1]):null,errors)) }
     catch (error) {
       if (!(error instanceof RequestError) || error.status!==409) throw error
       return reply(ctx,409,await salesPage(ctx,'pdv',null,errors,error.message))
