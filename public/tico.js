@@ -144,7 +144,7 @@
       audioStatus.hidden=false
     }
     function playClip(clip,request) {
-      const src='/assets/tico-audio/'+clip+'.mp3?v=4'
+      const src='/assets/tico-audio/'+clip+'.mp3?v=5'
       audio.onerror=()=>audioFailed(request)
       if (audio.getAttribute('src')!==src||audio.error) audio.src=src
       else audio.currentTime=0

@@ -28,7 +28,7 @@ Os testes levantam um servidor temporário e usam bancos isolados em memória. A
 
 ## Áudio do Tico
 
-As falas do personagem foram sintetizadas em português brasileiro com a voz Alex do Kokoro v1.0. O texto exibido e as falas gravadas usam o catálogo em `src/catalog/tico-voice.json`. A reprodução começa pelo botão **Ouvir o Tico**. [Modelo Kokoro v1.0](https://huggingface.co/hexgrad/Kokoro-82M)
+As falas do Tico foram sintetizadas localmente em português brasileiro com Chatterbox Multilingual, usando a referência de timbre original do personagem. As gravações usam pausas mais suaves, variação de entonação e os textos do catálogo em `src/catalog/tico-voice.json`. A reprodução começa pelo botão **Ouvir o Tico**. [Modelo Chatterbox Multilingual](https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX)
 
 Para ler respostas que consultam dados da empresa, o navegador usa uma voz local em português brasileiro, quando disponível. Nos demais dispositivos, o Tico avisa por áudio que os dados estão na conversa.
 
