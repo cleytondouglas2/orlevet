@@ -1,4 +1,5 @@
-import { brand, e, icon } from './view.js'
+import { brand, e, icon, loadingAssets, navigationLoader } from './view.js'
+import { publicPlans } from './subscription-pages.js'
 import { ticoAssets, ticoWidget } from './tico.js'
 
 const description = 'Agenda online, acompanhamento dos pets, banho e tosa, internação, loja para retirada e PDV em uma plataforma para clínicas veterinárias e pet shops.'
@@ -40,13 +41,14 @@ const resources = [
 ]
 
 const questions = [
+  ['O que acontece após os 7 dias?', 'O acesso à operação é pausado até a confirmação de um pagamento mensal via Pix. O teste começa sem cobrança e sem débito automático.'],
   ['Para quem é a Orlevet?', 'Para clínicas veterinárias e pet shops que precisam organizar atendimentos, cadastros e vendas em um espaço próprio.'],
   ['Como minha equipe entra na plataforma?', 'O administrador da empresa gera um convite e define as permissões de cada pessoa. A pessoa convidada ativa o acesso pelo link recebido e cria a própria senha.'],
   ['O que preciso para emitir NF-e ou NFC-e?', 'A empresa precisa configurar o emitente e a tributação dos produtos, vincular uma conta na Focus NFe e validar a emissão em homologação. A configuração inclui certificado A1 e CSC para NFC-e.'],
   ['Posso usar a logomarca da minha empresa?', 'Sim. O administrador pode enviar a logomarca, escolher as cores e configurar o site da empresa. O site passa pelo fluxo de revisão e publicação.']
 ]
 
-export function landingPage(origin) {
+export function landingPage(origin,plans) {
   const canonical = e(new URL('/', origin).href)
   const imageUrl = e(new URL(cover, origin).href)
   return `<!doctype html>
@@ -69,7 +71,7 @@ export function landingPage(origin) {
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/assets/icon.svg">
   <link rel="preload" href="/assets/landing-display.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/landing.css?v=2">${ticoAssets}
+  <link rel="stylesheet" href="/assets/landing.css?v=2"><link rel="stylesheet" href="/assets/subscriptions.css">${loadingAssets}${ticoAssets}
 </head>
 <body class="marketing">
   <a class="marketing-skip" href="#conteudo">Ir para o conteúdo</a>
@@ -77,9 +79,10 @@ export function landingPage(origin) {
     <div class="marketing-wrap header-inner">
       <a class="marketing-brand" href="/" aria-label="Orlevet, início">${brand}</a>
       <nav aria-label="Navegação da página" class="marketing-nav">
-        <a href="#recursos">Recursos</a><a href="#para-quem">Para quem</a><a href="#duvidas">Dúvidas</a>
+        <a href="#recursos">Recursos</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a>
       </nav>
-      <a class="marketing-button button-outline" href="/login">Entrar ${icon('arrow')}</a>
+      <div class="marketing-account"><a class="marketing-button button-outline" href="/login">Entrar</a>
+        <a class="marketing-button button-primary" href="/cadastro">Testar grátis ${icon('arrow')}</a></div>
     </div>
   </header>
   <main id="conteudo" tabindex="-1">
@@ -90,7 +93,7 @@ export function landingPage(origin) {
           <h1 id="titulo">Sua clínica e seu pet shop <em>em um só lugar.</em></h1>
           <p class="hero-description">Do pedido de horário ao acompanhamento do pet e ao pagamento no caixa. Sua equipe e os tutores acompanham cada etapa.</p>
           <div class="hero-links">
-            <a class="marketing-button button-primary" href="#recursos">Conhecer recursos <span class="down-arrow">${icon('arrow')}</span></a>
+            <a class="marketing-button button-primary" href="/cadastro">Começar 7 dias grátis ${icon('arrow')}</a>
             <a class="marketing-simple-link" href="/login">Já tenho conta ${icon('diagonal')}</a>
           </div>
         </div>
@@ -147,6 +150,8 @@ export function landingPage(origin) {
       </div>
     </section>
 
+    ${publicPlans(plans)}
+
     <section class="marketing-wrap marketing-section questions-section" id="duvidas">
       <div class="section-intro"><p class="marketing-label">Dúvidas</p><h2>Perguntas frequentes</h2></div>
       <div class="question-list">${questions.map(([q,a])=>`<details><summary>${e(q)}<span>${icon('plus')}</span></summary><p>${e(a)}</p></details>`).join('')}</div>
@@ -166,6 +171,6 @@ export function landingPage(origin) {
       <a href="/login">Acessar plataforma ${icon('diagonal')}</a>
     </div>
   </footer>
-${ticoWidget()}</body>
+${ticoWidget()}${navigationLoader}</body>
 </html>`
 }

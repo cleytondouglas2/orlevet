@@ -1,3 +1,4 @@
+import { clinicalModule, retailModule } from './plans.js'
 import { ticoAssets, ticoContext, ticoWidget } from './tico.js'
 
 const icons = {
@@ -58,6 +59,7 @@ export const dataTable = (heads, rows) => `<div class="table-scroll"><table><the
 export const flash = (message, cls='good') => message ? `<div class="notice ${cls}" role="status">${e(message)}</div>` : ''
 
 export function billingControl(ctx,root,appointment) {
+  if (!retailModule(ctx.company)) return ''
   if (appointment.status!=='Concluído'||!appointment.billing_ready) return ''
   if (!appointment.cart_id) return `<form method="post" action="${e(root)}/pdv/atendimento/${appointment.id}">${csrf(ctx)}
     <button type="submit" class="button secondary">${icon('wallet')} Cobrar no PDV</button></form>`
@@ -66,12 +68,17 @@ export function billingControl(ctx,root,appointment) {
   return visible?link(label,root+'/pdv/carrinho/'+appointment.cart_id,'chevron'):chip(label,appointment.closed_at?'green':'amber')
 }
 
+export const loadingAssets='<link rel="stylesheet" href="/assets/loading.css"><script defer src="/assets/loading.js"></script>'
+export const navigationLoader=`<div class="orlevet-loader" data-navigation-loader hidden><div class="orlevet-loader-card" role="status" aria-live="polite">
+  <img src="/assets/icon.svg" alt="" width="48" height="48"><strong>Orlevet</strong>
+  <span class="orlevet-loader-progress" aria-hidden="true"></span><span>Carregando página…</span></div></div>`
+
 export function layout(title, inside, { publicPage = false, styles = [], scripts = [], assistant } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#6448d6"><link rel="icon" href="/assets/icon.svg"><link rel="stylesheet" href="/assets/app.css?v=3">
   ${styles.map(path=>`<link rel="stylesheet" href="${e(path)}">`).join('')}
   ${publicPage?'':'<link rel="manifest" href="/manifest.webmanifest">'}<script defer src="/assets/app.js?v=3"></script>
-  ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}${ticoAssets}<title>${e(title)} · Orlevet</title></head><body>${inside}${ticoWidget(assistant)}</body></html>`
+  ${scripts.map(path=>`<script defer src="${e(path)}"></script>`).join('')}${loadingAssets}${ticoAssets}<title>${e(title)} · Orlevet</title></head><body>${inside}${ticoWidget(assistant)}${navigationLoader}</body></html>`
 }
 
 export const veterinarySections=[
@@ -93,7 +100,8 @@ export function shell(ctx, title, content, assets) {
   const {base, company, user} = ctx
   const root = company ? `${base}/empresa/${company.slug}` : base
   const operational=company&&company.role!=='tutor'
-  const clinical=operational&&company.crmv
+  const retail=company&&retailModule(company)
+  const clinical=!ctx.subscriptionLocked&&operational&&clinicalModule(company)&&company.crmv
   const vetRoot=root+'/veterinaria'
   const path=ctx.url.pathname
   const vetSpace=clinical&&(path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
@@ -104,11 +112,14 @@ export function shell(ctx, title, content, assets) {
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const home=vetSpace?vetRoot:company?root:base+(user.superadmin?'/admin':'/espacos')
-  const nav = company?.role === 'tutor'
+  const subscription=company?.role==='owner'&&company.subscription_plan?navItem('Assinatura','wallet',root+'/assinatura',ctx):''
+  const nav = ctx.subscriptionLocked
+    ? (subscription||navItem('Meus espaços','building',base+'/espacos',ctx))
+    : company?.role === 'tutor'
     ? `<div class="nav-group"><span class="group-label">MEU PORTAL</span>
         ${navItem('Meus animais','paw',root,ctx)}
         ${navItem('Solicitar atendimento','calendar',root+'/solicitacoes',ctx)}
-        ${navItem('Pedidos para retirada','cart',root+'/compras',ctx)}</div>`
+        ${retail?navItem('Pedidos para retirada','cart',root+'/compras',ctx):''}</div>`
     : vetSpace
       ? `<div class="nav-group"><span class="group-label">CENTRAL VETERINÁRIA</span>
         ${navItem('Visão clínica','grid',vetRoot,ctx,section==='painel')}
@@ -120,24 +131,25 @@ export function shell(ctx, title, content, assets) {
         ${navItem('Agenda','calendar',root+'/agenda',ctx)}
         ${navItem('Solicitações de agenda','clock',root+'/solicitacoes',ctx)}
         ${navItem('Central de cuidados','activity',root+'/cuidados',ctx,serviceArea?false:undefined)}
-        ${navItem('Banho e tosa','paw',root+'/cuidados?area=grooming',ctx,serviceArea==='grooming')}
-        ${navItem('Hotel e creche','building',root+'/cuidados?area=boarding',ctx,serviceArea==='boarding')}
+        ${retail?navItem('Banho e tosa','paw',root+'/cuidados?area=grooming',ctx,serviceArea==='grooming')+
+          navItem('Hotel e creche','building',root+'/cuidados?area=boarding',ctx,serviceArea==='boarding'):''}
         ${navItem('Pacientes','paw',root+'/pacientes',ctx)}
         ${navItem('Tutores','users',root+'/tutores',ctx)}</div>
-        <div class="nav-group"><span class="group-label">COMERCIAL</span>
+        ${retail?`<div class="nav-group"><span class="group-label">COMERCIAL</span>
         ${navItem('PDV','cart',root+'/pdv',ctx)}${navItem('Controle de caixa','shield',root+'/pdv/caixa',ctx)}
         ${navItem('Vendas','wallet',root+'/vendas',ctx)}${navItem('Estoque e serviços','box',root+'/estoque',ctx)}
         ${navItem('Pedidos e loja','cart',root+'/pedidos',ctx)}
         ${company.role==='owner'||company.reviewer_id?navItem('Retaguarda','shield',root+'/retaguarda',ctx):''}
-        </div><div class="nav-group"><span class="group-label">GESTÃO</span>
+        </div>`:''}<div class="nav-group"><span class="group-label">GESTÃO</span>
         ${navItem('Inteligência','spark',root+'/inteligencia',ctx)}
         ${company.role==='owner'?navItem('Financeiro','wallet',root+'/financeiro',ctx)+navItem('Contas a pagar e receber','clock',root+'/financeiro/contas',ctx):''}
-        ${company.role==='owner'&&!ctx.demo?navItem('NF-e e NFC-e','file',root+'/fiscal',ctx):''}
+        ${retail&&company.role==='owner'&&!ctx.demo?navItem('NF-e e NFC-e','file',root+'/fiscal',ctx):''}
+        ${subscription}
         ${settings?`
         ${navItem('Site e identidade','globe',settings,ctx)}
         ${navItem('Equipe e acessos','settings',root+'/equipe',ctx)}`:''}</div>`
       : user.superadmin
-        ? `<div class="nav-group"><span class="group-label">PLATAFORMA</span>${navItem('Empresas','building',base+'/admin',ctx)}${navItem('Auditoria','shield',base+'/auditoria',ctx)}</div>`
+        ? `<div class="nav-group"><span class="group-label">PLATAFORMA</span>${navItem('Empresas','building',base+'/admin',ctx)}${!ctx.demo?navItem('Planos e pagamentos','wallet',base+'/admin/assinaturas',ctx):''}${navItem('Auditoria','shield',base+'/auditoria',ctx)}</div>`
         : navItem('Meus espaços','building',base+'/espacos',ctx)
   return layout(title,`<a class="skip" href="#main">Ir para o conteúdo</a><div class="workspace${operational?' tenant-workspace':''}${vetSpace?' veterinary-workspace':''}" ${company?`style="--tenant:${e(company.color)}"`:''}>
     <header class="topbar"><div class="toolbar topbar-leading">
@@ -172,6 +184,7 @@ export function login(ctx, { activation = false, error = '', invalid = false, em
       ${activation?field('Confirme a senha','confirmation',{type:'password',required:true,max:128,autocomplete:'new-password'}):''}
       ${button(activation?'Ativar conta':'Entrar','arrow')}
     </form>`}
+    ${!activation?'<a class="demo-link" href="/cadastro">Cadastrar empresa · 7 dias grátis</a>':''}
     ${activation||!ctx.demoEnabled?'':`<a class="demo-link" href="/demo">Explorar demonstração ${icon('diagonal')}</a>`}
     </div><div class="login-foot">© ${new Date().getFullYear()} Orlevet</div></section>
     <aside class="login-art"><div class="login-art-label"><span class="mark">${icon('paw')}</span><span>Gestão veterinária<br>e pet shop</span></div><div><strong>Mais tempo para<br>cuidar de quem importa.</strong></div></aside>

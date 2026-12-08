@@ -1,3 +1,4 @@
+import { clinicalModule, localDate as subscriptionDate, retailModule } from './plans.js'
 import { all, one } from './db.js'
 import { dayKey } from './pages.js'
 import { money } from './pdv.js'
@@ -11,7 +12,7 @@ const href=ctx=>ctx.base+'/empresa/'+ctx.company.slug
 const pt=(date,options)=>new Intl.DateTimeFormat('pt-BR',{timeZone:zone,...options}).format(date)
 const localDate=(day,hour='00:00:00')=>new Date(day+'T'+hour+'-03:00')
 const owner=ctx=>ctx.company.role==='owner'
-const reviewer=ctx=>owner(ctx)||Boolean(ctx.company.reviewer_id)
+const reviewer=ctx=>retailModule(ctx.company)&&(owner(ctx)||Boolean(ctx.company.reviewer_id))
 const minutes=now=>pt(now,{hour:'2-digit',minute:'2-digit'})
 
 async function counts(ctx,today) {
@@ -31,7 +32,7 @@ async function counts(ctx,today) {
     id,today+'T00:00',today+'T24:00',id,today+'T00:00',today+'T24:00',
     id,dayKey(new Date(begin-6*dayMs))+'T00:00',today+'T24:00',id,id,begin,begin+dayMs,id,id,id)
   if (ctx.company.crmv) data.preventive=(await preventionQueue(ctx,true)).total
-  if (owner(ctx)) {
+  if (owner(ctx)&&retailModule(ctx.company)) {
     const row=await one(ctx.db,`SELECT COALESCE(sum(quantity*CAST(unit_price AS BIGINT)-discount),0) AS revenue
       FROM sales WHERE company_id=? AND created_at>=? AND created_at<?`,id,begin,begin+dayMs)
     data.revenue=money(row.revenue)
@@ -78,7 +79,8 @@ function metrics(ctx,data) {
     ['active','Em atendimento','activity','blue',root+'/agenda'],
     ['low','Estoque baixo','box','amber',root+'/estoque?baixo=1']
   ]
-  return `<section class="ops-metrics" aria-label="Indicadores do dia">${paths.map(([key,label,symbol,color,url])=>
+  const visible=retailModule(ctx.company)?paths:paths.filter(([key])=>['booked','active'].includes(key))
+  return `<section class="ops-metrics" aria-label="Indicadores do dia">${visible.map(([key,label,symbol,color,url])=>
     `<a class="ops-metric ops-${color}" href="${e(url)}"><span class="ops-stat-icon">${icon(symbol)}</span>
       <div><span>${e(label)}</span><strong data-ops-value="${key}">${e(data[key])}</strong></div>
       <span class="ops-stat-arrow">${icon('diagonal')}</span></a>`).join('')}</section>`
@@ -86,13 +88,13 @@ function metrics(ctx,data) {
 
 function radar(ctx,data) {
   const root=href(ctx)
-  const items=[
-    ['requests','Solicitações de agenda','clock','blue',root+'/solicitacoes'],
+  const items=[['requests','Solicitações de agenda','clock','blue',root+'/solicitacoes']]
+  if (retailModule(ctx.company)) items.push(
     ['pickups','Pedidos para retirada','cart','teal',root+'/pedidos'],
     ['grooming','Banho e tosa em andamento','paw','violet',root+'/cuidados?area=grooming'],
     ['unbilled','Atendimentos para cobrar','wallet','violet',root+'/agenda?cobrancas=1'],
     ['low','Mercadorias com até 3 unidades','box','amber',root+'/estoque?baixo=1']
-  ]
+  )
   if (ctx.company.crmv) items.push(['preventive','Vacinas vencidas ou nesta semana','shield','teal',root+'/cuidados#prevencao'])
   if (reviewer(ctx)) items.unshift(['pending','Descontos aguardando revisão','shield','blue',root+'/retaguarda'])
   items.sort((a,b)=>Number(data[b[0]]>0)-Number(data[a[0]]>0))
@@ -124,10 +126,13 @@ export async function dashboard(ctx) {
   const root=href(ctx)
   const now=new Date()
   const today=dayKey(now)
+  const retail=retailModule(ctx.company)
+  const financial=owner(ctx)&&retail
+  const periodEnd=Math.max(ctx.company.trial_ends_at||0,ctx.company.paid_until||0)
   const duration=ctx.url.searchParams.get('periodo')==='14'?14:7
   const start=dayKey(new Date(+localDate(today)-(duration-1)*dayMs))
   const [data,series,agenda]=await Promise.all([
-    counts(ctx,today),history(ctx,start,duration,owner(ctx)),
+    counts(ctx,today),history(ctx,start,duration,financial),
     all(ctx.db,`SELECT a.id,a.service,a.status,a.starts_at,a.billing_ready,p.name AS pet,s.id AS cart_id,s.operator_id,s.closed_at
       FROM appointments a JOIN pets p ON p.company_id=a.company_id AND p.id=a.pet_id
       LEFT JOIN appointment_sales l ON l.company_id=a.company_id AND l.appointment_id=a.id AND l.released_at IS NULL
@@ -142,15 +147,18 @@ export async function dashboard(ctx) {
   <div class="ops-home" data-ops-url="${root}/operacao/ao-vivo" data-ops-day="${today}">
     <div class="ops-top"><div><h1>Central de operação</h1><p>${e(pt(now,{weekday:'long',day:'numeric',month:'long'}))}</p></div>
       <span class="ops-live"><i></i><span data-ops-updated>Atualizado às ${minutes(now)}</span></span></div>
+    ${ctx.company.subscription_plan&&owner(ctx)?`<div class="notice good ops-subscription">
+      <span>${ctx.company.paid_until>Date.now()?'Assinatura ativa até':'Teste gratuito até'} <strong>${e(subscriptionDate(periodEnd))}</strong></span>
+      ${link('Minha assinatura',root+'/assinatura','wallet')}</div>`:''}
     <section class="ops-hero"><div class="ops-hero-copy"><p class="ops-company-tag">${icon('paw')} ${e(ctx.company.kind)}</p>
       <h2>${greeting}, ${e(ctx.user.name.trim().split(/\s+/)[0])}.</h2>
       <p>Da chegada do pet ao reencontro com o tutor. Veja o que precisa de atenção na operação.</p>
       <div class="ops-hero-actions">${ctx.company.crmv?link('Abrir Central veterinária',root+'/veterinaria','activity','primary'):
-        ctx.company.role==='owner'?link('Configurar acesso veterinário',root+'/equipe#acesso-veterinario','shield','primary'):''}
-      ${link('Central de cuidados',root+'/cuidados','paw')}${link('Abrir PDV',root+'/pdv','cart')}</div></div>
+        owner(ctx)&&clinicalModule(ctx.company)?link('Configurar acesso veterinário',root+'/equipe#acesso-veterinario','shield','primary'):''}
+      ${link('Central de cuidados',root+'/cuidados','paw')}${retail?link('Abrir PDV',root+'/pdv','cart'):''}</div></div>
       <img src="/assets/operacao-veterinaria.webp" alt="" width="960" height="610" fetchpriority="high"><div class="ops-hero-shade" aria-hidden="true"></div></section>
     ${metrics(ctx,data)}
-    <div class="ops-columns">${trendChart(ctx,series,owner(ctx))}${radar(ctx,data)}</div>
+    <div class="ops-columns">${trendChart(ctx,series,financial)}${radar(ctx,data)}</div>
     <section class="ops-card ops-agenda"><header><div><h2>Atendimentos de hoje</h2><p>Em atendimento e próximos horários</p></div>
     ${link('Agenda completa',root+'/agenda','chevron')}</header>
     ${agenda.length?`<ul>${agenda.map(a=>`<li><span class="ops-appointment-time">${e(a.starts_at.slice(11,16))}</span>
@@ -167,11 +175,12 @@ export async function intelligencePage(ctx) {
   const first=+localDate(dayKey(new Date(ctx.company.created_at)))
   const elapsed=Math.max(0,Math.min(56,Math.floor((end-first)/dayMs)))
   const start=dayKey(new Date(end-elapsed*dayMs))
-  const financial=owner(ctx)
+  const retail=retailModule(ctx.company)
+  const financial=owner(ctx)&&retail
   const [series,overview,demand]=await Promise.all([
     elapsed?history(ctx,start,elapsed,financial):[],
     counts(ctx,today),
-    elapsed>=14?all(ctx.db,`SELECT p.id,p.name,p.stock,SUM(s.quantity) AS quantity FROM sales s
+    retail&&elapsed>=14?all(ctx.db,`SELECT p.id,p.name,p.stock,SUM(s.quantity) AS quantity FROM sales s
       JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id AND p.item_type='goods'
       WHERE s.company_id=? AND s.created_at>=? AND s.created_at<? GROUP BY p.id,p.name,p.stock
       HAVING COUNT(DISTINCT CAST((s.created_at-?)/86400000 AS INTEGER))>=3`,ctx.company.id,end-28*dayMs,end,end-28*dayMs):[]
@@ -194,11 +203,11 @@ export async function intelligencePage(ctx) {
   return shell(ctx,'Inteligência',`<div class="ops-top"><div><h1>Inteligência da operação</h1>
     <p>Previsões com dados do seu estabelecimento</p></div>${link('Voltar à central',root,'grid')}</div>
     <div class="ops-columns ops-insights">${learned}${radar(ctx,overview)}</div>
-    <section class="ops-card ops-method"><header><div><h2>Projeção de reposição</h2><p>Mercadorias com cobertura estimada de até 14 dias</p></div>
+    ${retail?`<section class="ops-card ops-method"><header><div><h2>Projeção de reposição</h2><p>Mercadorias com cobertura estimada de até 14 dias</p></div>
       ${link('Abrir estoque',root+'/estoque','box')}</header>
       ${coverage.length?`<ul class="ops-forecast-days">${coverage.map(item=>`<li><span>${e(item.name)} · ${item.stock} em estoque</span>
         <strong>${item.days===0?'Sem saldo':item.days<1?'Menos de 1 dia':Math.round(item.days)+' dias'}</strong></li>`).join('')}</ul>`:
-        '<p>Nenhuma projeção de reposição disponível. O cálculo usa até 28 dias completos, com venda da mercadoria em pelo menos três dias.</p>'}</section>
+        '<p>Nenhuma projeção de reposição disponível. O cálculo usa até 28 dias completos, com venda da mercadoria em pelo menos três dias.</p>'}</section>`:''}
     <section class="ops-card ops-method"><h2>Como a estimativa é calculada</h2>
     <p>O sistema compara três modelos de previsão no histórico da empresa e usa aquele com menor erro retrospectivo.
     A série usa ${financial?'vendas registradas no caixa após descontos':'atendimentos concluídos conforme a data da agenda'} e exclui o dia atual da análise.

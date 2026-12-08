@@ -15,6 +15,7 @@ import forge from 'node-forge'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
+import { argusPay } from '../src/argus-pay.js'
 import { dateKey } from '../src/care.js'
 
 let signatureFixture
@@ -65,13 +66,27 @@ const mockFiscalProvider={
     return Buffer.from('<nfe/>')
   }
 }
+let paymentStatus='pending'
+let wrongPaymentAmount=false
+let temporaryArgusFailure=false
+const pixRequests=[]
+const mockArgus=argusPay(async(url,options)=>{
+  const body=options.body&&JSON.parse(options.body)
+  const request={url,method:options.method,headers:options.headers,body}
+  pixRequests.push(request)
+  if (body&&temporaryArgusFailure) throw new Error('Gateway temporarily disconnected')
+  return Response.json({
+    id:'mwc_checkout_1',amount_cents:wrongPaymentAmount?5990:7990,status:paymentStatus,
+    pix_copy_paste:'000201PIX-ORLEVET-TESTE'
+  })
+})
 const ownerA = 'owner-a@example.test', ownerB = 'owner-b@example.test'
 before(async () => {
   const id=await insertId(db,"INSERT INTO users(name,email,superadmin) VALUES ('Administrador','admin@example.test',1)")
   adminToken=await issueClaim(db,id)
   await seedDemo(demoDb)
   server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,cardSigner:testCardSigner,
-    publicProductLookup:mockProductLookup}).listen(0,'localhost')
+    publicProductLookup:mockProductLookup,argusGateway:mockArgus}).listen(0,'localhost')
   await once(server,'listening')
   origin='http://localhost:'+server.address().port
 })
@@ -1179,4 +1194,101 @@ test('staff can save the initial patient anamnesis atomically and update it with
   assert.equal((await act(path,{revision:original.id,anam_coceira:'sim'},staffSession,edit)).status,409)
   assert.match((await get(path,staffSession)).text,/Relato atualizado/)
   assert.match((await get(path+'?versao='+original.id,staffSession)).text,/Pele sensível informada pelo tutor/)
+})
+
+test('public registration scopes modules and expires after seven days until the ArgusPay confirms the exact Pix',async ()=>{
+  const landing=await get('/')
+  assert.match(landing.text,/href="\/cadastro\?plano=clinica"/)
+  const selection=await get('/cadastro?plano=clinica')
+  assert.match(selection.text,/value="clinica" required checked/)
+  const values={company:'Clínica de Teste',name:'Responsável',email:'trial@example.test',plan:'clinica',password:pass,confirmation:pass}
+  assert.equal((await post('/cadastro',values,'','https://example.invalid')).status,403)
+  const clock=Date.now()
+  const registered=await post('/cadastro',values)
+  assert.equal(registered.status,303,registered.text)
+  const tenant=registered.response.headers.get('location')
+  const cookie=cookieOf(registered)
+  const row=await one(db,'SELECT s.* FROM platform_subscriptions s JOIN users u ON u.id=s.registered_by WHERE u.email=?',values.email)
+  assert.ok(row.trial_ends_at>=clock+7*86400000&&row.trial_ends_at<=Date.now()+7*86400000)
+  assert.equal((await one(db,'SELECT COUNT(*) AS count FROM pets WHERE company_id=?',row.company_id)).count,0)
+  assert.equal((await post('/cadastro',values)).status,409)
+  assert.match((await get(tenant,cookie)).text,/Teste gratuito até/)
+  assert.equal((await get(tenant+'/pdv',cookie)).status,403)
+  assert.equal((await get(tenant+'/estoque',cookie)).status,403)
+  assert.match((await get(tenant+'/assinatura',cookie)).text,/Aguardando|aguarda configuração/)
+  assert.equal((await get('/admin/assinaturas',cookie)).status,403)
+
+  const shop=await post('/cadastro',{...values,plan:'petshop',company:'Loja de teste',email:'trial-shop@example.test'})
+  const shopRoot=shop.response.headers.get('location')
+  const shopSession=cookieOf(shop)
+  assert.equal((await get(shopRoot+'/veterinaria',shopSession)).status,403)
+  assert.match((await get(shopRoot+'/cuidados?area=grooming',shopSession)).text,/Banho e tosa/)
+  assert.equal((await get(shopRoot+'/estoque',shopSession)).status,200)
+  assert.equal((await get(tenant+'/assinatura',shopSession)).status,404)
+
+  const staffId=await insertId(db,"INSERT INTO users(name,email,password) VALUES ('Equipe','trial-staff@example.test',?)",await hashPassword(pass))
+  await run(db,"INSERT INTO members VALUES (?,?,'staff')",row.company_id,staffId)
+  const staff=cookieOf(await post('/login',{email:'trial-staff@example.test',password:pass}))
+  assert.equal((await get(tenant,staff)).status,200)
+  await run(db,'UPDATE platform_subscriptions SET trial_ends_at=? WHERE company_id=?',Date.now()-1000,row.company_id)
+  assert.equal((await get(tenant+'/pacientes',cookie)).response.headers.get('location'),tenant+'/assinatura')
+  assert.equal((await get(tenant+'/operacao/ao-vivo',staff)).status,403)
+  assert.equal((await get(tenant+'/assinatura',staff)).status,403)
+  assert.equal((await get(a,aSession)).status,200)
+
+  const config='/admin/assinaturas'
+  const endpoint='https://arguspay.com.br'
+  const key='test-argus-key'
+  const secret='test-argus-secret'
+  assert.equal((await submit(config+'/gateway',{endpoint,api_key:key,api_secret:secret},adminSession,config)).status,303)
+  const saved=await one(db,'SELECT credentials FROM platform_gateway_credentials ORDER BY id DESC LIMIT 1')
+  assert.doesNotMatch(saved.credentials,/test-argus/)
+  assert.doesNotMatch((await get(config,adminSession)).text,/test-argus/)
+  const form=tenant+'/assinatura'
+  const request={payer_name:'Responsável de Teste',payer_document:'529.982.247-25',amount:'1'}
+  assert.equal((await post(form+'/pix',request,cookie)).status,403)
+  temporaryArgusFailure=true
+  assert.equal((await submit(form+'/pix',request,cookie,form)).status,303)
+  assert.equal((await one(db,'SELECT status FROM platform_pix WHERE company_id=?',row.company_id)).status,'creating')
+  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  temporaryArgusFailure=false
+  const retried=await Promise.all([
+    submit(form+'/pix',{},cookie,form),submit(form+'/pix',{},cookie,form)
+  ])
+  assert.ok(retried.every(result=>result.status===303))
+  assert.equal(pixRequests.length,2)
+  assert.equal(pixRequests[0].headers['Idempotency-Key'],pixRequests[1].headers['Idempotency-Key'])
+  assert.equal(pixRequests[1].headers['X-Argus-Key'],key)
+  assert.equal(pixRequests[1].headers['X-Argus-Secret'],secret)
+  assert.deepEqual(pixRequests[1].body,pixRequests[0].body)
+  assert.equal(pixRequests[1].body.amount_cents,7990)
+  assert.match((await get(form,cookie)).text,/000201PIX-ORLEVET-TESTE/)
+  assert.equal((await one(db,'SELECT payer FROM platform_pix WHERE company_id=?',row.company_id)).payer,null)
+  // Rotate credentials after issuance. The open charge remains linked to its original merchant.
+  assert.equal((await submit(config+'/gateway',{endpoint,api_key:'rotated-test-key',api_secret:'rotated-test-secret'},adminSession,config)).status,303)
+  assert.equal((await submit(config+'/plano',{plan:'clinica',price:'85,90'},adminSession,config)).status,303)
+  assert.equal((await submit(config+'/plano',{plan:'clinica',price:'101,00'},adminSession,config)).status,400)
+  assert.match((await get('/divulgacao')).text,/85,90/)
+  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  assert.match((await submit(form+'/verificar',{},cookie,form)).response.headers.get('location'),/estado=aguarde/)
+  assert.equal((await get(tenant,cookie)).status,303)
+  paymentStatus='paid'
+  wrongPaymentAmount=true
+  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  assert.match((await submit(form+'/verificar',{},cookie,form)).response.headers.get('location'),/estado=consulta/)
+  assert.equal((await get(tenant,cookie)).status,303)
+  wrongPaymentAmount=false
+  await run(db,'UPDATE platform_pix SET last_attempt_at=0 WHERE company_id=?',row.company_id)
+  assert.match((await submit(form+'/verificar',{},cookie,form)).response.headers.get('location'),/estado=pago/)
+  assert.equal(pixRequests.at(-1).headers['X-Argus-Key'],key)
+  assert.equal(pixRequests.at(-1).method,'GET')
+  assert.equal(pixRequests.at(-1).url,endpoint+'/api/v2/pix/charges/mwc_checkout_1')
+  const paidUntil=(await one(db,'SELECT paid_until FROM platform_subscriptions WHERE company_id=?',row.company_id)).paid_until
+  assert.ok(paidUntil>Date.now()+27*86400000)
+  assert.equal((await get(tenant,cookie)).status,200)
+  assert.equal((await get(tenant,staff)).status,200)
+  await submit(form+'/verificar',{},cookie,form)
+  assert.equal((await one(db,'SELECT paid_until FROM platform_subscriptions WHERE company_id=?',row.company_id)).paid_until,paidUntil)
+  const paid=await one(db,"SELECT COUNT(*) AS count FROM audit WHERE company_id=? AND action='Pix confirmado e acesso prorrogado'",row.company_id)
+  assert.equal(paid.count,1)
 })

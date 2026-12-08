@@ -1,0 +1,150 @@
+import { argusEndpoints } from './argus-pay.js'
+import { listPlans, plans, localDate, price, subscriptionActive, trialDays } from './plans.js'
+import { companyPayment, gatewayConfiguration, paymentHistory } from './subscriptions.js'
+import { brand, button, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
+
+const assets={styles:['/assets/subscriptions.css'],scripts:['/assets/subscriptions.js']}
+const planIcon = plan => `<span class="tile plan-icon ${plan.theme}">${icon(plan.icon)}</span>`
+const planFeatures = plan => `<ul class="plan-features">${plan.features.map(item=>`<li>${icon('check')}${e(item)}</li>`).join('')}</ul>`
+const dateFor = company => localDate(Math.max(company.trial_ends_at,company.paid_until||0))
+const money = cents => `<strong class="plan-price">${price(cents)}<small> / mês</small></strong>`
+
+export function publicPlans(rows) {
+  return `<section class="marketing-wrap marketing-section public-plans" id="planos" aria-labelledby="plans-title">
+    <div class="section-intro"><p class="marketing-label">Planos mensais</p><h2 id="plans-title">Escolha o plano da sua empresa</h2>
+      <p>Teste seu plano por ${trialDays} dias. Depois, renove por Pix quando quiser continuar.</p></div>
+    <div class="plan-grid">${rows.map(row=>{
+      const plan=plans[row.code]
+      return `<article class="plan-card ${plan.theme}">${planIcon(plan)}<h3>${plan.name}</h3><p>${plan.summary}</p>
+        ${money(row.price_cents)}${planFeatures(plan)}
+        <a class="marketing-button ${row.code==='completo'?'button-primary':'button-outline'}" href="/cadastro?plano=${row.code}">Testar ${plan.name} ${icon('arrow')}</a></article>`
+    }).join('')}</div>
+  </section>`
+}
+
+export async function registrationPage(ctx,{message='',form}={}) {
+  const rows=await listPlans(ctx.db)
+  const selected=form?.get('plan')||ctx.url.searchParams.get('plano')
+  return layout('Cadastrar empresa',`<header class="self-header"><a class="brand" href="/" aria-label="Orlevet, início">${brand}</a>
+      <a class="button secondary" href="${ctx.user?'/espacos':'/login'}">${ctx.user?'Meus espaços':'Já tenho conta'} ${icon('arrow')}</a></header>
+    <main class="self-onboarding" id="main">
+      <aside class="trial-intro">
+        <div class="trial-intro-content"><span class="trial-duration">${icon('clock')}${trialDays} dias de teste gratuito</span>
+          <h1>Crie o espaço da sua empresa</h1>
+          <p>Escolha os módulos da sua operação e comece com uma agenda, equipe e identidade visual próprias.</p>
+          <p class="trial-terms">Seu acesso começa na hora. Ao fim do teste, você pode continuar com pagamento mensal por Pix. Sem débito automático.</p>
+        </div>
+      </aside>
+      <section class="onboarding-form"><h2>Cadastre sua empresa</h2>${flash(message,'bad')}
+        <form method="post" action="/cadastro" class="stack">
+          ${ctx.user?csrf(ctx):''}
+          <div class="registration-fields">
+            ${field('Nome da empresa','company',{required:true,max:90,value:form?.get('company'),placeholder:'Ex.: Clínica Quatro Patas'})}
+            ${ctx.user?`<p class="registration-account">Responsável <strong>${e(ctx.user.email)}</strong></p>`:
+              field('Seu nome','name',{required:true,max:90,value:form?.get('name'),autocomplete:'name'})+
+              field('Seu e-mail','email',{type:'email',required:true,max:254,value:form?.get('email'),autocomplete:'email'})+
+              field('Senha','password',{type:'password',required:true,max:128,autocomplete:'new-password',placeholder:'Pelo menos 12 caracteres'})+
+              field('Confirme a senha','confirmation',{type:'password',required:true,max:128,autocomplete:'new-password'})}
+          </div>
+          <fieldset class="plan-picker"><legend>Escolha um plano</legend>
+          ${rows.map(row=>`<label class="plan-choice"><input type="radio" name="plan" value="${row.code}" required${row.code===selected?' checked':''}>
+            ${planIcon(plans[row.code])}<span><b>${plans[row.code].name}</b><small>${plans[row.code].summary}</small></span>${money(row.price_cents)}</label>`).join('')}
+          </fieldset>
+          ${button('Iniciar meu teste gratuito','arrow')}
+        </form>
+      </section>
+    </main>`,{publicPage:true,...assets})
+}
+
+const billingMessages = {
+  emitido:'Pix gerado. Assim que o pagamento for confirmado pela ArgusPay, a Orlevet libera o período automaticamente.',
+  pago:'Pagamento confirmado pela ArgusPay e acesso prorrogado.',
+  consulta:'A ArgusPay ainda não confirmou esta operação. Consulte novamente em alguns instantes.',
+  recusado:'A ArgusPay recusou a emissão. Verifique o CPF ou CNPJ do pagador. Se persistir, solicite suporte.',
+  expired:'O Pix expirou na ArgusPay. Você pode gerar uma nova cobrança.',
+  failed:'A cobrança foi encerrada na ArgusPay. Você pode gerar uma nova cobrança.',
+  aguarde:'A cobrança está em andamento. Confira novamente em alguns instantes.',
+  configuracao:'A cobrança Pix ainda está aguardando a configuração da ArgusPay.'
+}
+
+export async function subscriptionPage(ctx,{message='',result=''}={}) {
+  const {company}=ctx
+  const root='/empresa/'+company.slug
+  const path=root+'/assinatura'
+  const [rows,invoice,gateway,history]=await Promise.all([listPlans(ctx.db),companyPayment(ctx),gatewayConfiguration(ctx),paymentHistory(ctx)])
+  const plan=plans[company.subscription_plan]
+  const active=subscriptionActive(company)
+  const paid=company.paid_until>Date.now()
+  const enabled=gateway&&ctx.billingKey
+  const status=active?(paid?'Assinatura ativa':'Teste ativo'):'Acesso bloqueado'
+  const notified=Object.hasOwn(billingMessages,result)&&(result!=='pago'||paid)?billingMessages[result]:''
+  const checkForm=`<form method="post" action="${path}/verificar" data-pix-check>${csrf(ctx)}${button('Verificar pagamento','check')}</form>`
+  return shell(ctx,'Assinatura',`<div class="subscription-page">
+    <section class="subscription-hero"><div>
+      <span class="subscription-status ${active?'':'suspended'}">${icon(active?'check':'clock')}${status}</span>
+      <h1>Assinatura da empresa</h1><p>${e(company.name)}</p>
+      <p>${active?(paid?'Acesso pago até ':'Teste gratuito até ')+e(dateFor(company)):'Seu período terminou. Confirme um pagamento Pix para voltar ao painel.'}</p>
+      </div>${active?link('Voltar à operação',root,'arrow'):''}</section>
+    ${flash(message||notified,message||['consulta','recusado','configuracao','expired','failed'].includes(result)?'bad':'good')}
+    <div class="subscription-grid">
+      <section class="subscription-card plan-summary">${planIcon(plan)}<h2>${plan.name}</h2><p>${plan.summary}</p>
+        ${money(rows.find(row=>row.code===company.subscription_plan).price_cents)}${planFeatures(plan)}
+        <p class="payment-note">Pagamento mensal via Pix. Se você pagar antes do vencimento, o novo mês começa ao fim do período atual.</p></section>
+      <section class="subscription-card checkout">
+        <h2>${invoice?'Seu Pix':'Pagar com Pix'}</h2>
+        ${!enabled?'<p>A cobrança Pix está indisponível enquanto a ArgusPay aguarda configuração.</p>':
+          invoice?.provider_id?`<p>Pague ${price(invoice.amount_cents)} pelo aplicativo do seu banco.</p>
+            ${invoice.expires_at?`<p class="payment-note">Válido até ${e(localDate(invoice.expires_at))}</p>`:''}
+            ${invoice.qr_png?`<img class="pix-qr" width="192" height="192" src="${e(invoice.qr_png)}" alt="QR Code da cobrança Pix">`:''}
+            ${invoice.pix_code?`<label class="field"><span>Pix Copia e Cola</span><textarea rows="2" readonly data-pix-code>${e(invoice.pix_code)}</textarea></label>
+              <button type="button" data-copy-pix class="button secondary" hidden>Copiar código Pix</button>`:
+              '<p>Estamos aguardando o código da ArgusPay. Consulte o pagamento em instantes.</p>'}
+            <div class="pix-actions">${checkForm}<span role="status" data-pix-status></span></div>`:
+          invoice?`<p>A cobrança foi solicitada. Retome a mesma emissão para recuperar o código Pix.</p>
+            <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>`:
+          `<p>Informe os dados do pagador para gerar a cobrança.</p><form method="post" action="${path}/pix" class="stack">${csrf(ctx)}
+            ${field('Nome ou razão social do pagador','payer_name',{required:true,max:100})}
+            <label class="field"><span>CPF ou CNPJ do pagador</span><input name="payer_document" required maxlength="21" inputmode="numeric" autocomplete="off"></label>
+            <p class="payment-note">Os dados serão enviados à ArgusPay para emitir o Pix da assinatura.</p>
+            ${button('Gerar Pix','arrow')}</form>`}
+      </section>
+    </div>
+    ${history.length?`<section class="subscription-card subscription-history"><h2>Pagamentos confirmados</h2>
+      <ul>${history.map(item=>`<li><span>${e(localDate(item.paid_at))}</span><strong>${price(item.amount_cents)}</strong></li>`).join('')}</ul></section>`:''}
+  </div>`,assets)
+}
+
+export function subscriptionBlocked(ctx) {
+  return shell(ctx,'Acesso suspenso',`<section class="subscription-hero blocked-panel"><div>
+    <span class="subscription-status suspended">${icon('clock')} Acesso bloqueado</span>
+    <h1>O acesso da empresa expirou</h1><p>O administrador de ${e(ctx.company.name)} pode renovar a assinatura via Pix.</p>
+    </div>${link('Meus espaços','/espacos','building')}</section>`,assets)
+}
+
+export async function subscriptionAdmin(ctx,{message=''}={}) {
+  const [gateway,rows]=await Promise.all([gatewayConfiguration(ctx),listPlans(ctx.db)])
+  const status=gateway?'Credenciais configuradas':'Aguardando credenciais'
+  const base='/admin/assinaturas'
+  return shell(ctx,'Assinaturas Orlevet',`<div class="subscription-page">
+    <section class="subscription-hero"><div><h1>Planos e pagamentos</h1>
+      <p>Defina os preços mensais e conecte a ArgusPay para as assinaturas da Orlevet.</p></div></section>
+    ${flash(message|| (ctx.url.searchParams.has('salvo')?'Alterações salvas.':''),message?'bad':'good')}
+    <div class="subscription-grid">
+      <section class="subscription-card"><h2>ArgusPay · Pix</h2><p>${status}${gateway?' · '+e(localDate(gateway.created_at)):''}.</p>
+      ${!ctx.billingKey?'<p class="notice bad">Configure a chave de criptografia da plataforma para salvar as credenciais.</p>':''}
+      <form method="post" action="${base}/gateway" class="stack" autocomplete="off">${csrf(ctx)}
+        ${field('Servidor ArgusPay','endpoint',{choices:argusEndpoints.map(host=>[host,new URL(host).hostname]),value:gateway?.endpoint||argusEndpoints[0],required:true})}
+        ${field('Chave API','api_key',{type:'password',required:true,max:240,autocomplete:'off'})}
+        ${field('Secret da API','api_secret',{type:'password',required:true,max:240,autocomplete:'new-password'})}
+        <p class="payment-note">Use credenciais da API de revendedor com permissão de criar Pix e consultar cobranças. As credenciais são criptografadas.</p>
+        ${ctx.billingKey?button('Salvar credenciais','shield'):''}</form></section>
+      <section class="subscription-card"><h2>Preços mensais</h2>
+        <p>O preço público e as novas cobranças são atualizados juntos. Cobranças Pix já abertas preservam o valor original.</p>
+        ${rows.map(row=>`<form class="price-editor" method="post" action="${base}/plano">${csrf(ctx)}
+          <input type="hidden" name="plan" value="${row.code}">
+          ${field(plans[row.code].name+' · R$','price',{required:true,max:7,value:(row.price_cents/100).toFixed(2).replace('.',',')})}
+          ${button('Salvar','check')}</form>`).join('')}
+        <p class="payment-note">Valor permitido por Pix de R$ 1,00 a R$ 100,00.</p>
+      </section>
+    </div></div>`,assets)
+}

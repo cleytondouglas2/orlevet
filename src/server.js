@@ -29,6 +29,10 @@ import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
 import { attachVaccineLabel, clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vaccineLabelPhoto, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
+import { allowsService, clinicalModule, listPlans, retailModule, subscriptionActive } from './plans.js'
+import { argusPay } from './argus-pay.js'
+import { billingKey, createPayment, registerCompany, saveGateway, savePrice, verifyPayment } from './subscriptions.js'
+import { registrationPage, subscriptionAdmin, subscriptionBlocked, subscriptionPage } from './subscription-pages.js'
 import { readPhoto } from './vaccine-label.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -37,6 +41,8 @@ const validToken = /^[A-Za-z0-9_-]{43}$/
 const roles = ['owner','staff']
 const fixtureTypes = new Map([
   ['/assets/app.css','text/css; charset=utf-8'], ['/assets/app.js','text/javascript; charset=utf-8'],
+  ['/assets/loading.css','text/css; charset=utf-8'], ['/assets/loading.js','text/javascript; charset=utf-8'],
+  ['/assets/subscriptions.css','text/css; charset=utf-8'], ['/assets/subscriptions.js','text/javascript; charset=utf-8'],
   ['/assets/dog.jpg','image/jpeg'], ['/assets/icon.svg','image/svg+xml'],
   ['/assets/icon-192.png','image/png'], ['/assets/icon-512.png','image/png'],
   ['/assets/landing.css','text/css; charset=utf-8'], ['/assets/orlevet-veterinaria.webp','image/webp'],
@@ -134,6 +140,9 @@ async function member(ctx,name,email,role) {
   let user = await one(db,'SELECT id,superadmin FROM users WHERE email=?',email)
   let invite = ''
   if (user?.superadmin) conflict('Use um e-mail de empresa diferente da conta de superadmin.')
+  if (user&&!ctx.demo&&await one(db,'SELECT 1 FROM platform_subscriptions WHERE registered_by=?',user.id)) {
+    conflict('Para convidar uma conta criada no cadastro público, use outro e-mail do destinatário.')
+  }
   if (!user) {
     const id=await insertId(db,'INSERT INTO users(name,email) VALUES (?,?)',name,email)
     user={id}
@@ -184,7 +193,7 @@ async function routes(ctx) {
     const account=await one(db,'SELECT id FROM users WHERE email=?',admin?'superadmin@example.test':'marina@example.test')
     return redirect(ctx,base+(admin?'/admin':'/empresa/patasecompanhia'),sessionCookie(ctx,await newSession(db,account.id,ctx.session)))
   }
-  if (!demo && method==='GET' && route==='/divulgacao') return html(ctx,landingPage(ctx.origin))
+  if (!demo && method==='GET' && route==='/divulgacao') return html(ctx,landingPage(ctx.origin,await listPlans(db)))
   if (route==='/' && method==='GET') {
     if (demo) {
       const target=base+'/empresa/patasecompanhia'
@@ -192,30 +201,46 @@ async function routes(ctx) {
       const id=(await one(db,"SELECT id FROM users WHERE email='marina@example.test'")).id
       return redirect(ctx,target,sessionCookie(ctx,await newSession(db,id,ctx.session)))
     }
-    return user ? redirect(ctx,user.superadmin?'/admin':'/espacos') : html(ctx,landingPage(ctx.origin))
+    return user ? redirect(ctx,user.superadmin?'/admin':'/espacos') : html(ctx,landingPage(ctx.origin,await listPlans(db)))
   }
   const publicMatch = route.match(/^\/site\/([a-z0-9-]+)(?:\/(logo|loja))?$/)
   if (publicMatch && method==='GET') {
-    const company=await one(db,'SELECT * FROM companies WHERE slug=? AND published_at IS NOT NULL',publicMatch[1])
+    const company=await one(db,'SELECT c.*,s.plan_code AS subscription_plan,s.trial_ends_at,s.paid_until FROM companies c LEFT JOIN platform_subscriptions s ON s.company_id=c.id WHERE c.slug=? AND c.published_at IS NOT NULL',publicMatch[1])
     if (!company) missing()
     if (publicMatch[2]==='logo') {
       if (!company.published_logo) missing()
       return reply(ctx,200,company.published_logo,'image/png')
     }
     const profile=JSON.parse(company.publication)
-    const catalog=Boolean(await hasCatalog(db,company.id))
+    const active=subscriptionActive(company)
+    const catalog=active&&retailModule(company)&&Boolean(await hasCatalog(db,company.id))
     if (publicMatch[2]==='loja') {
       if (!catalog) missing()
       return html(ctx,await publicCatalog(ctx,company,profile))
     }
     return html(ctx,publicSite(ctx,profile,company.published_logo&&publicPath(ctx,company)+'/logo',{
-      booking:base+'/empresa/'+company.slug+'/solicitacoes', catalog:catalog?publicPath(ctx,company)+'/loja':null
+      booking:active?base+'/empresa/'+company.slug+'/solicitacoes':null, catalog:catalog?publicPath(ctx,company)+'/loja':null
     }))
   }
 
   if (method==='POST') {
     if (req.headers.origin!==ctx.origin && !(ctx.allowLoopback && req.headers.origin===ctx.internalOrigin)) forbidden()
     ctx.form=await formBody(req)
+  }
+
+  if (!demo && route==='/cadastro') {
+    if (user?.superadmin) return redirect(ctx,'/admin')
+    if (method==='GET') return html(ctx,await registrationPage(ctx))
+    if (user&&ctx.form.get('csrf')!==user.csrf) forbidden()
+    let registered
+    try {
+      registered=await registerCompany(ctx,{value,select,emailValue,bad,conflict,
+        limited:()=>{throw new RequestError(429,'Muitas tentativas. Tente novamente mais tarde.')}})
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error
+      return reply(ctx,error.status,await registrationPage(ctx,{message:error.message,form:ctx.form}))
+    }
+    return redirect(ctx,'/empresa/'+registered.slug,sessionCookie(ctx,await newSession(db,registered.ownerId,ctx.session)))
   }
 
   const activation = route.match(/^\/ativar\/([A-Za-z\d_-]+)$/)
@@ -273,18 +298,66 @@ async function routes(ctx) {
   }
   const match = route.match(/^\/empresa\/([a-z0-9-]+)(?:\/(.*))?$/)
   if (match) {
-    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id FROM companies c JOIN members m ON m.company_id=c.id
+    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id,ps.plan_code AS subscription_plan,ps.trial_ends_at,ps.paid_until
+      FROM companies c JOIN members m ON m.company_id=c.id
+      LEFT JOIN platform_subscriptions ps ON ps.company_id=c.id
       LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id AND v.enabled=1
       LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
       WHERE c.slug=? AND m.user_id=?`,match[1],user.id)
     if (!ctx.company) missing()
-    return companyRoutes(ctx,match[2]||'')
+    const path=match[2]||''
+    const company=ctx.company
+    if (/^assinatura(?:\/|$)/.test(path)) {
+      if (!company.subscription_plan||company.role!=='owner') forbidden()
+      return subscriptionRoutes(ctx,path)
+    }
+    const tutorDocuments=company.role==='tutor'&&method==='GET'&&(!path||/^meus-animais\/\d+\/carteira(?:\/|$)/.test(path))
+    const blocked=!subscriptionActive(company)
+    ctx.subscriptionLocked=blocked
+    if (blocked && !(path==='logo'&&method==='GET') && !tutorDocuments) {
+      return company.role==='owner'?redirect(ctx,scope(ctx)+'/assinatura'):reply(ctx,403,subscriptionBlocked(ctx))
+    }
+    if (!retailModule(company)&&/^(pdv|estoque|vendas|retaguarda|fiscal|compras|pedidos|equipe\/(caixa|retaguarda))(?:\/|$)/.test(path)) forbidden()
+    if (!clinicalModule(company)) {
+      if (/^(veterinaria|prontuario|equipe\/crmv)(?:\/|$)/.test(path)) forbidden()
+      company.crmv=null
+    }
+    return companyRoutes(ctx,path)
   }
   missing()
 }
 
+async function subscriptionRoutes(ctx,path) {
+  ctx.subscriptionLocked=!subscriptionActive(ctx.company)
+  if (path==='assinatura'&&ctx.method==='GET') return html(ctx,await subscriptionPage(ctx,{result:ctx.url.searchParams.get('estado')}))
+  if (ctx.method!=='POST'||!['assinatura/pix','assinatura/verificar'].includes(path)) missing()
+  const verifying=path==='assinatura/verificar'
+  let result
+  try {
+    result=verifying?await verifyPayment(ctx):await createPayment(ctx,{value,bad})
+  } catch (error) {
+    if (!(error instanceof RequestError)) throw error
+    return reply(ctx,error.status,await subscriptionPage(ctx,{message:error.message}))
+  }
+  if (verifying&&ctx.req.headers.accept==='application/json') {
+    return reply(ctx,200,JSON.stringify({result}),'application/json; charset=utf-8')
+  }
+  return redirect(ctx,scope(ctx)+'/assinatura?estado='+result)
+}
+
 async function adminRoutes(ctx) {
   const {route,base,method,db,user,form}=ctx
+  if (!ctx.demo&&route==='/admin/assinaturas'&&method==='GET') return html(ctx,await subscriptionAdmin(ctx))
+  if (!ctx.demo&&method==='POST'&&['/admin/assinaturas/gateway','/admin/assinaturas/plano'].includes(route)) {
+    try {
+      if (route.endsWith('/gateway')) await saveGateway(ctx,{select,value,bad})
+      else await savePrice(ctx,{select,value,bad})
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error
+      return reply(ctx,error.status,await subscriptionAdmin(ctx,{message:error.message}))
+    }
+    return redirect(ctx,'/admin/assinaturas?salvo')
+  }
   if (route==='/admin') {
     if (method==='GET') return html(ctx,await admin(ctx))
     const name=value(form,'name',90,true)
@@ -339,6 +412,7 @@ async function adminRoutes(ctx) {
 async function companyRoutes(ctx,path) {
   const {company,method,user,db,form,url}=ctx
   const {id,role}=company
+  const planServices=services.filter(service=>allowsService(company,service))
   const root=scope(ctx)
   if (path==='logo' && method==='GET') {
     if (!company.logo) missing()
@@ -355,11 +429,11 @@ async function companyRoutes(ctx,path) {
   }
   if (path==='veterinaria'||path.startsWith('veterinaria/')) {
     if (!company.crmv||role==='tutor') forbidden()
-    if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors,services))
+    if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors,planServices))
     if (method==='GET'&&path==='veterinaria/alertas') return html(ctx,await veterinaryAlerts(ctx))
     if (method==='GET'&&path==='veterinaria/contagem') return reply(ctx,200,JSON.stringify(await medicationCounts(ctx)),'application/json')
     if (method==='POST'&&path==='veterinaria/agenda/agendar') {
-      const day=await bookAppointment(ctx,errors,services,{clinical:true})
+      const day=await bookAppointment(ctx,errors,planServices,{clinical:true})
       return redirect(ctx,veterinaryRoot(ctx)+'?aba=agenda&dia='+day+'&salvo')
     }
     const appointment=path.match(/^veterinaria\/agenda\/(\d+)\/(atribuir|remarcar|iniciar|concluir|faltar|cancelar)$/)
@@ -426,10 +500,10 @@ async function companyRoutes(ctx,path) {
   }
   const booking=path.match(/^solicitacoes(?:\/(\d+)\/(confirmar|recusar|cancelar))?$/)
   if (booking) {
-    if (method==='GET'&&!booking[1]) return html(ctx,await bookingPage(ctx,services,errors))
+    if (method==='GET'&&!booking[1]) return html(ctx,await bookingPage(ctx,planServices,errors))
     if (method==='POST') {
       const action=booking[2]?({confirmar:'accept',recusar:'decline',cancelar:'cancel'})[booking[2]]:'request'
-      await bookingAction(ctx,services,action,booking[1]?numeric(booking[1]):null,errors)
+      await bookingAction(ctx,planServices,action,booking[1]?numeric(booking[1]):null,errors)
       return redirect(ctx,root+'/solicitacoes?salvo')
     }
     missing()
@@ -699,6 +773,7 @@ async function companyRoutes(ctx,path) {
     const email=emailValue(form)
     const name=value(form,'name',90,true)
     const crmv=value(form,'crmv',24).toUpperCase()
+    if (crmv&&!clinicalModule(company)) forbidden()
     if (crmv && !/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
     const access=await transaction(db,async ()=>{
       const result=await member(ctx,name,email,role)
@@ -793,14 +868,15 @@ async function companyRoutes(ctx,path) {
     }
   }
   if (path==='agenda') {
-    const day=await bookAppointment(ctx,errors,services)
+    const day=await bookAppointment(ctx,errors,planServices)
     return redirect(ctx,root+'/agenda?dia='+day+'&salvo')
   }
   if (appointmentMatch) {
     const target=numeric(appointmentMatch[1])
     const date=await transaction(db,async ()=>{
-      const appointment=await one(db,'SELECT status,starts_at FROM appointments WHERE company_id=? AND id=?',id,target)
+      const appointment=await one(db,'SELECT status,starts_at,service FROM appointments WHERE company_id=? AND id=?',id,target)
       if (!appointment) missing()
+      if (!allowsService(company,appointment.service)) forbidden()
       const status=select(form,'status',transitions[appointment.status])
       await run(db,'UPDATE appointments SET status=?,billing_ready=? WHERE company_id=? AND id=?',status,Number(status==='Concluído'),id,target)
       await audit(db,id,user.id,'Atendimento: '+status,target)
@@ -869,7 +945,7 @@ async function serveVaccineLabel(ctx,pet,id,errors) {
 }
 
 export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,
-  cardSigner=standardCardSigner }) {
+  cardSigner=standardCardSigner, argusGateway=argusPay(), paymentKey=billingKey() }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -886,7 +962,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
     const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
-      cookieName,session,fiscalProvider,publicProductLookup,user:null }
+      cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,user:null }
     try {
       if (validToken.test(session||'')) ctx.user=await findSession(database,session)
       if (!['GET','POST'].includes(req.method) && !(req.method==='HEAD'&&!base&&ticoAudio.has(ctx.route))) throw new RequestError(405,'Método inválido.')

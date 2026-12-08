@@ -45,9 +45,15 @@
         topic('stock','Consultar estoque',/estoqu|produt|ração|racao|mercadoria|sku|ncm|cest|barcode|codig/,'Au! No estoque você encontra mercadorias e serviços. O administrador pode consultar a ficha fiscal do produto pelo nome ou código de barras.',root+'/estoque'),
         topic('patients','Encontrar pacientes',/pacient|pet|animal|tutor|prontuar/,'Cadastros de pacientes ficam aqui. A equipe com CRMV cadastrado acessa o prontuário pelo paciente.',root+'/pacientes')
       ]
-      if (context.role==='owner'&&!context.demo) topics.push(topic('invoices','Emitir nota fiscal',/nota|fisc|nf-e|nfc|cfop|cst|csosn/,'Achei! Em NF-e e NFC-e, confira o emitente. Nas vendas de mercadorias, complete a ficha fiscal antes de emitir.',root+'/fiscal'))
+      if (!context.retail) {
+        introClip=null
+        intro='Au-au, '+context.first+'! Sou o Tico. Posso aujudar a encontrar a agenda e as configurações da clínica.'
+        topics=topics.filter(item=>!['cash','pdv','stock'].includes(item.clip))
+      }
+      if (context.role==='owner'&&context.subscription) topics.push(topic(null,'Minha assinatura',/pix|assina|mensal|plano|renov/,'Au! Consulte o prazo e gere o Pix na página Assinatura.',root+'/assinatura'))
+      if (context.retail&&context.role==='owner'&&!context.demo) topics.push(topic('invoices','Emitir nota fiscal',/nota|fisc|nf-e|nfc|cfop|cst|csosn/,'Achei! Em NF-e e NFC-e, confira o emitente. Nas vendas de mercadorias, complete a ficha fiscal antes de emitir.',root+'/fiscal'))
       if (context.role==='owner') topics.push(topic('team','Equipe e acessos',/equipe|operador|funcionari/,'Pata na equipe! Abra Equipe e acessos para convidar profissionais e ajustar as permissões.',root+'/equipe'))
-      if (context.role==='owner'||context.review) topics.push(topic('discount','Aprovar desconto',/descont|retaguarda/,'Os descontos solicitados ficam na retaguarda. Abra a solicitação para conferir o motivo e tomar uma decisão.',root+'/retaguarda'))
+      if (context.retail&&(context.role==='owner'||context.review)) topics.push(topic('discount','Aprovar desconto',/descont|retaguarda/,'Os descontos solicitados ficam na retaguarda. Abra a solicitação para conferir o motivo e tomar uma decisão.',root+'/retaguarda'))
     } else if (context.kind==='site') {
       introClip='intro-site'
       intro='Au-au! Eu sou o Tico. Posso mostrar os serviços da '+context.company+' e o caminho para o portal do tutor.'
@@ -60,10 +66,12 @@
       topics=[topic('pets','Meus pets',/pet|anim|pacient|consult|atend|histor/,'Vem comigo! Seu portal reúne os pets vinculados à sua conta e os atendimentos disponíveis.',root)]
     } else if (context.kind==='admin') {
       topics=[topic('admin','Gerenciar empresas',/empresa|cadast|public|site|liber/,'Au! Na área de administração você cadastra empresas e revisa os sites enviados para publicação.',root+'/admin')]
+    } else if (context.kind==='subscription') {
+      topics=[topic(null,'Renovar acesso',/pix|assina|mensal|plano|renov/,'Au! O painel volta a funcionar assim que a ArgusPay confirma o Pix.',root+'/assinatura')]
     } else if (context.kind==='account') {
       topics=[topic('spaces','Meus espaços',/espac|empresa|login|acess/,'Aqui você encontra as empresas e portais vinculados à sua conta.',root+'/espacos')]
     } else {
-      topics=[account,topic('product','Conhecer a Orlevet',/recurs|orlevet|pet|agend|venda|sistem|funcion/,'Au-au! Temos agenda, prontuários, controle de estoque, vendas e emissão fiscal. Vem espiar os recursos!','/divulgacao#recursos')]
+      topics=[account,topic(null,'Testar por 7 dias',/teste|gratis|cadastro|plano|assina/,'Au-au! Cadastre sua empresa e experimente um dos planos por sete dias.','/cadastro'),topic('product','Conhecer a Orlevet',/recurs|orlevet|pet|agend|venda|sistem|funcion/,'Au-au! Temos agenda, prontuários, controle de estoque, vendas e emissão fiscal. Vem espiar os recursos!','/divulgacao#recursos')]
     }
     let lastClip=introClip
 

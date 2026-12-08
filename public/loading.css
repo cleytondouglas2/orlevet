@@ -1,0 +1,41 @@
+.orlevet-loader[hidden] { display: none }
+.orlevet-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: rgba(23, 15, 42, .55);
+  padding: 1rem;
+  color: #251b38;
+  font-family: system-ui, sans-serif;
+  animation: orlevet-loader-in .16s ease-out both;
+}
+.orlevet-loader-card {
+  display: grid;
+  justify-items: center;
+  gap: .65rem;
+  padding: 1.6rem;
+  width: min(16rem, 100%);
+  box-sizing: border-box;
+  border-radius: 1.25rem;
+  background: #fff;
+  box-shadow: 0 .6rem 2.5rem #20113d50;
+}
+.orlevet-loader-card img { border-radius: .65rem }
+.orlevet-loader-card strong { font-size: 1.25rem }
+.orlevet-loader-card > span:last-child { color: #544764; font-size: .85rem }
+.orlevet-loader-progress { width: 5rem; height: 3px; overflow: hidden; background: #eae2ff; border-radius: 1rem }
+.orlevet-loader-progress::before {
+  content: '';
+  display: block;
+  background: #6246cb;
+  width: 45%;
+  height: 100%;
+  animation: orlevet-loader-slide 1.1s ease-in-out infinite alternate;
+}
+@keyframes orlevet-loader-in { from { opacity: 0 } }
+@keyframes orlevet-loader-slide { to { transform: translateX(125%) } }
+@media (prefers-reduced-motion: reduce) {
+  .orlevet-loader, .orlevet-loader-progress::before { animation: none }
+}

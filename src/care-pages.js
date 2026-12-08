@@ -1,3 +1,4 @@
+import { clinicalModule } from './plans.js'
 import { token } from './auth.js'
 import { all, audit, one } from './db.js'
 import { careKinds, careRoot, dateKey, displayDate, displayTime, getCase, nextSteps, patientCases, preventionQueue, stepName, workflows } from './care.js'
@@ -116,7 +117,7 @@ export async function carePage(ctx) {
   const {db,company,url}=ctx
   const root=areaRoot(ctx)
   const kinds=careKinds(company)
-  const areas=company.role==='owner'&&!company.crmv?[...kinds,'hospital']:kinds
+  const areas=company.role==='owner'&&clinicalModule(company)&&!company.crmv?[...kinds,'hospital']:kinds
   const area=areas.includes(url.searchParams.get('area'))?url.searchParams.get('area'):null
   if (area==='grooming'||area==='boarding') return servicePage(ctx,area)
   const flow=workflows[area]

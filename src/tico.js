@@ -1,11 +1,16 @@
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=6"></script>`
+import { retailModule } from './plans.js'
+
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=7"></script>`
 
 export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {
     const root=ctx.base+'/empresa/'+ctx.company.slug
+    if (ctx.subscriptionLocked) return {
+      kind:ctx.company.role==='owner'?'subscription':'account',root:ctx.company.role==='owner'?root:ctx.base
+    }
     return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
       root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],
-      clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
+      retail:retailModule(ctx.company),subscription:Boolean(ctx.company.subscription_plan),clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }
   if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}
   return {kind:'public'}

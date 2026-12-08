@@ -1,3 +1,4 @@
+import { clinicalModule, retailModule } from './plans.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { requireClinicalIdentity } from './auth.js'
 import { readVaccineLabel } from './vaccine-label.js'
@@ -9,7 +10,7 @@ export const workflows = {
   boarding: { name:'Hotel e creche', icon:'building', space:'Vaga', stages:['Recebido','Em hospedagem','Entregue'] }
 }
 
-export const careKinds = company => Object.keys(workflows).filter(kind=>!workflows[kind].clinical||company.crmv)
+export const careKinds = company => Object.keys(workflows).filter(kind=>workflows[kind].clinical?clinicalModule(company)&&company.crmv:retailModule(company))
 export const careRoot = ctx => ctx.base+'/empresa/'+ctx.company.slug
 export const stepName = (item,stage=item.stage) => workflows[item.kind].stages[stage]
 export function nextSteps(item) {
@@ -97,7 +98,7 @@ export async function careAction(ctx,action,id,errors) {
     }
     if (['space','space-toggle'].includes(action)) {
       if (company.role!=='owner') forbidden()
-      const allowed=['hospital','boarding']
+      const allowed=[...(clinicalModule(company)?['hospital']:[]),...(retailModule(company)?['boarding']:[])]
       if (action==='space') {
         const kind=select(form,'kind',allowed)
         const name=value(form,'name',70,true)
