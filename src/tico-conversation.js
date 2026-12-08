@@ -135,13 +135,21 @@ function quickAnswer(ctx,question,intent) {
   const direct=q.replace(/^(?:oi |ola )?tico /,'').replace(/ tico$/,'')
   if (/^(?:qual (?:e )?(?:o )?(?:seu|teu) nome|como (?:voce|vc) se chama|como (?:e )?seu nome|quem e (?:voce|vc|o tico)|quem (?:e|eh) tico|quem (?:e|eh) voce)$/.test(direct)||/^(?:quem|como) (?:e|eh) (?:o )?tico$/.test(q))
     return {text:'Au! Meu nome é Tico, o assistente da Orlevet.'}
-  if (/^(?:oi|ola|opa|e ai|bom dia|boa tarde|boa noite)(?: tico)?$/.test(q))
-    return {text:'Au! Aqui é o Tico. Como posso te ajudar com a Orlevet?'}
+  // Match a whole greeting so "Olá, como emito uma nota?" still gets its real answer.
+  const greeting=q.replace(/\btico\b/g,' ').replace(/\s+/g,' ').trim()
+  const hello='(?:o+i+|ola+|opa|e ai|bom dia|boa tarde|boa noite)'
+  const howAreYou='(?:tudo bem|tudo bom|tudo certo|tudo joia|como vai|como (?:voce|vc) (?:esta|ta))'
+  if (new RegExp('^(?:'+hello+'(?: '+howAreYou+')?|'+howAreYou+')$').test(greeting))
+    return {text:'Au! Tudo bem por aqui. E com você? Como posso te ajudar?'}
   if (/^(?:(?:me )?conte|conta|pode contar|me diga) (?:uma )?piada(?: curta)? (?:sobre |de |com )?(?:um )?(?:cachorro|cao|cachorros)$/.test(q))
     return {text:'Au! Por que o cachorro virou DJ? Porque sabia dar play no latido!'}
   if (/^(?:que|qual) nome (?:eu )?(?:posso dar|devo dar|voce sugere) (?:a|para|pra) (?:(?:um|uma|meu|minha|o|a) )?(?:cachorr[oa]|cao|cadela|gat[oa]|pet)(?: [a-z]+){0,2}$/.test(q))
     return {text:'Au! Que tal Nino, Pipoca ou Bento? Se o seu pet é preto, Ônix ou Sombra também combinam.',petName:true}
   if (ctx.company||unrelatedToGuide(q)) return null
+  if (/^(?:(?:oi|ola) )?(?:o que (?:voce|vc|o tico) (?:faz|pode fazer)|como (?:voce|vc|o tico) (?:pode )?(?:me )?ajuda[r]?|como funciona (?:a )?orlevet)$/.test(q))
+    return {text:'Posso explicar os planos e mostrar como a Orlevet ajuda com agenda, prontuário, vendas e banho e tosa. Sobre qual área você quer saber?',label:'Conhecer a Orlevet',url:'/#recursos'}
+  if (/\bbanho e tosa\b/.test(q)&&/^(?:(?:oi|ola) )?(?:como|onde) (?:eu )?(?:organizo|organizar|vejo|ver|acompanho|acompanhar|encontro|encontrar|funciona) (?:a )?fila\b/.test(q))
+    return {text:'Abra o ambiente Banho e tosa para ver a fila. Ao receber o pet, abra o atendimento e registre cada etapa até a entrega.'}
   if (/\b(?:nfs e|nfse|notas? (?:fisca(?:l|is) )?de servicos?)\b/.test(q))
     return {text:'Para notas de serviço (NFS-e), use o emissor aplicável à empresa. A Central Fiscal da Orlevet emite NF-e e NFC-e para vendas de mercadorias.'}
   if (/\b(?:notas? fisca(?:l|is)|nf e|nfe|nfc e|nfce)\b/.test(q)&&!/\b(?:erro|falha|rejei|cancel|xml|corrig|ajuste|devolu)/.test(q))

@@ -119,6 +119,12 @@ test('Tico keeps clinical guidance within scope and reports unavailable services
 test('Tico answers the reported questions and plan FAQs even without its AI runtime',async t=>{
   const x=await fixture(t,null)
   for (const [q,expected] of [
+    ['Olá tudo bem?',/Tudo bem por aqui/],
+    ['Oi, Tico! Tudo bom?',/Tudo bem por aqui/],
+    ['Boa tarde, como você está?',/Tudo bem por aqui/],
+    ['Como vai?',/Tudo bem por aqui/],
+    ['Olá, emite nota fiscal?',/NF-e e NFC-e/],
+    ['Como organizo a fila do banho e tosa?',/ambiente Banho e tosa/],
     ['Qual seu nome?',/Meu nome é Tico/],
     ['Me conte uma piada curta sobre cachorro',/latido/],
     ['Que nome posso dar a um cachorro preto?',/Ônix/],
@@ -135,4 +141,5 @@ test('Tico answers the reported questions and plan FAQs even without its AI runt
     assert.match(reply.token,/^[A-Za-z0-9_-]{38}$/)
   }
   assert.equal((await x.call('/tico/conversa',{q:'Escreva uma mensagem sobre nota fiscal'})).status,503)
+  assert.equal((await x.call('/tico/conversa',{q:'Olá, conte uma história'})).status,503)
 })
