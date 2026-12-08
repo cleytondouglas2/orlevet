@@ -13,15 +13,6 @@ const plain=value=>value.replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f\u007f-\
 const normalize=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
 const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const unavailable='Au! Não consegui responder a esta pergunta agora. Toque em Tentar novamente.'
-const profileNotes={
-  owner:'O proprietário administra módulos contratados e gerencia Equipe e acessos. Ajude com navegação, organização e uso.',
-  reception:'A recepção usa Agenda, Solicitações de agenda, cadastro de tutores e, se houver varejo, PDV e caixa.',
-  veterinary:'A Central veterinária reúne Agenda clínica, Prontuários, Vacinação e Internações. Passagem de plantão reúne registros da internação.',
-  grooming:'No ambiente Banho e tosa, abra a fila, receba o pet e registre cada etapa até a entrega.',
-  boarding:'Em Hotel e creche, veja o mapa de vagas. Abra o atendimento para registrar entrada, etapas e retirada.',
-  tutor:'Em Meus animais, o tutor vê o que a clínica publicou. Para marcar, abra Solicitar atendimento. Use Chegada e retirada para as visitas.'
-}
-
 const helpFacts=[
   [/\bagend|marc|encaix|horari|confirm.*atend/,'Em Agenda a equipe organiza os horários. Em Solicitações de agenda a equipe confirma ou recusa pedidos do tutor. Agendar com o Tico abre uma revisão antes de salvar.'],
   [/cadast|equipe|funcionar|perfil|permiss/,'Em Equipe e acessos, o proprietário convida usuários e define as funções. O tutor é cadastrado em Tutores. O paciente é cadastrado em Pacientes e vinculado ao tutor.'],
@@ -122,11 +113,20 @@ async function trustedReadout(ctx,q) {
   return null
 }
 
-const writingIntent=q=>/\b(?:mensagem|rascunho|escreva|redija)\b/.test(q)
+// Only drafting and creative requests go to the small generative model.
+const writingIntent=q=>/^(?:(?:oi|ola)\s+)?(?:por favor\s+)?(?:(?:me )?(?:escrev[ae]|redij[ae]|cri[ae]|fac[ae]|elabor[ae]|mont[ae]|sugir[ae])\b.*\b(?:mensagem|rascunho|texto|slogan|frase|legenda|aviso|convite|poema|historia|conto|piada)\b|(?:me )?(?:conte|conta)\b.*\b(?:historia|conto|piada)\b|continue (?:a |o )?(?:historia|conto)|reescreva|reformule)/.test(q.replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim())
+function creativeRequest(question,history) {
+  const q=normalize(question)
+  if (writingIntent(q)) return true
+  const prior=history.filter(turn=>turn.role==='user').at(-1)?.text
+  return Boolean(prior&&writingIntent(normalize(prior))&&/^(?:e )?(?:conta (?:mais )?uma|faz (?:outro|outra)|mais (?:curto|curta|formal|leve)|pode continuar)[?.! ]*$/.test(q))
+}
+
 const unrelatedToGuide=q=>writingIntent(q)||/\b(?:piada|historia|poema|conto|traduza)\b/.test(q)
 function guideFor(ctx,intent) {
   const duty=ctx.company&&functionOf(ctx.company)
   if (duty==='tutor'||(ctx.company&&serviceDepartment(ctx.company))||unrelatedToGuide(intent)) return ''
+  if (!/^(?:como|onde) (?:eu )?(?:abro|acesso|configuro|configurar|organizo|organizar|registro|registrar|vejo|ver|encontro|encontrar|uso|usar|funciona|consulto|consultar|fac[o]|fazer)\b/.test(intent)||/\b(?:integracao|integra|api|automatic|extern|terceiro|legal|rejei|erro|falha)/.test(intent)) return ''
   return helpFacts.find(([pattern])=>pattern.test(intent))?.[1]||''
 }
 
@@ -147,18 +147,28 @@ function quickAnswer(ctx,question,intent) {
     return {text:'Au! Por que o cachorro virou DJ? Porque sabia dar play no latido!'}
   if (/^(?:que|qual) nome (?:eu )?(?:posso dar|devo dar|voce sugere) (?:a|para|pra) (?:(?:um|uma|meu|minha|o|a) )?(?:cachorr[oa]|cao|cadela|gat[oa]|pet)(?: [a-z]+){0,2}$/.test(q))
     return {text:'Au! Que tal Nino, Pipoca ou Bento? Se o seu pet é preto, Ônix ou Sombra também combinam.',petName:true}
+  if (/^(?:(?:tico|oi|ola) )?(?:qual (?:e )?a diferenca entre|diferenca entre|compare|o que muda entre) (?:uma? )?(?:coleira e (?:uma? )?peitoral|peitoral e (?:uma? )?coleira)(?: (?:de|para) (?:um |o )?(?:cachorro|cao|pet))?$/.test(q))
+    return {text:'A coleira fica no pescoço. O peitoral envolve o tórax e distribui a pressão da guia pelo corpo. O ajuste correto é importante nos dois casos.'}
   if (ctx.company||unrelatedToGuide(q)) return null
+  if (/\b(?:equipe|funcionarios|colaboradores)\b/.test(q)&&/\b(?:permissoes|acessos diferentes|niveis de acesso|funcoes diferentes)\b/.test(q))
+    return {text:'Sim. O proprietário convida cada pessoa em Equipe e acessos e define sua função. Recepção, veterinário, banho e tosa e hotel têm acesso às ferramentas da própria função.'}
+  if (/\b(?:qual|quais) (?:o |os )?planos?\b/.test(q)&&/banho e tosa|hotel|creche/.test(q)&&!/\b(?:quanto|preco|valor)\b/.test(q))
+    return {text:'Os planos Pet Shop e Completo incluem banho e tosa, hotel e creche.',label:'Ver planos',url:'/#planos'}
+  if (/\b(?:o que (?:eu )?preciso|quais (?:os )?requisitos|como (?:configuro|configurar))\b/.test(q)&&/\b(?:nf e|nfe|nfc e|nfce|notas? fisca(?:l|is))\b/.test(q)&&!/\b(?:nfs e|nfse|notas? (?:fisca(?:l|is) )?de servicos?)\b/.test(q))
+    return {text:'Na Central Fiscal, configure os dados do emitente, o certificado digital A1, a numeração e a tributação dos produtos. Para NFC-e, configure também o CSC quando exigido pela sua UF e teste em homologação.'}
+  if (/\b(?:logomarca|logotipo|logo)\b/.test(q)&&/\b(?:usar|colocar|personalizar|enviar|empresa)\b/.test(q)&&!/\b(?:integracao|integra|extern|automatic)/.test(q))
+    return {text:'O proprietário pode enviar o logotipo, personalizar as cores e configurar o site da empresa para publicação.'}
   if (/^(?:(?:oi|ola) )?(?:o que (?:voce|vc|o tico) (?:faz|pode fazer)|como (?:voce|vc|o tico) (?:pode )?(?:me )?ajuda[r]?|como funciona (?:a )?orlevet)$/.test(q))
     return {text:'Posso explicar os planos e mostrar como a Orlevet ajuda com agenda, prontuário, vendas e banho e tosa. Sobre qual área você quer saber?',label:'Conhecer a Orlevet',url:'/#recursos'}
   if (/\bbanho e tosa\b/.test(q)&&/^(?:(?:oi|ola) )?(?:como|onde) (?:eu )?(?:organizo|organizar|vejo|ver|acompanho|acompanhar|encontro|encontrar|funciona) (?:a )?fila\b/.test(q))
     return {text:'Abra o ambiente Banho e tosa para ver a fila. Ao receber o pet, abra o atendimento e registre cada etapa até a entrega.'}
   if (/\b(?:nfs e|nfse|notas? (?:fisca(?:l|is) )?de servicos?)\b/.test(q))
     return {text:'Para notas de serviço (NFS-e), use o emissor aplicável à empresa. A Central Fiscal da Orlevet emite NF-e e NFC-e para vendas de mercadorias.'}
-  if (/\b(?:notas? fisca(?:l|is)|nf e|nfe|nfc e|nfce)\b/.test(q)&&!/\b(?:erro|falha|rejei|cancel|xml|corrig|ajuste|devolu)/.test(q))
+  if (/\b(?:notas? fisca(?:l|is)|nf e|nfe|nfc e|nfce)\b/.test(q)&&/\b(?:emit[ei]|emissao|tem|faz|suporta|oferece)\b/.test(q)&&!/\b(?:erro|falha|rejei|cancel|xml|corrig|ajuste|devolu|automatic|integracao|api|extern|inclui|qual)/.test(q))
     return {text:'Sim. A Orlevet emite NF-e e NFC-e para vendas de mercadorias nos planos Pet Shop e Completo, após a configuração fiscal da empresa.',label:'Ver planos',url:'/#planos'}
   if (/\b(?:teste(?: gratuito| gratis)?|periodo de teste|7 dias)\b/.test(q)&&/^(?:como|quanto|tem|posso|qual|o que|e )/.test(q))
     return {text:`Você pode testar a Orlevet por ${trialDays} dias sem cobrança automática. Depois, o acesso fica pausado até a confirmação do pagamento por Pix.`,label:'Testar grátis',url:'/cadastro'}
-  if (/^(?:como|qual|quais|tem|o que|e )/.test(q)&&/\bplano\b/.test(intent)&&!/\b(?:preco|precos|valor|quanto|mensalidade|pagamento|pix|assinatura|trocar|mudar|renovar)\b/.test(q)) {
+  if (/^(?:como|qual|quais|tem|o que|e )/.test(q)&&/\bplanos?\b/.test(intent)&&!/\b(?:preco|precos|valor|quanto|mensalidade|pagamento|pix|assinatura|trocar|mudar|renovar)\b/.test(q)) {
     const retail=/pet shop|petshop|loja|varejo/.test(q)
     const clinical=/clinica|veterinari/.test(q)
     const plan=retail&&clinical||/completo/.test(q)?plans.completo:retail?plans.petshop:clinical?plans.clinica:null
@@ -167,22 +177,10 @@ function quickAnswer(ctx,question,intent) {
   return null
 }
 
-function assistanceMessages(ctx,question,history,intent) {
-  const company=ctx.company
-  const duty=company&&functionOf(company)
-  const guide=guideFor(ctx,intent)
-  const persona='Você é Tico, cão virtual da Orlevet. Responda em português brasileiro, direto e breve.'
-  const profile=profileNotes[duty]||'A Orlevet é um sistema para clínicas e pet shops. A área pública só tem informações gerais.'
-  const q=normalize(question)
-  const aboutProduct=/orlevet|plano|clinica|pet shop|sistema|plataforma|vacin|banho e tosa|nota fiscal|estoque|agenda|prontuario|pagamento|\bpdv\b/.test(intent)
-  const publicGuide=!company&&aboutProduct
-    ? 'Orlevet: teste de 7 dias. Clínica: agenda, prontuário, vacinas, exames e internação. Pet Shop: PDV, estoque, banho e tosa, hotel, NF-e e NFC-e para mercadorias. Completo: ambos. Não invente recursos ou preços.'
-    : ''
-  const followUp=/^(?:e\s|para |pra |amanha|hoje|ontem|essa |esse |entao )|\b(?:isso|aquilo|reescreva|resuma|explica melhor|mais curto|meu nome)\b/.test(q)
-  const writing=writingIntent(q)
+function assistanceMessages(question,history) {
+  const followUp=/^(?:e\s|continue|reescreva|reformule|faz (?:outro|outra)|mais |pode continuar)/.test(normalize(question))
   return [
-    {role:'system',content:[persona,writing?'':publicGuide,guide&&!writing?profile:'',guide&&!writing?'Use esta orientação da Orlevet: '+guide:'',
-      writing?'Entregue só a mensagem para copiar. Use os dados do pedido; não invente nomes nem horários.':''].filter(Boolean).join(' ')},
+    {role:'system',content:'Escreva textos curtos em português brasileiro. Use os dados do pedido sem inventar nomes, horários, preços ou funções do sistema.'},
     ...(followUp?history.slice(-4):[]).map(turn=>({role:turn.role,content:turn.text})),
     {role:'user',content:question}
   ]
@@ -267,14 +265,17 @@ export function ticoConversation(engine) {
       }
       const {question,history}=conversationHistory(form,bad)
       const intent=scopedIntent(question,history)
+      const creative=creativeRequest(question,history)
       const direct=quickAnswer(ctx,question,intent)
       const medical=medicalAnswer(normalize(question))
-      const reply=medical&&!direct?.petName?{text:medical}:direct||await trustedReadout(ctx,intent)
+      const reply=medical&&!direct?.petName?{text:medical}:direct||(creative?null:await trustedReadout(ctx,intent))
       let text=reply?.text
+      if (!text&&!creative) text=guideFor(ctx,intent)||
+        'Au! Não tenho uma informação confirmada sobre isso. Se for sobre a Orlevet, diga qual tela ou função você quer usar que eu tento te orientar.'
       if (!text) {
         try {
           if (!engine) throw new Error()
-          text=cleanAnswer(await engine.answer(assistanceMessages(ctx,question,history,intent),controller.signal))
+          text=cleanAnswer(await engine.answer(assistanceMessages(question,history),controller.signal))
           if (!text) throw new Error()
         } catch (error) {
           if (controller.signal.aborted) throw error

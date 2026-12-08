@@ -144,8 +144,13 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
         throw new Error('model HTTP '+response.status)
       }
       const data=await response.json()
-      const text=data?.choices?.[0]?.message?.content
+      let text=data?.choices?.[0]?.message?.content
       if (typeof text!=='string'||!text.trim()) throw new Error('empty completion')
+      if (data.choices[0].finish_reason==='length'&&!/[.!?]['”"]?\s*$/.test(text)) {
+        const complete=text.match(/^[\s\S]*[.!?](?=\s|$)/)?.[0]
+        if (!complete) throw new Error('incomplete completion')
+        text=complete
+      }
       console.info('[tico:model] ok warm=%s ready_ms=%d total_ms=%d',Boolean(warm),readyMs,Date.now()-started)
       modelIdle=setTimeout(()=>stopModel(),35000)
       modelIdle.unref()

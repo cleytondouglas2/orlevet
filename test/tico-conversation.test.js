@@ -46,13 +46,13 @@ test('Tico sends the conversation to the model and synthesizes the displayed ans
     },
     async voice(text) {spoken.push(text);return fakeVoice}
   })
-  const first=await x.call('/tico/conversa',{q:'Você gosta de piadas?'})
+  const first=await x.call('/tico/conversa',{q:'Crie uma piada sobre um gato carteiro.'})
   assert.equal(first.status,200)
   assert.match(first.headers.get('cache-control'),/no-store/)
   assert.match(first.headers.get('content-security-policy'),/media-src 'self' blob:/)
   const reply=await first.json()
   const second=await x.call('/tico/conversa',{q:'E conta uma?',history:JSON.stringify([
-    {role:'user',text:'Você gosta de piadas?'},{role:'assistant',text:reply.text}
+    {role:'user',text:'Crie uma piada sobre um gato carteiro.'},{role:'assistant',text:reply.text}
   ])})
   const result=await second.json()
   assert.ok(messages[1].some(item=>item.role==='assistant'&&item.content===reply.text))
@@ -143,4 +143,22 @@ test('Tico answers the reported questions and plan FAQs even without its AI runt
   }
   assert.equal((await x.call('/tico/conversa',{q:'Escreva uma mensagem sobre nota fiscal'})).status,503)
   assert.equal((await x.call('/tico/conversa',{q:'Olá, conte uma história'})).status,503)
+})
+
+test('factual questions use verified answers or disclose missing information without asking the model',async t=>{
+  const x=await fixture(t,{async answer(){assert.fail('Facts must not be generated')}})
+  for (const [q,pattern] of [
+    ['Qual a diferença entre uma coleira e um peitoral?',/pescoço.*tórax/],
+    ['Minha equipe pode ter acessos diferentes?',/cada pessoa.*função/],
+    ['Qual plano inclui banho e tosa ou hotel?',/Pet Shop e Completo/],
+    ['O que preciso para emitir NF-e ou NFC-e?',/certificado digital A1/],
+    ['Quanto custa o plano Completo?',/Completo: R\$\s*99,90/],
+    ['A Orlevet integra com uma API de pagamentos externa?',/Não tenho uma informação confirmada/],
+    ['Emite NFC-e automaticamente em toda venda?',/Não tenho uma informação confirmada/],
+    ['Qual é o significado do nome Orlevet?',/Não tenho uma informação confirmada/],
+  ]) {
+    const response=await x.call('/tico/conversa',{q})
+    assert.equal(response.status,200,q)
+    assert.match((await response.json()).text,pattern,q)
+  }
 })
