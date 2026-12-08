@@ -1,4 +1,4 @@
-import { allowsService, clinicalModule, localDate, plans, retailModule, subscriptionActive } from './plans.js'
+import { allowsService, clinicalModule, localDate, plans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { all, one } from './db.js'
 import { isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
 import { appointmentChip, billingControl, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
@@ -18,8 +18,7 @@ export function siteStatus(company) {
 }
 
 export async function admin(ctx) {
-  const companies = await all(ctx.db,`SELECT c.id,c.name,c.slug,c.kind,c.submitted_at,c.published_at,s.plan_code AS subscription_plan,
-    s.trial_ends_at,s.paid_until FROM companies c LEFT JOIN platform_subscriptions s ON s.company_id=c.id ORDER BY c.id DESC`)
+  const companies = await all(ctx.db,`SELECT c.id,c.name,c.slug,c.kind,c.submitted_at,c.published_at,${subscriptionColumns} FROM companies c LEFT JOIN platform_subscriptions s ON s.company_id=c.id ORDER BY c.id DESC`)
   return shell(ctx,'Empresas',headline('Empresas','Cadastre novos espaços e gerencie a publicação dos sites.') +
     `<div class="admin-summary"><article class="card"><span class="tile lilac">${icon('building')}</span><strong>${companies.length}</strong><p>Empresas cadastradas</p></article>
     <article class="card"><span class="tile peach">${icon('clock')}</span><strong>${companies.filter(c=>c.submitted_at).length}</strong><p>Aguardando revisão</p></article>
@@ -280,7 +279,7 @@ export async function tutorPortal(ctx) {
 }
 
 export async function spaces(ctx) {
-  const memberships = await all(ctx.db,`SELECT c.name,c.slug,c.kind,m.role,s.plan_code AS subscription_plan,s.trial_ends_at,s.paid_until
+  const memberships = await all(ctx.db,`SELECT c.name,c.slug,c.kind,m.role,${subscriptionColumns}
     FROM members m JOIN companies c ON c.id=m.company_id LEFT JOIN platform_subscriptions s ON s.company_id=c.id
     WHERE m.user_id=? ORDER BY c.name`,ctx.user.id)
   return shell(ctx,'Meus espaços',headline('Meus espaços','Escolha uma empresa para entrar com o perfil vinculado à sua conta.',

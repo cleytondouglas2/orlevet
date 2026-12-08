@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { attempt, digest, hashPassword, hour, token } from './auth.js'
-import { maxPixCents, plans, trialDays } from './plans.js'
+import { maxPixCents, plans, subscriptionColumns, trialDays } from './plans.js'
 import { argusEndpoints } from './argus-pay.js'
 import { validCpf } from './vaccine-signature.js'
 
@@ -76,9 +76,10 @@ export function companyPayment(ctx) {
   return pendingPix(ctx.db,ctx.company.id)
 }
 
-export function paymentHistory(ctx) {
-  return all(ctx.db,`SELECT amount_cents,paid_at FROM platform_pix WHERE company_id=? AND status='paid'
-    ORDER BY paid_at DESC LIMIT 8`,ctx.company.id)
+export function paymentHistory(ctx,before=null) {
+  return all(ctx.db,`SELECT id,plan_code,amount_cents,status,created_at,paid_at,access_until FROM platform_pix
+    WHERE company_id=? AND status IN ('paid','expired','failed')${before?' AND id<?':''}
+    ORDER BY id DESC LIMIT 11`,ctx.company.id,...(before?[before]:[]))
 }
 
 export async function saveGateway(ctx,{select,value,bad}) {
@@ -141,33 +142,52 @@ function terminal(status) {
   return null
 }
 
-export async function createPayment(ctx,{value,bad}) {
+export async function createPayment(ctx,{value,bad,conflict}) {
   if (!ctx.billingKey) return 'configuracao'
-  const {db,company,user}=ctx
+  const {db,company,user,form}=ctx
+  const requested=form.get('plan')
+  const operation=form.get('operation')
+  if (requested&&!Object.hasOwn(plans,requested)) bad('Selecione um plano disponível.')
+  if (operation&&!/^[A-Za-z0-9_-]{43}$/.test(operation)) bad('Reabra a assinatura para gerar o Pix.')
   const task=await transaction(db,async()=>{
     const now=Date.now()
-    const existing=await pendingPix(db,company.id)
+    const previous=operation&&await one(db,'SELECT * FROM platform_pix WHERE request_key=? AND company_id=?',operation,company.id)
+    const existing=previous||await pendingPix(db,company.id)
     if (existing) {
-      if (existing.provider_id||now-existing.last_attempt_at<retryDelay) return null
+      if (requested&&existing.plan_code!==requested) {
+        conflict('Há um Pix aberto para outro plano. Aguarde a confirmação ou o vencimento dessa cobrança.')
+      }
+      if (existing.status==='paid') return {result:'pago'}
+      if (['expired','failed'].includes(existing.status)) return {result:existing.status}
+      if (existing.provider_id||(operation&&!previous)||now-existing.last_attempt_at<retryDelay) return {result:'aguarde'}
       await run(db,'UPDATE platform_pix SET last_attempt_at=? WHERE id=?',now,existing.id)
       return existing
     }
     const gateway=await latestGateway(db)
-    if (!gateway) return null
-    const payerName=value(ctx.form,'payer_name',100,true)
-    const document=value(ctx.form,'payer_document',21,true).replace(/[.\s/\-]/g,'')
+    if (!gateway) return {result:'configuracao'}
+    const subscription=await one(db,`SELECT ${subscriptionColumns} FROM platform_subscriptions s WHERE s.company_id=?`,company.id)
+    const code=requested||subscription?.subscription_plan
+    if (!code) bad('Escolha um plano antes de gerar o primeiro Pix.')
+    const plan=await one(db,'SELECT code,price_cents FROM platform_plans WHERE code=?',code)
+    if (form.has('quoted_cents')&&form.get('quoted_cents')!==String(plan.price_cents)) {
+      conflict('O preço foi atualizado. Confira o novo valor antes de gerar o Pix.')
+    }
+    const payerName=value(form,'payer_name',100,true)
+    const document=value(form,'payer_document',21,true).replace(/[.\s/\-]/g,'')
     if (payerName.length<3||!validBillingDocument(document)) bad('Informe o nome do pagador e um CPF ou CNPJ válido.')
-    const plan=await one(db,`SELECT s.plan_code,p.price_cents FROM platform_subscriptions s
-      JOIN platform_plans p ON p.code=s.plan_code WHERE s.company_id=?`,company.id)
-    const requestKey=token()
+    if (!subscription) {
+      await run(db,'INSERT INTO platform_subscriptions(company_id,plan_code,trial_ends_at) VALUES (?,?,0)',company.id,code)
+    }
+    if (operation&&await one(db,'SELECT 1 FROM platform_pix WHERE request_key=?',operation)) bad('Reabra a assinatura para gerar o Pix.')
+    const requestKey=operation||token()
     const payer=encrypt(ctx.billingKey,'payer:'+requestKey,{payer_name:payerName,payer_document:document})
     const id=await insertId(db,`INSERT INTO platform_pix(company_id,created_by,plan_code,amount_cents,credential_id,request_key,payer,
       status,created_at,last_attempt_at) VALUES (?,?,?,?,?,?,?,'creating',?,?)`,
-      company.id,user.id,plan.plan_code,plan.price_cents,gateway.id,requestKey,payer,now,now)
+      company.id,user.id,plan.code,plan.price_cents,gateway.id,requestKey,payer,now,now)
     await audit(db,company.id,user.id,'Cobrança Pix solicitada',id)
     return one(db,'SELECT * FROM platform_pix WHERE id=?',id)
   })
-  if (!task) return await latestGateway(db)?'aguarde':'configuracao'
+  if (task.result) return task.result
   const result=await callGateway(async()=>ctx.argusGateway.create(await gatewayFor(ctx,task.credential_id),{
     amount_cents:task.amount_cents,description:'Orlevet · '+plans[task.plan_code].name,
     ...decrypt(ctx.billingKey,'payer:'+task.request_key,task.payer)
@@ -205,21 +225,21 @@ function nextMonth(timestamp) {
   return +date+offset
 }
 
-export async function verifyPayment(ctx) {
+export async function verifyPayment(ctx,id=null) {
   if (!ctx.billingKey) return 'configuracao'
   const {db,company,user}=ctx
   const task=await transaction(db,async()=>{
-    const existing=await pendingPix(db,company.id)
-    if (!existing?.provider_id) return null
+    const existing=id?await one(db,'SELECT * FROM platform_pix WHERE company_id=? AND id=?',company.id,id):
+      await one(db,'SELECT * FROM platform_pix WHERE company_id=? ORDER BY id DESC LIMIT 1',company.id)
+    if (!existing) return {result:'aguarde'}
+    if (existing.status==='paid') return {result:'pago'}
+    if (['expired','failed'].includes(existing.status)) return {result:existing.status}
     const now=Date.now()
-    if (now-existing.last_attempt_at<retryDelay) return null
+    if (!existing.provider_id||now-existing.last_attempt_at<retryDelay) return {result:'aguarde'}
     await run(db,'UPDATE platform_pix SET last_attempt_at=? WHERE id=?',now,existing.id)
     return existing
   })
-  if (!task) {
-    const current=await one(db,'SELECT status FROM platform_pix WHERE company_id=? ORDER BY id DESC LIMIT 1',company.id)
-    return current?.status==='paid'?'pago':'aguarde'
-  }
+  if (task.result) return task.result
   const result=await callGateway(async()=>ctx.argusGateway.status(await gatewayFor(ctx,task.credential_id),task.provider_id))
   if (!validCharge(result,task)) return 'consulta'
   return transaction(db,async()=>{
@@ -228,20 +248,53 @@ export async function verifyPayment(ctx) {
     if (current.status!=='pending') return current.status
     if (result.status==='paid') {
       const now=Date.now()
-      const subscription=await one(db,'SELECT trial_ends_at,paid_until FROM platform_subscriptions WHERE company_id=?',company.id)
+      const subscription=await one(db,`SELECT ${subscriptionColumns} FROM platform_subscriptions s WHERE s.company_id=?`,company.id)
       const paidUntil=nextMonth(Math.max(now,subscription.trial_ends_at,subscription.paid_until||0))
-      await run(db,"UPDATE platform_pix SET status='paid',paid_at=?,pix_code=NULL,qr_png=NULL WHERE id=?",now,task.id)
-      await run(db,'UPDATE platform_subscriptions SET paid_until=? WHERE company_id=?',paidUntil,company.id)
+      await run(db,`UPDATE platform_pix SET status='paid',paid_at=?,access_until=?,pix_code=NULL,qr_png=NULL WHERE id=?`,now,paidUntil,task.id)
+      await run(db,'UPDATE platform_subscriptions SET plan_code=?,paid_until=? WHERE company_id=?',task.plan_code,paidUntil,company.id)
       await audit(db,company.id,user.id,'Pix confirmado e acesso prorrogado',task.id)
+      if (subscription.subscription_plan!==task.plan_code) {
+        await audit(db,company.id,user.id,'Plano confirmado via Pix',task.plan_code)
+      }
       return 'pago'
     }
-    if (terminal(result.status)) {
-      await run(db,'UPDATE platform_pix SET status=?,pix_code=NULL,qr_png=NULL WHERE id=?',terminal(result.status),task.id)
-      return terminal(result.status)
+    const closed=terminal(result.status)
+    if (closed) {
+      await run(db,'UPDATE platform_pix SET status=?,pix_code=NULL,qr_png=NULL WHERE id=?',closed,task.id)
+      return closed
     }
     const {pix,png,expires}=chargeDetails(result)
     await run(db,`UPDATE platform_pix SET pix_code=COALESCE(?,pix_code),qr_png=COALESCE(?,qr_png),
       expires_at=COALESCE(?,expires_at) WHERE id=?`,pix,png,expires,task.id)
     return (pix&&!task.pix_code)||(png&&!task.qr_png)?'codigo':'aguarde'
   })
+}
+
+export async function reconcilePlanPayments(gatewayContext) {
+  const {db,billingKey}=gatewayContext
+  if (!billingKey) return
+  const invoices=await all(db,`SELECT id,company_id,created_by FROM platform_pix
+    WHERE status='pending' AND last_attempt_at<=? ORDER BY last_attempt_at,id LIMIT 12`,Date.now()-retryDelay)
+  const outcomes=await Promise.allSettled(invoices.map(invoice=>verifyPayment({
+    ...gatewayContext,company:{id:invoice.company_id},user:{id:invoice.created_by}
+  },invoice.id)))
+  if (outcomes.some(outcome=>outcome.status==='rejected')) console.error('pix_reconciliation_failed')
+}
+
+export function startPaymentReconciliation(context) {
+  let current
+  let stopped=false
+  const reconcile=()=>{
+    if (!stopped&&!current) {
+      current=reconcilePlanPayments(context).catch(error=>console.error('pix_reconciliation_failed',error.code||error.name))
+        .finally(()=>{current=null})
+    }
+  }
+  const interval=setInterval(reconcile,60000).unref()
+  reconcile()
+  return ()=>{
+    stopped=true
+    clearInterval(interval)
+    return current
+  }
 }

@@ -1,7 +1,8 @@
 import { argusEndpoints } from './argus-pay.js'
-import { listPlans, plans, localDate, price, subscriptionActive, trialDays } from './plans.js'
+import { token } from './auth.js'
+import { listPlans, plans, localDate, planChange, price, subscriptionActive, trialDays } from './plans.js'
 import { companyPayment, gatewayConfiguration, paymentHistory } from './subscriptions.js'
-import { brand, button, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
+import { brand, button, chip, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
 
 const assets={styles:['/assets/subscriptions.css'],scripts:['/assets/subscriptions.js']}
 const planIcon = plan => `<span class="tile plan-icon ${plan.theme}">${icon(plan.icon)}</span>`
@@ -57,8 +58,8 @@ export async function registrationPage(ctx,{message='',form}={}) {
 }
 
 const billingMessages = {
-  emitido:'Pix gerado. Assim que o pagamento for confirmado pela ArgusPay, a Orlevet libera o período automaticamente.',
-  pago:'Pagamento confirmado pela ArgusPay e acesso prorrogado.',
+  emitido:'Pix gerado. O plano desta cobrança será aplicado depois da confirmação pela ArgusPay.',
+  pago:'Pagamento confirmado pela ArgusPay. Confira o plano e o período ativo acima.',
   consulta:'A ArgusPay ainda não confirmou esta operação. Consulte novamente em alguns instantes.',
   recusado:'A ArgusPay recusou a emissão. Verifique o CPF ou CNPJ do pagador. Se persistir, solicite suporte.',
   expired:'O Pix expirou na ArgusPay. Você pode gerar uma nova cobrança.',
@@ -67,50 +68,97 @@ const billingMessages = {
   configuracao:'A cobrança Pix ainda está aguardando a configuração da ArgusPay.'
 }
 
+const paymentActions={subscribe:'Contratar',renew:'Renovar',upgrade:'Fazer upgrade',downgrade:'Fazer downgrade',switch:'Trocar plano'}
+const paymentDescriptions={
+  subscribe:'Após a confirmação do Pix, a empresa passa a usar os módulos exibidos para este plano.',
+  renew:'O novo mês será acrescentado ao período vigente. Se ele já venceu, começa na confirmação.',
+  upgrade:'O novo plano entra em vigor na confirmação do Pix. O período restante é preservado e a mensalidade acrescenta um mês.',
+  downgrade:'A confirmação do Pix limita imediatamente a operação aos módulos escolhidos. Os registros permanecem guardados e a mensalidade acrescenta um mês ao acesso.',
+  switch:'Os módulos deste plano substituem os atuais na confirmação do Pix. Os registros permanecem guardados e a mensalidade acrescenta um mês ao acesso.'
+}
+
+function comparisonPlans(path,rows,current,selected,invoice) {
+  return `<section class="subscription-comparison" aria-labelledby="compare-plans"><h2 id="compare-plans">Planos da empresa</h2>
+    <p>${invoice?'Há uma cobrança aberta. Verifique o Pix desta cobrança ou aguarde o vencimento para escolher outro plano.':
+      'Compare os módulos e escolha o próximo pagamento da empresa.'}</p>
+    <div class="plan-grid">${rows.map(row=>{
+      const item=plans[row.code]
+      const selectedHere=selected===row.code
+      const badges=(row.code===current?chip('Plano atual','purple'):'')+
+        (selectedHere?chip(invoice?'Cobrança aberta':'Selecionado para o Pix','green'):'')
+      return `<article class="subscription-card subscription-option${selectedHere?' selected':''}">
+        <div class="subscription-option-head">${planIcon(item)}<div class="subscription-badges">${badges}</div></div>
+        <h3>${item.name}</h3><p>${item.summary}</p>${money(selectedHere&&invoice?invoice.amount_cents:row.price_cents)}${planFeatures(item)}
+        ${invoice?'':link(paymentActions[planChange(current,row.code)],path+'?plano='+row.code+'#pagamento','arrow',selectedHere?'primary':'secondary')}</article>`
+    }).join('')}</div></section>`
+}
+
+function historyPanel(path,rows,before) {
+  if (!rows.length) return ''
+  const statuses={paid:['Confirmado','green'],expired:['Expirado','gray'],failed:['Encerrado','rose']}
+  const show=rows.slice(0,10)
+  return `<section class="subscription-card subscription-history" id="historico-pix"><h2>Histórico de pagamentos</h2>
+    <ul>${show.map(item=>`<li><div><strong>${plans[item.plan_code].name}</strong>
+      <small>Pix #${item.id} · ${e(localDate(item.paid_at||item.created_at))}</small>
+      ${item.access_until?`<small>Acesso concedido até ${e(localDate(item.access_until))}</small>`:''}</div>
+      <div class="payment-history-amount"><strong>${price(item.amount_cents)}</strong>${chip(...statuses[item.status])}</div></li>`).join('')}</ul>
+    <div class="subscription-badges">${before?link('Pagamentos recentes',path+'#historico-pix','clock'):''}
+    ${rows.length>10?link('Pagamentos anteriores',path+'?anteriores='+show.at(-1).id+'#historico-pix','chevron'):''}</div>
+  </section>`
+}
+
 export async function subscriptionPage(ctx,{message='',result=''}={}) {
-  const {company}=ctx
+  const {company,form,url}=ctx
   const root='/empresa/'+company.slug
   const path=root+'/assinatura'
-  const [rows,invoice,gateway,history]=await Promise.all([listPlans(ctx.db),companyPayment(ctx),gatewayConfiguration(ctx),paymentHistory(ctx)])
-  const plan=plans[company.subscription_plan]
+  const cursor=url.searchParams.get('anteriores')
+  const before=/^\d{1,12}$/.test(cursor||'')&&Number(cursor)>0?Number(cursor):null
+  const [rows,invoice,gateway,history]=await Promise.all([listPlans(ctx.db),companyPayment(ctx),gatewayConfiguration(ctx),paymentHistory(ctx,before)])
+  const current=company.subscription_plan
+  const choice=form?.get('plan')||url.searchParams.get('plano')
+  const selected=invoice?.plan_code||(Object.hasOwn(plans,choice)?choice:current)
+  const offering=rows.find(row=>row.code===selected)
+  const selectedPlan=offering?plans[selected]:null
   const active=subscriptionActive(company)
   const paid=company.paid_until>Date.now()
   const enabled=gateway&&ctx.billingKey
-  const status=active?(paid?'Assinatura ativa':'Teste ativo'):'Acesso bloqueado'
+  const status=!current?'Cadastro administrativo':active?(paid?'Assinatura ativa':'Teste ativo'):'Acesso bloqueado'
   const notified=Object.hasOwn(billingMessages,result)&&(result!=='pago'||paid)?billingMessages[result]:''
-  const checkForm=`<form method="post" action="${path}/verificar" data-pix-check>${csrf(ctx)}${button('Verificar pagamento','check')}</form>`
+  const checkForm=invoice?`<form method="post" action="${path}/verificar" data-pix-check>${csrf(ctx)}
+    <input type="hidden" name="invoice" value="${invoice.id}">${button('Verificar pagamento','check')}</form>`:''
   return shell(ctx,'Assinatura',`<div class="subscription-page">
     <section class="subscription-hero"><div>
       <span class="subscription-status ${active?'':'suspended'}">${icon(active?'check':'clock')}${status}</span>
-      <h1>Assinatura da empresa</h1><p>${e(company.name)}</p>
-      <p>${active?(paid?'Acesso pago até ':'Teste gratuito até ')+e(dateFor(company)):'Seu período terminou. Confirme um pagamento Pix para voltar ao painel.'}</p>
+      <h1>Assinatura da empresa</h1><p>${e(company.name)}${current?' · '+plans[current].name:''}</p>
+      <p>${!current?'Escolha um plano para contratar via Pix. Seu acesso atual continua até a confirmação.':
+        active?(paid?'Acesso pago até ':'Teste gratuito até ')+e(dateFor(company)):'Seu período terminou. Confirme um pagamento Pix para voltar ao painel.'}</p>
       </div>${active?link('Voltar à operação',root,'arrow'):''}</section>
     ${flash(message||notified,message||['consulta','recusado','configuracao','expired','failed'].includes(result)?'bad':'good')}
-    <div class="subscription-grid">
-      <section class="subscription-card plan-summary">${planIcon(plan)}<h2>${plan.name}</h2><p>${plan.summary}</p>
-        ${money(rows.find(row=>row.code===company.subscription_plan).price_cents)}${planFeatures(plan)}
-        <p class="payment-note">Pagamento mensal via Pix. Se você pagar antes do vencimento, o novo mês começa ao fim do período atual.</p></section>
-      <section class="subscription-card checkout">
-        <h2>${invoice?'Seu Pix':'Pagar com Pix'}</h2>
-        ${!enabled?'<p>A cobrança Pix está indisponível enquanto a ArgusPay aguarda configuração.</p>':
-          invoice?.provider_id?`<p>Pague ${price(invoice.amount_cents)} pelo aplicativo do seu banco.</p>
-            ${invoice.expires_at?`<p class="payment-note">Válido até ${e(localDate(invoice.expires_at))}</p>`:''}
-            ${invoice.qr_png?`<img class="pix-qr" width="192" height="192" src="${e(invoice.qr_png)}" alt="QR Code da cobrança Pix">`:''}
-            ${invoice.pix_code?`<label class="field"><span>Pix Copia e Cola</span><textarea rows="2" readonly data-pix-code>${e(invoice.pix_code)}</textarea></label>
-              <button type="button" data-copy-pix class="button secondary" hidden>Copiar código Pix</button>`:
-              '<p>Estamos aguardando o código da ArgusPay. Consulte o pagamento em instantes.</p>'}
-            <div class="pix-actions">${checkForm}<span role="status" data-pix-status></span></div>`:
-          invoice?`<p>A cobrança foi solicitada. Retome a mesma emissão para recuperar o código Pix.</p>
-            <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>`:
-          `<p>Informe os dados do pagador para gerar a cobrança.</p><form method="post" action="${path}/pix" class="stack">${csrf(ctx)}
+    ${comparisonPlans(path,rows,current,selected,invoice)}
+    <section class="subscription-card checkout" id="pagamento">
+      <h2>${invoice?'Seu Pix':selectedPlan?'Pagamento do plano '+selectedPlan.name:'Selecione um plano'}</h2>
+      ${!enabled?'<p>A cobrança Pix está indisponível enquanto a ArgusPay aguarda configuração.</p>':
+        invoice?.provider_id?`<p><strong>${selectedPlan.name} · ${price(invoice.amount_cents)}</strong> pelo aplicativo do seu banco.</p>
+          <p class="payment-note">Cobrança #${invoice.id}${invoice.expires_at?' · Válida até '+e(localDate(invoice.expires_at)):''}</p>
+          ${invoice.qr_png?`<img class="pix-qr" width="192" height="192" src="${e(invoice.qr_png)}" alt="QR Code da cobrança Pix">`:''}
+          ${invoice.pix_code?`<label class="field"><span>Pix Copia e Cola</span><textarea rows="2" readonly data-pix-code>${e(invoice.pix_code)}</textarea></label>
+            <button type="button" data-copy-pix class="button secondary" hidden>Copiar código Pix</button>`:
+            '<p>Estamos aguardando o código da ArgusPay. Consulte o pagamento em instantes.</p>'}
+          <div class="pix-actions">${checkForm}<span role="status" data-pix-status></span></div>`:
+        invoice?`<p>A cobrança de ${price(invoice.amount_cents)} para ${selectedPlan.name} foi solicitada. Retome a emissão para recuperar o mesmo Pix.</p>
+          <form method="post" action="${path}/pix">${csrf(ctx)}${button('Retomar emissão','arrow')}</form>`:
+        selectedPlan?`<p>${paymentDescriptions[planChange(current,selected)]}</p>
+          <form method="post" action="${path}/pix" class="stack">${csrf(ctx)}
+            <input type="hidden" name="plan" value="${selected}">
+            <input type="hidden" name="quoted_cents" value="${offering.price_cents}">
+            <input type="hidden" name="operation" value="${token()}">
             ${field('Nome ou razão social do pagador','payer_name',{required:true,max:100})}
             <label class="field"><span>CPF ou CNPJ do pagador</span><input name="payer_document" required maxlength="21" inputmode="numeric" autocomplete="off"></label>
             <p class="payment-note">Os dados serão enviados à ArgusPay para emitir o Pix da assinatura.</p>
-            ${button('Gerar Pix','arrow')}</form>`}
-      </section>
-    </div>
-    ${history.length?`<section class="subscription-card subscription-history"><h2>Pagamentos confirmados</h2>
-      <ul>${history.map(item=>`<li><span>${e(localDate(item.paid_at))}</span><strong>${price(item.amount_cents)}</strong></li>`).join('')}</ul></section>`:''}
+            ${button('Gerar Pix de '+price(offering.price_cents),'arrow')}</form>`:
+        '<p>Escolha ao lado do plano para preencher os dados do pagador e gerar o Pix.</p>'}
+    </section>
+    ${historyPanel(path,history,before)}
   </div>`,assets)
 }
 

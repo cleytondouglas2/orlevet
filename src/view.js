@@ -113,7 +113,7 @@ export function shell(ctx, title, content, assets) {
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
   const home=vetSpace?vetRoot:company?root:base+(user.superadmin?'/admin':'/espacos')
-  const subscription=company?.role==='owner'&&company.subscription_plan?navItem('Assinatura','wallet',root+'/assinatura',ctx):''
+  const subscription=company?.role==='owner'&&!ctx.demo?navItem('Assinatura','wallet',root+'/assinatura',ctx):''
   const nav = ctx.subscriptionLocked
     ? (subscription||navItem('Meus espaços','building',base+'/espacos',ctx))
     : company?.role === 'tutor'

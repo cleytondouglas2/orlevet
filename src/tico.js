@@ -10,7 +10,7 @@ export function ticoContext(ctx,veterinary=false) {
     }
     return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
       root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],
-      retail:retailModule(ctx.company),subscription:Boolean(ctx.company.subscription_plan),clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
+      retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:Boolean(ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }
   if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}
   return {kind:'public'}

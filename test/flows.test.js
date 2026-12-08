@@ -15,6 +15,7 @@ import forge from 'node-forge'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
+import { billingKey, reconcilePlanPayments } from '../src/subscriptions.js'
 import { argusPay } from '../src/argus-pay.js'
 import { clinicalPdf } from '../src/document-pdf.js'
 import { signPreparedPdf } from '../src/vaccine-signature.js'
@@ -76,11 +77,23 @@ let paymentStatus='pending'
 let wrongPaymentAmount=false
 let temporaryArgusFailure=false
 const pixRequests=[]
+const multipleCharges=new Map()
+let flexiblePix=false
 const mockArgus=argusPay(async(url,options)=>{
   const body=options.body&&JSON.parse(options.body)
   const request={url,method:options.method,headers:options.headers,body}
   pixRequests.push(request)
   if (body&&temporaryArgusFailure) throw new Error('Gateway temporarily disconnected')
+  if (flexiblePix) {
+    if (body) {
+      const id='mwc_plan_'+(multipleCharges.size+1)
+      const record={id,amount_cents:body.amount_cents,status:'pending',pix_copy_paste:'000201TEST-PLAN-PIX-'+id}
+      multipleCharges.set(id,record)
+      return Response.json(record)
+    }
+    const found=multipleCharges.get(url.split('/').at(-1))
+    return found?Response.json(found):new Response(null,{status:404})
+  }
   return Response.json({
     id:'mwc_checkout_1',amount_cents:wrongPaymentAmount?5990:7990,status:paymentStatus,
     pix_copy_paste:'000201PIX-ORLEVET-TESTE'
@@ -1406,4 +1419,109 @@ test('public registration scopes modules and expires after seven days until the 
   assert.equal((await one(db,'SELECT paid_until FROM platform_subscriptions WHERE company_id=?',row.company_id)).paid_until,paidUntil)
   const paid=await one(db,"SELECT COUNT(*) AS count FROM audit WHERE company_id=? AND action='Pix confirmado e acesso prorrogado'",row.company_id)
   assert.equal(paid.count,1)
+})
+
+test('plan payments switch entitlements only for the matching verified Pix and preserve the remaining term', async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+8*86400000})
+  flexiblePix=true
+  const values={company:'Clínica que muda de plano',name:'Responsável',email:'troca@example.test',
+    plan:'clinica',password:pass,confirmation:pass}
+  const registered=await post('/cadastro',values)
+  assert.equal(registered.status,303)
+  const root=registered.response.headers.get('location')
+  const owner=cookieOf(registered)
+  const company=await one(db,'SELECT id FROM companies WHERE slug=?',root.split('/').at(-1))
+  const ownerId=(await one(db,'SELECT id FROM users WHERE email=?',values.email)).id
+  const plan=()=>one(db,'SELECT plan_code,trial_ends_at,paid_until FROM platform_subscriptions WHERE company_id=?',company.id)
+  const drawer=root+'/assinatura'
+  const payer={payer_name:'Responsável Teste',payer_document:'529.982.247-25'}
+  const pixTarget=code=>drawer+'?plano='+code
+  const formOperation=async(path,cookie)=>(await get(path,cookie)).text.match(/name="operation" value="([\w-]{43})"/)?.[1]
+  const quote=async(path,cookie)=>(await get(path,cookie)).text.match(/name="quoted_cents" value="(\d+)"/)?.[1]
+  const charge=async(companyId,code)=>one(db,'SELECT * FROM platform_pix WHERE company_id=? AND plan_code=? ORDER BY id DESC LIMIT 1',companyId,code)
+  assert.equal((await submit(root+'/equipe/crmv',{member:ownerId,enabled:'1',crmv:'SP-12345'},owner,root+'/equipe')).status,303)
+  assert.equal((await get(root+'/veterinaria',owner)).status,200)
+  assert.equal((await get(root+'/estoque',owner)).status,403)
+  assert.match((await get(drawer,owner)).text,/Fazer upgrade/)
+  assert.match((await get(drawer,owner)).text,/Trocar plano/)
+  const trialEnd=(await plan()).trial_ends_at
+  const upgrading={...payer,plan:'completo',operation:await formOperation(pixTarget('completo'),owner),quoted_cents:'9990'}
+  assert.ok(upgrading.operation)
+  assert.equal((await submit(drawer+'/pix',{...upgrading,plan:'inventado'},owner,drawer)).status,400)
+  assert.equal((await submit(drawer+'/pix',{...upgrading,quoted_cents:'100'},owner,drawer)).status,409)
+  assert.equal(multipleCharges.size,0)
+  const issued=await submit(drawer+'/pix',upgrading,owner,pixTarget('completo'))
+  assert.equal(issued.status,303)
+  assert.equal(multipleCharges.size,1)
+  assert.equal((await plan()).plan_code,'clinica')
+  const upgrade=await charge(company.id,'completo')
+  assert.equal(upgrade.amount_cents,9990)
+  assert.match((await get(drawer,owner)).text,/000201TEST-PLAN-PIX/)
+  assert.equal((await submit(drawer+'/pix',{...payer,plan:'petshop'},owner,drawer)).status,409)
+  assert.equal((await get(root+'/estoque',owner)).status,403)
+
+  const provider=multipleCharges.get(upgrade.provider_id)
+  provider.status='paid'
+  provider.amount_cents=100
+  t.mock.timers.tick(15000)
+  assert.match((await submit(drawer+'/verificar',{invoice:upgrade.id},owner,drawer)).response.headers.get('location'),/estado=consulta/)
+  assert.equal((await plan()).plan_code,'clinica')
+  provider.amount_cents=9990
+  t.mock.timers.tick(15000)
+  await reconcilePlanPayments({db,argusGateway:mockArgus,billingKey:billingKey()})
+  const upgraded=await plan()
+  assert.equal(upgraded.plan_code,'completo')
+  assert.ok(upgraded.paid_until>trialEnd+27*86400000)
+  assert.equal((await get(root+'/estoque',owner)).status,200)
+  assert.match((await get(drawer,owner)).text,/Fazer downgrade/)
+  assert.match((await submit(drawer+'/pix',upgrading,owner,drawer)).response.headers.get('location'),/estado=pago/)
+  assert.equal(multipleCharges.size,1)
+  assert.equal((await plan()).paid_until,upgraded.paid_until)
+
+  const downgradedQuote=await quote(pixTarget('petshop'),owner)
+  assert.equal(downgradedQuote,'5990')
+  const downgrading={...payer,plan:'petshop',operation:await formOperation(pixTarget('petshop'),owner),quoted_cents:downgradedQuote}
+  assert.equal((await submit(drawer+'/pix',downgrading,owner,drawer)).status,303)
+  const downgrade=await charge(company.id,'petshop')
+  assert.equal((await plan()).plan_code,'completo')
+  assert.equal(downgrade.amount_cents,5990)
+  const checksBefore=pixRequests.length
+  assert.match((await submit(drawer+'/verificar',{invoice:upgrade.id},owner,drawer)).response.headers.get('location'),/estado=pago/)
+  assert.equal(pixRequests.length,checksBefore)
+  multipleCharges.get(downgrade.provider_id).status='paid'
+  t.mock.timers.tick(15000)
+  const settled=await submit(drawer+'/verificar',{invoice:downgrade.id},owner,drawer)
+  assert.match(settled.response.headers.get('location'),/estado=pago/)
+  const downgraded=await plan()
+  assert.equal(downgraded.plan_code,'petshop')
+  assert.ok(downgraded.paid_until>upgraded.paid_until+27*86400000)
+  assert.equal((await get(root+'/veterinaria',owner)).status,403)
+  assert.equal((await get(root+'/estoque',owner)).status,200)
+  assert.equal((await one(db,'SELECT crmv FROM veterinarians WHERE company_id=? AND user_id=?',company.id,ownerId)).crmv,'SP-12345')
+  assert.match((await get(drawer,owner)).text,/Histórico de pagamentos/)
+  assert.equal((await charge(company.id,'petshop')).access_until,downgraded.paid_until)
+
+  const legacy=cookieOf(await post('/login',{email:ownerA,password:pass}))
+  const legacyDrawer=a+'/assinatura'
+  assert.match((await get(legacyDrawer,legacy)).text,/Cadastro administrativo/)
+  const enroll={...payer,plan:'clinica',operation:await formOperation(legacyDrawer+'?plano=clinica',legacy)}
+  assert.equal((await submit(legacyDrawer+'/pix',enroll,legacy,legacyDrawer)).status,303)
+  const legacyId=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const enrollment=await charge(legacyId,'clinica')
+  assert.equal((await get(a+'/estoque',legacy)).status,200)
+  assert.match((await get(legacyDrawer,legacy)).text,/Cadastro administrativo/)
+  t.mock.timers.tick(15000)
+  multipleCharges.get(enrollment.provider_id).status='expired'
+  assert.match((await submit(legacyDrawer+'/verificar',{invoice:enrollment.id},legacy,legacyDrawer)).response.headers.get('location'),/estado=expired/)
+  assert.equal((await get(a+'/estoque',legacy)).status,200)
+  const reenroll={...payer,plan:'clinica',operation:await formOperation(legacyDrawer+'?plano=clinica',legacy)}
+  assert.equal((await submit(legacyDrawer+'/pix',reenroll,legacy,legacyDrawer)).status,303)
+  const enrollmentRetry=await charge(legacyId,'clinica')
+  multipleCharges.get(enrollmentRetry.provider_id).status='paid'
+  t.mock.timers.tick(15000)
+  assert.match((await submit(legacyDrawer+'/verificar',{invoice:enrollmentRetry.id},legacy,legacyDrawer)).response.headers.get('location'),/estado=pago/)
+  assert.equal((await get(a+'/estoque',legacy)).status,403)
+  assert.match((await get(legacyDrawer,legacy)).text,/Assinatura ativa/)
+  assert.match((await get(legacyDrawer,legacy)).text,/Expirado/)
+  flexiblePix=false
 })

@@ -29,9 +29,9 @@ import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
 import { attachVaccineLabel, clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vaccineLabelPhoto, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
-import { allowsService, clinicalModule, listPlans, retailModule, subscriptionActive } from './plans.js'
+import { allowsService, clinicalModule, listPlans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { argusPay } from './argus-pay.js'
-import { billingKey, createPayment, registerCompany, saveGateway, savePrice, verifyPayment } from './subscriptions.js'
+import { billingKey, createPayment, registerCompany, saveGateway, savePrice, startPaymentReconciliation, verifyPayment } from './subscriptions.js'
 import { registrationPage, subscriptionAdmin, subscriptionBlocked, subscriptionPage } from './subscription-pages.js'
 import { clinicDocuments, documentEditor, tutorDocumentsPage } from './document-pages.js'
 import { answerDocument, documentsPath, issueDocument, issuedDocumentFile, printPreview, saveDocument, tutorDocumentsPath, withdrawDocument } from './clinical-documents.js'
@@ -210,7 +210,7 @@ async function routes(ctx) {
   }
   const publicMatch = route.match(/^\/site\/([a-z0-9-]+)(?:\/(logo|loja))?$/)
   if (publicMatch && method==='GET') {
-    const company=await one(db,'SELECT c.*,s.plan_code AS subscription_plan,s.trial_ends_at,s.paid_until FROM companies c LEFT JOIN platform_subscriptions s ON s.company_id=c.id WHERE c.slug=? AND c.published_at IS NOT NULL',publicMatch[1])
+    const company=await one(db,`SELECT c.*,${subscriptionColumns} FROM companies c LEFT JOIN platform_subscriptions s ON s.company_id=c.id WHERE c.slug=? AND c.published_at IS NOT NULL`,publicMatch[1])
     if (!company) missing()
     if (publicMatch[2]==='logo') {
       if (!company.published_logo) missing()
@@ -303,9 +303,9 @@ async function routes(ctx) {
   }
   const match = route.match(/^\/empresa\/([a-z0-9-]+)(?:\/(.*))?$/)
   if (match) {
-    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id,ps.plan_code AS subscription_plan,ps.trial_ends_at,ps.paid_until
+    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id,${subscriptionColumns}
       FROM companies c JOIN members m ON m.company_id=c.id
-      LEFT JOIN platform_subscriptions ps ON ps.company_id=c.id
+      LEFT JOIN platform_subscriptions s ON s.company_id=c.id
       LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id AND v.enabled=1
       LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
       WHERE c.slug=? AND m.user_id=?`,match[1],user.id)
@@ -313,7 +313,7 @@ async function routes(ctx) {
     const path=match[2]||''
     const company=ctx.company
     if (/^assinatura(?:\/|$)/.test(path)) {
-      if (!company.subscription_plan||company.role!=='owner') forbidden()
+      if (demo||company.role!=='owner') forbidden()
       return subscriptionRoutes(ctx,path)
     }
     const tutorDocuments=company.role==='tutor'&&method==='GET'&&(!path||/^meus-animais\/\d+\/(?:carteira|documentos)(?:\/|$)/.test(path))
@@ -339,7 +339,8 @@ async function subscriptionRoutes(ctx,path) {
   const verifying=path==='assinatura/verificar'
   let result
   try {
-    result=verifying?await verifyPayment(ctx):await createPayment(ctx,{value,bad})
+    const selected=ctx.form.get('invoice')
+    result=verifying?await verifyPayment(ctx,selected?numeric(selected):null):await createPayment(ctx,{value,bad,conflict})
   } catch (error) {
     if (!(error instanceof RequestError)) throw error
     return reply(ctx,error.status,await subscriptionPage(ctx,{message:error.message}))
@@ -347,7 +348,9 @@ async function subscriptionRoutes(ctx,path) {
   if (verifying&&ctx.req.headers.accept==='application/json') {
     return reply(ctx,200,JSON.stringify({result}),'application/json; charset=utf-8')
   }
-  return redirect(ctx,scope(ctx)+'/assinatura?estado='+result)
+  const choice=ctx.form.get('plan')
+  return redirect(ctx,scope(ctx)+'/assinatura?estado='+result+
+    (!verifying&&choice?'&plano='+encodeURIComponent(choice):'')+(result==='pago'?'':'#pagamento'))
 }
 
 async function adminRoutes(ctx) {
@@ -1071,10 +1074,15 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   await bootstrapAdmin(db,process.env.BOOTSTRAP_ADMIN_INVITE)
   const demoDb=process.env.ENABLE_DEMO==='1'?openDatabase(process.env.DEMO_DATABASE_PATH||'data/demo.sqlite'):null
   if (demoDb) await seedDemo(demoDb)
-  const server = createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1'})
+  const argusGateway=argusPay()
+  const paymentKey=billingKey()
+  const server = createApp({db,demoDb,origin,allowLoopback:process.env.ALLOW_LOOPBACK==='1',argusGateway,paymentKey})
+  const stopReconciliation=startPaymentReconciliation({db,argusGateway,billingKey:paymentKey})
   server.listen(port,'0.0.0.0',()=>console.log('Orlevet disponível na porta '+port))
   process.once('SIGTERM', () => {
+    const reconciliation=stopReconciliation()
     server.close(async () => {
+      await reconciliation
       await db.close()
       await demoDb?.close()
     })

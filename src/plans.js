@@ -9,6 +9,17 @@ export const plans = {
     features:['Todos os recursos do Pet Shop','Toda a Central Veterinária','Uma agenda e um portal para a operação']}
 }
 
+// An administratively created company keeps its existing access while its first Pix is open.
+export const subscriptionColumns=`CASE WHEN s.registered_by IS NULL AND s.paid_until IS NULL THEN NULL ELSE s.plan_code END AS subscription_plan,
+  s.trial_ends_at,s.paid_until`
+
+export function planChange(current,target) {
+  if (current===target) return 'renew'
+  if (!current) return 'subscribe'
+  if (target==='completo') return 'upgrade'
+  return current==='completo'?'downgrade':'switch'
+}
+
 export const trialDays=7
 export const maxPixCents=10000
 export const price = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
