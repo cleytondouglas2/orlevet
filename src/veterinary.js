@@ -1,6 +1,7 @@
 import { requireClinicalIdentity } from './auth.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, once } from './care.js'
+import { requireBedsideCheck } from './clinical-toolkit.js'
 
 export const categories={
   medication:'Medicamento',antitoxic:'Antitóxico',dewormer:'Vermífugo',antiparasitic:'Antiparasitário',supplement:'Suplemento',other:'Outro'
@@ -202,6 +203,7 @@ async function documentDose(ctx,pet,id,planId,now,errors) {
   const outcome=select(form,'outcome',['given','omitted'])
   const occurred=dateTimeInput(form.get('occurred_at'),errors)
   if (occurred>now) bad('Informe um horário que já ocorreu.')
+  if (outcome==='given') await requireBedsideCheck(ctx,dose,occurred,now,errors)
   const notes=value(form,'notes',1000,outcome==='omitted'||dose.setting==='home')
   await run(db,`INSERT INTO medication_outcomes(company_id,slot_id,author_id,crmv,outcome,occurred_at,recorded_at,notes)
     VALUES (?,?,?,?,?,?,?,?)`,company.id,id,user.id,company.crmv,outcome,occurred,now,notes)

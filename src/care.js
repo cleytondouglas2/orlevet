@@ -3,6 +3,7 @@ import { allowsCareKind } from './staff-functions.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { requireClinicalIdentity } from './auth.js'
 import { readVaccineLabel } from './vaccine-label.js'
+import { attachCareToVisit, closeLinkedVisit, retailCase } from './connected-visits.js'
 
 export const workflows = {
   grooming: { name:'Banho e tosa', icon:'paw', stages:['Recebido','Em banho','Secagem','Tosa','Finalização','Pronto para retirada','Entregue'] },
@@ -57,6 +58,7 @@ async function changeCase(ctx,id,action,errors) {
   const {value,select,bad,conflict}=errors
   const current=await getCase(ctx,id,errors)
   if (current.finished_at) conflict('Este atendimento já foi encerrado.')
+  if (form.has('expected_stage')&&String(current.stage)!==form.get('expected_stage')) conflict('A etapa mudou desde a última sincronização. Confira o atendimento antes de continuar.')
   const flow=workflows[current.kind]
   if (flow.clinical) await requireClinicalIdentity(ctx,errors)
   const internal=value(form,'internal_note',1600)
@@ -68,6 +70,11 @@ async function changeCase(ctx,id,action,errors) {
   if (action==='advance') {
     stage=Number(select(form,'stage',nextSteps(current).map(String)))
     if (stage===flow.stages.length-1) outcome='completed'
+    if (outcome&&retailCase(current.kind)&&await one(db,`SELECT 1 FROM visit_pickups r JOIN pets p
+      ON p.company_id=r.company_id AND p.client_id=r.client_id AND p.id=? WHERE r.company_id=? AND r.case_id=? AND r.collected_at IS NULL`,
+      current.pet_id,company.id,id)) {
+      conflict('Confirme a entrega com o código de retirada autorizado pelo tutor.')
+    }
   }
   if (action==='cancel') outcome='cancelled'
   if (current.kind==='hospital'&&outcome&&await one(db,`SELECT s.id FROM medication_plans p
@@ -83,6 +90,7 @@ async function changeCase(ctx,id,action,errors) {
     stage,outcome?now:null,outcome,company.id,id)
   await run(db,'INSERT INTO care_events(company_id,case_id,author_id,stage,internal_note,shared_note,created_at) VALUES (?,?,?,?,?,?,?)',
     company.id,id,user.id,stage,internal,shared,now)
+  if (retailCase(current.kind)) await closeLinkedVisit(db,company.id,id,outcome)
   await audit(db,company.id,user.id,action==='note'?'Acompanhamento registrado':outcome==='cancelled'?'Atendimento cancelado':'Etapa de atendimento atualizada',id)
 }
 
@@ -135,6 +143,7 @@ export async function careAction(ctx,action,id,errors) {
         VALUES (?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,space,kind,title,now)
       await run(db,`INSERT INTO care_events(company_id,case_id,author_id,stage,internal_note,created_at)
         VALUES (?,?,?,0,?,?)`,company.id,target,user.id,internal,now)
+      await attachCareToVisit(ctx,form.get('visit'),{id:target,kind,petId:pet.id},errors)
       await audit(db,company.id,user.id,'Atendimento aberto em '+flow.name,target)
       return root+'/cuidados/atendimento/'+target+'?salvo'
     }

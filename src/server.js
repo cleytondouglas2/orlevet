@@ -20,6 +20,7 @@ import { landingPage } from './landing.js'
 import { findNcm } from './ncm.js'
 import { dashboard, operationsLive, intelligencePage } from './operations.js'
 import { receptionPage } from './reception.js'
+import { connectedRoute, isPublicVisitPath, publicVisitRoute } from './visit-routes.js'
 import { allowsCompanyRoute, allowsDutyService, canOperateCash, checkedCrmv, functionChoices, functionHome,
   functionJoins, functionOf, isClinicalOperator, memberFunction, saveStaffFunction, serviceDepartment, staffFunctionColumn } from './staff-functions.js'
 import { partnerRoute } from './partner.js'
@@ -66,6 +67,8 @@ const fixtureTypes = new Map([
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/partner.css','text/css; charset=utf-8'], ['/assets/partner.js','text/javascript; charset=utf-8'],
   ['/assets/team.js','text/javascript; charset=utf-8'],
+  ['/assets/fieldwork.css','text/css; charset=utf-8'], ['/assets/fieldwork.js','text/javascript; charset=utf-8'],
+  ['/assets/fieldwork-offline.js','application/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/operacao-grooming.webp','image/webp'], ['/assets/operacao-boarding.webp','image/webp'],
   ['/assets/operacao-estoque.webp','image/webp'], ['/assets/service-panels.css','text/css; charset=utf-8'],
@@ -84,6 +87,10 @@ const fixtureTypes = new Map([
 const assets = new Map([...fixtureTypes].map(([path,type])=>[
   path, [readFileSync(new URL('../public/'+path.split('/').at(-1),import.meta.url)),type]
 ]))
+const jsqrDirectory=new URL('../node_modules/jsqr/',import.meta.url)
+const qrReader=readFileSync(new URL('dist/jsQR.js',jsqrDirectory),'utf8')
+const qrLicense=readFileSync(new URL('LICENSE',jsqrDirectory),'utf8')
+assets.set('/assets/jsqr.js',[`/* jsQR · Apache-2.0\n${qrLicense}\n*/\n${qrReader}`,'text/javascript; charset=utf-8'])
 const ticoAudioDir=new URL('../public/tico-audio/',import.meta.url)
 const ticoAudio=new Map(readdirSync(ticoAudioDir).filter(name=>/^[a-z-]+\.mp3$/.test(name)).map(name=>[
   '/assets/tico-audio/'+name, readFileSync(new URL(name,ticoAudioDir))
@@ -126,7 +133,7 @@ function startsAt(form) {
   return date
 }
 const loginDestination = route =>
-  /^\/(?:laboratorio-fiscal(?:\?modelo=(?:nfe|nfce))?|empresa\/[a-z0-9-]+\/(?:parceiro|solicitacoes|compras(?:\?produto=\d{1,12})?))$/.test(route||'')?route:null
+  /^\/(?:laboratorio-fiscal(?:\?modelo=(?:nfe|nfce))?|empresa\/[a-z0-9-]+\/(?:parceiro|solicitacoes|compras(?:\?produto=\d{1,12})?|mobilidade(?:\/offline|\/visita\/[\w-]{43})?))$/.test(route||'')?route:null
 function logoValue(form) {
   const data = form.get('logo')
   if (!data) return null
@@ -174,6 +181,13 @@ const siteProfile = c => Object.fromEntries(['name','kind','color','headline','d
 function reply(ctx,status,body,type='text/html; charset=utf-8',headers={}) {
   ctx.res.writeHead(status, {'Content-Type':type,...headers})
   ctx.res.end(body)
+}
+function sendConnected(ctx,result) {
+  if (result.redirect) return redirect(ctx,result.redirect)
+  if (result.json) return reply(ctx,200,JSON.stringify(result.json),'application/json; charset=utf-8')
+  if (result.jpeg) return reply(ctx,200,result.jpeg,'image/jpeg')
+  if (result.offlineShell) return reply(ctx,200,result.html,'text/html; charset=utf-8',{'Cache-Control':'public, max-age=300'})
+  return html(ctx,result.html)
 }
 function replyAudio(ctx,file) {
   const type='audio/mpeg'
@@ -245,6 +259,7 @@ async function routes(ctx) {
     if (req.headers.origin!==ctx.origin && !(ctx.allowLoopback && req.headers.origin===ctx.internalOrigin)) forbidden()
     ctx.form=await formBody(req)
   }
+  if (!demo&&isPublicVisitPath(route)) return sendConnected(ctx,await publicVisitRoute(ctx,{bad,conflict,missing}))
 
   if (!demo && route==='/cadastro') {
     if (user?.superadmin) return redirect(ctx,'/admin')
@@ -463,6 +478,8 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  if (path==='mobilidade'||path.startsWith('mobilidade/')) return sendConnected(ctx,await connectedRoute(ctx,path,{
+    ...errors,limited:()=>{throw new RequestError(429,'Muitas tentativas. Aguarde antes de repetir.')}}))
   if (path==='parceiro'||path.startsWith('parceiro/')) {
     const result=await partnerRoute(ctx,path,planServices,errors)
     if (result.redirect) return redirect(ctx,result.redirect)
@@ -1141,7 +1158,9 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     res.setHeader('X-Content-Type-Options','nosniff')
     // Keep invitation paths out of referrers without suppressing Origin on form POSTs.
     res.setHeader('Referrer-Policy','strict-origin')
-    res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()')
+    const toolRoute=/^(?:\/demo)?\/empresa\/[a-z0-9-]+\/(?:mobilidade(?:[/?]|$)|prontuario\/|veterinaria\/paciente\/|cuidados\/(?:paciente|atendimento)\/)/.test(req.url||'')
+    const camera=toolRoute||/^\/recepcao\/[\w-]{43}\/totem(?:\?|$)/.test(req.url||'')
+    res.setHeader('Permissions-Policy',`camera=${camera?'(self)':'()'}, microphone=${toolRoute?'(self)':'()'}, serial=${toolRoute?'(self)':'()'}, geolocation=()`)
     res.setHeader('Cache-Control','no-store')
     const url=new URL('http://localhost'+(req.url?.startsWith('/')?req.url:'/'))
     const wantsDemo=url.pathname==='/demo'||url.pathname.startsWith('/demo/')

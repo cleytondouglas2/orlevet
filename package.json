@@ -17,6 +17,7 @@
     "@signpdf/signer-p12": "4.1.0",
     "@signpdf/signpdf": "4.1.0",
     "@xmldom/xmldom": "0.9.12",
+    "jsqr": "1.4.0",
     "node-forge": "1.4.4",
     "node-sped-pdf": "1.0.67",
     "pdf-lib": "1.17.1",

@@ -1,6 +1,7 @@
 import { all } from './db.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, headline, link, shell } from './view.js'
 import { contextSearch } from './veterinary.js'
+import { visitAssets, voiceControl } from './visit-pages.js'
 
 const formatted = value => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}).format(value)
 export const clinicalFields = [
@@ -21,6 +22,7 @@ export async function recordsPage(ctx, pet, record, context) {
     context.hospital?`<input type="hidden" name="hospital" value="${context.hospital.id}">`:''):''
   const editForm=()=>`<form class="stack" method="post" action="${root}${record?'/'+record.id:''}">${csrf(ctx)}
     ${contextFields}
+    ${voiceControl(ctx,pet.id,context)}
     ${clinicalFields.map(([key,label],idx)=>field(label,key,{value:record?.[key],max:idx===0?500:4500,required:idx===0,multiline:true})).join('')}
     <div class="inline">${button('Salvar rascunho','check')}${record?'<button class="button secondary" name="finalizar" value="1">Finalizar registro</button>':''}</div>
     ${record?'<p>Após finalizar, o conteúdo poderá receber complementações registradas.</p>':''}</form>`
@@ -34,5 +36,5 @@ export async function recordsPage(ctx, pet, record, context) {
     `<div class="form-grid">${card('Atendimentos clínicos',(list.length?dataTable(['Data','Profissional','Status',''],list.map(r=>[
       e(formatted(r.created_at)),e(r.author),r.finalized_at?chip('Finalizado','green'):chip('Rascunho','gray'),link('Abrir',root+'/'+r.id,'chevron')
     ])):empty('paw','Sem registros clínicos','As anotações de atendimento aparecem aqui.'))+(record?link('Novo registro',root+contextSearch(context),'plus'):''))}
-    ${card(record?(record.finalized_at?'Registro finalizado':'Registro clínico'):'Novo registro clínico',canEdit?editForm():displayRecord())}</div>`)
+    ${card(record?(record.finalized_at?'Registro finalizado':'Registro clínico'):'Novo registro clínico',canEdit?editForm():displayRecord())}</div>`,canEdit?visitAssets:undefined)
 }

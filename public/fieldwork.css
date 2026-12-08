@@ -1,0 +1,52 @@
+.fieldwork{--visit-accent:#5641a6;--visit-surface:#f2edff;display:grid;gap:1rem;min-width:0}
+:root[data-theme=dark] .fieldwork{--visit-accent:#ccbef8;--visit-surface:#382e54}
+.fieldwork [hidden]{display:none!important}
+.fieldwork-hero{isolation:isolate;position:relative;display:flex;align-items:center;justify-content:space-between;gap:1rem;overflow:hidden;
+  padding:clamp(1.2rem,4vw,2.65rem);border-radius:1.3rem;color:#fff;background:linear-gradient(120deg,#1c1738,#3e3274 63%,#0c6862)}
+.fieldwork-hero::after{content:"";z-index:-1;position:absolute;inset:0;background:radial-gradient(ellipse at 80% -20%,#a1e0ce66,transparent 62%),
+  repeating-linear-gradient(135deg,transparent 0 28px,#fff1 28px 29px);mask-image:linear-gradient(90deg,transparent 44%,#000)}
+.fieldwork-hero span{color:#d9cdfb;font-size:.75rem;letter-spacing:.12em;font-weight:800}
+.fieldwork-hero h1{color:#fff;font-size:clamp(1.7rem,5vw,3.15rem);line-height:1.06;margin:.44rem 0 .55rem;letter-spacing:-.055em;overflow-wrap:anywhere}
+.fieldwork-hero p{color:#f0eaff;font-size:1rem;max-width:54ch}
+.fieldwork-hero .secondary{color:#fff;border-color:#ffffff60;background:#ffffff16}
+.fieldwork-hero .secondary:hover{background:#ffffff32}
+.fieldwork-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem;align-items:start}
+.fieldwork .section{margin:0;display:grid;gap:.65rem;border-radius:1rem;min-width:0}
+.fieldwork .section>h2{margin:0}
+.fieldwork-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;min-width:0}
+.fieldwork-actions form{margin:0}
+.fieldwork .button{white-space:normal;max-width:100%;min-height:2.3rem}
+.fieldwork-row{display:flex;justify-content:space-between;gap:.65rem;align-items:flex-start;min-width:0;overflow-wrap:anywhere;
+  border-radius:.7rem;padding:.73rem;background:var(--background)}
+.fieldwork-row strong{color:var(--ink);font-size:.94rem}
+.fieldwork-row p,.fieldwork-details p,.fieldwork-scan p,.fieldwork-local-item p{font-size:.86rem;color:var(--muted);margin:.15rem 0}
+.fieldwork-details,.fieldwork-scan{padding:.6rem;border:1px solid var(--line);border-radius:.7rem;min-width:0}
+.fieldwork-details summary{color:var(--visit-accent,#5541aa);font-weight:690;cursor:pointer;padding:.28rem 0}
+.fieldwork-details[open]>.stack,.fieldwork-details[open]>.field,.fieldwork-details[open]>.fieldwork-actions{margin:.47rem 0}
+.fieldwork-scan{display:grid;gap:.55rem}
+.fieldwork-scan button{justify-self:start}
+.fieldwork-scan video{width:100%;max-height:300px;aspect-ratio:4/3;object-fit:cover;background:#161428;border-radius:.55rem}
+.fieldwork-consent{display:flex;gap:.5rem;align-items:flex-start;color:var(--ink);font-size:.88rem}
+.fieldwork-consent input{width:1rem;height:1rem;flex:none;margin-top:.17rem}
+.fieldwork-ticket{display:grid;justify-items:center;gap:.58rem;text-align:center;overflow-wrap:anywhere}
+.fieldwork-qr{aspect-ratio:1;display:block;margin:auto;background:#fff;border-radius:9px;border:1px solid #eee}
+.fieldwork-ticket-number{font-size:clamp(2.2rem,9vw,4.8rem);letter-spacing:.09em;color:var(--visit-accent);font-variant-numeric:tabular-nums}
+.fieldwork-photo{width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:.75rem;background:var(--background)}
+.fieldwork-offline{display:grid;gap:1rem}
+.fieldwork-local-item{border-bottom:1px solid var(--line);padding:.65rem 0;display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+.fieldwork-local-item:last-child{border:0}
+.fieldwork-public{min-height:100vh;background:var(--background)}
+.public-stage{width:min(100% - 2rem,52rem);margin:auto;padding:1.6rem 0}
+.public-stage>.brand{justify-self:start}
+.fieldwork-call{display:grid;justify-items:center;gap:1rem;padding:clamp(1.1rem,4vw,3rem);border-radius:1rem;background:var(--surface);
+  border:1px solid var(--line);text-align:center}
+.fieldwork-call strong{color:var(--visit-accent);font-size:clamp(3rem,17vw,12rem);line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-.065em}
+.fieldwork-call small{color:var(--muted);font-size:clamp(.92rem,2.2vw,1.3rem)}
+@media(max-width:690px){.fieldwork-grid{grid-template-columns:minmax(0,1fr)}.fieldwork-hero,.fieldwork-row{flex-wrap:wrap}
+  .fieldwork .field input,.fieldwork .field textarea,.fieldwork .field select{font-size:1rem}}
+@media print{
+  body:has(.fieldwork-ticket) *{visibility:hidden}
+  body:has(.fieldwork-ticket) .fieldwork-ticket{position:absolute;left:0;top:0;width:75mm;color:#111;padding:5mm}
+  body:has(.fieldwork-ticket) .fieldwork-ticket,body:has(.fieldwork-ticket) .fieldwork-ticket *{visibility:visible}
+  body:has(.fieldwork-ticket) .fieldwork-ticket button,body:has(.fieldwork-ticket) .fieldwork-ticket details{display:none}
+}

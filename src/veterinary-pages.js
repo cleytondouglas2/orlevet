@@ -7,6 +7,7 @@ import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, fie
 import { veterinaryAgenda, veterinaryToday, veterinaryVisitTimeline } from './veterinary-agenda.js'
 import { clinicalAnamnesis } from './anamnesis.js'
 import { vaccineBlocks, vaccineDoses, vaccinationScripts, vaccinationStyles } from './vaccine-presentation.js'
+import { issueTag, scaleControl, visitAssets } from './visit-pages.js'
 
 const assets=extensionAssets
 const options=Object.entries
@@ -213,6 +214,7 @@ function observations(ctx,pet,context,rows) {
   const form=context.hospital?.finished_at?'':`<details class="vet-form"><summary>Registrar evolução e sinais vitais</summary>${startForm(ctx,patientLink(ctx,pet.id)+'/evolucao',
     hiddenVisit(context)+field('Horário da aferição (Brasília)','observed_at',{type:'datetime-local',value:clinicalLocal(),required:true})+
     `<div class="vet-field-grid">${fieldSet.map(([key,label,inputmode])=>fld(label,key,{inputmode,max:10})).join('')}</div>`+
+    scaleControl()+
     field('Observação clínica','notes',{multiline:true,max:1700})+button('Registrar evolução','check'))}</details>`
   return card('Evolução e sinais vitais',form+list)
 }
@@ -278,7 +280,8 @@ async function patientRecords(ctx,pet,context) {
     context.appointment?veterinaryVisitTimeline(ctx,context.appointment):''
   ])
   const root=careRoot(ctx)
-  return card('Prontuários',records.length?dataTable(['Data','Queixa','Profissional','Status',''],records.map(row=>[
+  return card('Fotos e evolução visual',link('Comparar fotos do paciente',root+'/mobilidade/fotos/'+pet.id,'file'))+
+    card('Prontuários',records.length?dataTable(['Data','Queixa','Profissional','Status',''],records.map(row=>[
     e(displayTime(row.created_at)),e(row.complaint),e(row.author),row.finalized_at?chip('Finalizado','green'):chip('Rascunho','gray'),
     link('Abrir',root+'/prontuario/'+pet.id+'/'+row.id,'file')
   ])):empty('file','Sem prontuários','Abra um registro para documentar um atendimento.'))+
@@ -339,10 +342,12 @@ export async function veterinaryPatientPage(ctx,id,errors) {
       ${context.hospital||context.appointment?link('Ficha geral',base+contextSearch({},tab),'paw'):''}
       ${link('Carteira de vacinação',base+'/carteira','shield','primary')}
       ${link('Receitas e termos',base+'/documentos','file')}
+      ${context.hospital?issueTag(ctx,'case',context.hospital.id):context.appointment?issueTag(ctx,'appointment',context.appointment.id):''}
       ${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+id+contextSearch(context),'file')}</div></header>
     ${nav}${nowMessage(ctx)}<section class="vet-patient-panel" id="${tab}" aria-label="${patientTabs.find(([key])=>key===tab)[1]}">${content}</section></div>`,
-    {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:tab==='vacinas'?[...assets.styles,...vaccinationStyles]:assets.styles,
-      scripts:tab==='vacinas'?vaccinationScripts:assets.scripts,
+    {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:tab==='vacinas'?[...assets.styles,...vaccinationStyles]:
+      tab==='evolucao'?[...assets.styles,...visitAssets.styles]:assets.styles,
+      scripts:tab==='vacinas'?vaccinationScripts:tab==='evolucao'?visitAssets.scripts:assets.scripts,
       clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
 }
 
@@ -364,7 +369,9 @@ export async function veterinaryPlanPage(ctx,petId,planId,errors) {
     e(displayTime(row.scheduled_at)),doseStatus(row,now),row.occurred_at?`<strong>${e(displayTime(row.occurred_at))}</strong><small>${e(row.recorder)} · CRMV ${e(row.recorded_crmv)}</small>`:'—',
     !row.stopped_at&&!row.outcome?link('Registrar',base+'?dose='+row.id+'#dose','check'):row.notes?link('Ver observação',base+'?dose='+row.id+'#dose','file'):'—'
   ]))
+  const bedside=careRoot(ctx)+'/mobilidade/leito/'+plan.id
   const dose=selected?wrap('dose',card('Horário de '+displayTime(selected.scheduled_at),doseStatus(selected,now)+
+    (plan.setting==='hospital'&&!selected.outcome&&!context.hospital?.finished_at?link('Conferir à beira do leito',bedside+'/'+selected.id,'barcode'):'')+
     (selected.outcome||plan.stopped_at?(selected.notes?`<p>${e(selected.notes)}</p>`:''):
       startForm(ctx,base+'/dose/'+selected.id,field('Registro','outcome',{required:true,choices:[['given',plan.setting==='home'?'Administração informada pelo tutor':'Administrada'],['omitted','Não administrada']]})+
       field('Horário do ocorrido (Brasília)','occurred_at',{type:'datetime-local',value:clinicalLocal(),required:true})+
@@ -372,7 +379,8 @@ export async function veterinaryPlanPage(ctx,petId,planId,errors) {
       button('Concluir registro','check'))))):''
   const stop=!plan.stopped_at&&rows.some(row=>!row.outcome)?`<details class="vet-form"><summary>Suspender horários pendentes</summary>${startForm(ctx,base+'/suspender',
     field('Motivo da suspensão','reason',{max:600,required:true,multiline:true})+button('Confirmar suspensão','shield'))}</details>`:''
-  return shell(ctx,'Plano de medicação',headline(plan.name,pet.name+' · '+settings[plan.setting],link('Ficha veterinária',returnUrl,'paw'))+nowMessage(ctx)+
+  return shell(ctx,'Plano de medicação',headline(plan.name,pet.name+' · '+settings[plan.setting],`<div class="vet-actions">${link('Ficha veterinária',returnUrl,'paw')}
+    ${plan.setting==='hospital'?link('Lotes e conferência',bedside,'barcode'):''}</div>`)+nowMessage(ctx)+
     card('Programação prescrita',`<dl class="vet-readings"><div><dt>Dose registrada</dt><dd>${e(plan.dose)}</dd></div><div><dt>Via</dt><dd>${e(routes[plan.administration_route])}</dd></div>
       <div><dt>Categoria</dt><dd>${e(categories[plan.category])}</dd></div><div><dt>Profissional</dt><dd>${e(plan.author)} · CRMV ${e(plan.crmv)}</dd></div></dl>
       ${plan.instructions?`<p class="vet-notes">${e(plan.instructions)}</p>`:''}

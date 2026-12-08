@@ -105,11 +105,12 @@ function staffNavigation(ctx,root) {
   const item=(label,symbol,path='',active)=>navItem(label,symbol,root+path,ctx,active)
   if (department&&retailModule(company)) return `<div class="nav-group"><span class="group-label">MEU AMBIENTE</span>
     ${item(functionLabels[duty],department==='grooming'?'paw':'building',functionHome(company),ctx.url.pathname.startsWith(root+'/cuidados'))}
-    ${item('Agenda do setor','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}</div>`
+    ${item('Agenda do setor','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}${item('Ler visita','barcode','/mobilidade')}</div>`
   if (duty!=='reception') return ''
   return `<div class="nav-group"><span class="group-label">RECEPÇÃO</span>
     ${item('Visão da recepção','grid','',ctx.url.pathname===root||ctx.url.pathname===root+'/operacao')}
     ${item('Agenda','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}
+    ${item('Chegadas e chamadas','barcode','/mobilidade')}
     ${item('Encaixes e avisos','spark','/parceiro?aba=agenda',ctx.url.pathname===root+'/parceiro')}
     ${item('Pacientes','paw','/pacientes')}${item('Tutores','users','/tutores')}</div>
     ${retailModule(company)?`<div class="nav-group"><span class="group-label">RECEBIMENTOS</span>
@@ -141,11 +142,13 @@ export function shell(ctx, title, content, assets) {
     ? `<div class="nav-group"><span class="group-label">MEU PORTAL</span>
         ${navItem('Meus animais','paw',root,ctx)}
         ${navItem('Acompanhamentos e convites','activity',root+'/parceiro',ctx)}
+        ${navItem('Chegada e retirada','barcode',root+'/mobilidade',ctx)}
         ${navItem('Solicitar atendimento','calendar',root+'/solicitacoes',ctx)}
         ${retail?navItem('Pedidos para retirada','cart',root+'/compras',ctx):''}</div>`
     : vetSpace
       ? `<div class="nav-group"><span class="group-label">CENTRAL VETERINÁRIA</span>
         ${navItem('Visão clínica','grid',vetRoot,ctx,section==='painel')}
+        ${navItem('Ler visita','barcode',root+'/mobilidade',ctx)}
         ${duty==='veterinary'?navItem('Jornadas e encaminhamentos','shield',root+'/parceiro?aba=jornadas',ctx,path===root+'/parceiro'):
           navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
         ${veterinarySections.map(([key,label,symbol,url])=>navItem(label,symbol,root+url,ctx,section===key)).join('')}</div>`
@@ -155,6 +158,7 @@ export function shell(ctx, title, content, assets) {
         ${clinical?navItem('Central veterinária','activity',vetRoot,ctx):''}
         ${navItem('Central de operação','grid',root,ctx)}
         ${navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
+        ${navItem('Visitas conectadas','barcode',root+'/mobilidade',ctx)}
         ${navItem('Agenda','calendar',root+'/agenda',ctx)}
         ${navItem('Solicitações de agenda','clock',root+'/solicitacoes',ctx)}
         ${navItem('Central de cuidados','activity',root+'/cuidados',ctx,serviceArea?false:undefined)}

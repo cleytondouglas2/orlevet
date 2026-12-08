@@ -22,6 +22,7 @@ export async function receptionPage(ctx) {
   const entry=(label,sub,symbol,path)=>`<a class="ops-metric ops-violet" href="${root+path}"><span class="ops-stat-icon">${icon(symbol)}</span>
     <div><strong>${e(label)}</strong><span>${e(sub)}</span></div><span class="ops-stat-arrow">${icon('diagonal')}</span></a>`
   const tiles=[
+    entry('Chegadas e chamadas','Confirme a chegada e chame a senha','barcode','/mobilidade'),
     entry('Agenda','Agende e atualize os atendimentos','calendar','/agenda'),
     entry('Solicitações',requests.total+' aguardando resposta','clock','/solicitacoes'),
     entry('Pacientes','Cadastro e anamnese inicial','paw','/pacientes'),
