@@ -1,6 +1,7 @@
-import { clinicalModule, retailModule } from './plans.js'
+import { retailModule } from './plans.js'
+import { canOperateCash, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
 
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=9"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=10"></script>`
 
 export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {
@@ -8,9 +9,16 @@ export function ticoContext(ctx,veterinary=false) {
     if (ctx.subscriptionLocked) return {
       kind:ctx.company.role==='owner'?'subscription':'account',root:ctx.company.role==='owner'?root:ctx.base
     }
-    return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
-      root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],copilot:ctx.company.role!=='tutor',
-      retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:Boolean(clinicalModule(ctx.company)&&ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
+    const duty=functionOf(ctx.company)
+    const department=serviceDepartment(ctx.company)
+    const first=ctx.user.name.trim().split(/\s+/)[0]
+    if (department&&retailModule(ctx.company)) return {kind:'department',root,department,first}
+    if (ctx.company.role==='staff'&&!['reception','veterinary'].includes(duty)||duty==='veterinary'&&!isClinicalOperator(ctx.company)) {
+      return {kind:'account',root:ctx.base,first}
+    }
+    return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,duty,
+      root,company:ctx.company.name,first,copilot:!veterinary&&canOperateCash(ctx.company),
+      retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:isClinicalOperator(ctx.company),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }
   if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}
   return {kind:'public'}

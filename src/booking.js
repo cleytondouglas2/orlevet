@@ -2,7 +2,7 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { careRoot, dateKey, once } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
 import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, link, shell } from './view.js'
-import { assignedProfessional, veterinaryMembers } from './veterinary-agenda.js'
+import { assignedProfessional, isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
 
 const requestStatus={pending:['Aguardando confirmação','amber'],accepted:['Confirmado','green'],declined:['Recusado','rose'],cancelled:['Cancelado','gray']}
 const statusChip=status=>chip(...requestStatus[status])
@@ -43,17 +43,19 @@ export async function bookingPage(ctx,services,errors) {
       `<div class="ext-split"><div>${card('Minhas solicitações',table)}</div>${card('Novo pedido de horário',form)}</div>`,extensionAssets)
   }
   const [recent,veterinarians]=await Promise.all([
-    all(db,baseQuery+` WHERE r.company_id=? ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 70`,company.id),
-    veterinaryMembers(ctx)
+    services.length?all(db,baseQuery+` WHERE r.company_id=? ${company.role==='staff'?'AND r.service IN ('+services.map(()=>'?').join(',')+')':''}
+      ORDER BY CASE WHEN r.status='pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 70`,company.id,...(company.role==='staff'?services:[])):[],
+    services.some(isClinicalVisit)?veterinaryMembers(ctx):[]
   ])
   const cards=recent.map(item=>{
     const included=services.includes(item.service)
     const enabled=item.status==='pending'&&item.client_id===item.current_client&&included
+    const clinicians=isClinicalVisit(item.service)?veterinarians:[]
     const details=item.status==='pending'?`<details><summary>${enabled?'Responder solicitação':!included?'Serviço fora do plano atual':'Solicitação de responsável anterior'}</summary>
       ${enabled?startForm(ctx,root+'/'+item.id+'/confirmar',
         dateField('Horário confirmado (Brasília)',item.preferred_at)+
-        (veterinarians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:veterinarians.map(v=>[v.id,v.name])}):'')+
-        field('Profissional (se não vinculado)','professional',{max:90,required:!veterinarians.length})+
+        (clinicians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:clinicians.map(v=>[v.id,v.name])}):'')+
+        field('Profissional (se não vinculado)','professional',{max:90,required:!clinicians.length})+
         field('Orientação ao tutor','decision_note',{max:500,multiline:true})+button('Confirmar na agenda','calendar')):''}
       ${startForm(ctx,root+'/'+item.id+'/recusar',field('Motivo para o tutor','decision_note',{max:500,multiline:true,required:true})+button('Recusar solicitação','x'))}</details>`:
       `<p>${e(item.decision_note)}${item.scheduled_at?' · '+e(dateTime(item.scheduled_at)):''}</p>`
@@ -90,6 +92,7 @@ export async function bookingAction(ctx,services,action,id,errors) {
     }
     const request=await one(db,baseQuery+' WHERE r.company_id=? AND r.id=?',company.id,id)
     if (!request) missing()
+    if (company.role==='staff'&&!services.includes(request.service)) forbidden()
     if (tutor) {
       const account=await tutorAccount(ctx)
       if (request.client_id!==account?.client_id||request.current_client!==account.client_id) missing()
@@ -101,7 +104,7 @@ export async function bookingAction(ctx,services,action,id,errors) {
       if (request.client_id!==request.current_client) conflict('O responsável pelo animal mudou. Solicite um novo pedido pelo portal.')
       const starts=startsAt(form)
       if (+new Date(starts+'-03:00')<=now) bad('Escolha um horário futuro.')
-      const professional=await assignedProfessional(ctx,errors)
+      const professional=await assignedProfessional(ctx,errors,request.service)
       appointment=await insertId(db,`INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)`,
         company.id,request.pet_id,request.service,professional.name,starts,professional.id)
     }

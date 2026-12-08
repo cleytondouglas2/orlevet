@@ -299,8 +299,10 @@ test('tutor and pet CRUD scope, no simultaneous slot or cross-tenant pet',async 
   assert.match((await get(a+'/agenda?dia=2027-01-05',aSession)).text,/Concluído/)
 })
 test('staff is operational only, tutor sees own pets and visits, logs contain no record body',async ()=>{
-  const result=await submit(a+'/equipe',{name:'Equipe',email:'staff@example.test',role:'staff'},aSession)
+  const result=await submit(a+'/equipe',{name:'Equipe',email:'staff@example.test',role:'reception'},aSession)
   staffSession=await activate(claimOf(result))
+  const operator=(await one(db,"SELECT id FROM users WHERE email='staff@example.test'")).id
+  assert.equal((await submit(a+'/equipe/caixa',{member:operator},aSession,a+'/equipe')).status,303)
   assert.equal((await get(a+'/agenda',staffSession)).status,200)
   assert.equal((await get(a+'/marca',staffSession)).status,403)
   const access=await submit(a+'/tutores/'+clientId+'/convidar',{},aSession,a+'/tutores')
@@ -327,7 +329,7 @@ test('demo assets and accounts remain separate from the private workspace',async
 })
 
 test('clinical records are veterinary-only, immutable after finalization and accept audited addenda',async ()=>{
-  const result=await submit(a+'/equipe',{name:'Dra. Joana',email:'vet@example.test',role:'staff',crmv:'SP-12345'},aSession)
+  const result=await submit(a+'/equipe',{name:'Dra. Joana',email:'vet@example.test',role:'veterinary',crmv:'SP-12345'},aSession)
   const vet=await activate(claimOf(result))
   const root=a+'/prontuario/'+petId
   assert.equal((await get(root,staffSession)).status,403)
@@ -940,35 +942,37 @@ test('care keeps private notes private and enforces clinical scope, bed occupanc
   assert.match(publicPatient.text,/4,25 kg/)
   assert.equal((await get(b+'/cuidados/paciente/'+carePet,bSession)).status,404)
 
-  const grooming=await act(care+'/abrir',{kind:'grooming',pet:carePet,title:'Higiene da Avelã',internal_note:'ANOTACAO INTERNA AVALIACAO'},staffSession,care+'?area=grooming')
+  const groomer=await activate(claimOf(await submit(a+'/equipe',{name:'Tosa',email:'groomer@example.test',role:'grooming'},aSession)))
+  const boarder=await activate(claimOf(await submit(a+'/equipe',{name:'Hotel',email:'boarder@example.test',role:'boarding'},aSession)))
+  const grooming=await act(care+'/abrir',{kind:'grooming',pet:carePet,title:'Higiene da Avelã',internal_note:'ANOTACAO INTERNA AVALIACAO'},groomer,care+'?area=grooming')
   assert.equal(grooming.status,303)
   const groomingPath=grooming.response.headers.get('location').split('?')[0]
-  assert.equal((await act(groomingPath+'/avancar',{stage:'3'},staffSession,groomingPath)).status,400)
-  assert.equal((await act(groomingPath+'/avancar',{stage:'1',shared_note:'Avelã já entrou em banho.'},staffSession,groomingPath)).status,303)
-  assert.match((await get(care+'?area=grooming&etapa=1',staffSession)).text,/Higiene da Avelã/)
-  assert.doesNotMatch((await get(care+'?area=grooming&etapa=0',staffSession)).text,/Higiene da Avelã/)
-  assert.match((await get(groomingPath,staffSession)).text,/Voltar ao painel/)
+  assert.equal((await act(groomingPath+'/avancar',{stage:'3'},groomer,groomingPath)).status,400)
+  assert.equal((await act(groomingPath+'/avancar',{stage:'1',shared_note:'Avelã já entrou em banho.'},groomer,groomingPath)).status,303)
+  assert.match((await get(care+'?area=grooming&etapa=1',groomer)).text,/Higiene da Avelã/)
+  assert.doesNotMatch((await get(care+'?area=grooming&etapa=0',groomer)).text,/Higiene da Avelã/)
+  assert.match((await get(groomingPath,groomer)).text,/Voltar ao painel/)
   assert.match((await get(portal,tutorSession)).text,/Avelã já entrou em banho/)
   assert.doesNotMatch((await get(portal,tutorSession)).text,/ANOTACAO INTERNA AVALIACAO/)
   assert.equal((await get(groomingPath,tutorSession)).status,403)
 
   const boarding=care+'?area=boarding'
-  assert.equal((await act(care+'/espacos',{kind:'boarding',name:'Jardim A'},staffSession,boarding)).status,403)
+  assert.equal((await act(care+'/espacos',{kind:'boarding',name:'Jardim A'},boarder,boarding)).status,403)
   assert.equal((await act(care+'/espacos',{kind:'boarding',name:'Jardim A'},aSession,boarding)).status,303)
   const slot=(await one(db,"SELECT id FROM care_spaces WHERE company_id=? AND name='Jardim A'",company)).id
-  assert.match((await get(boarding+'&vaga='+slot,staffSession)).text,/value="\d+" selected>Jardim A/)
-  const stay=await act(care+'/abrir',{kind:'boarding',pet:carePet,space:slot,title:'Estadia na creche'},staffSession,boarding)
+  assert.match((await get(boarding+'&vaga='+slot,boarder)).text,/value="\d+" selected>Jardim A/)
+  const stay=await act(care+'/abrir',{kind:'boarding',pet:carePet,space:slot,title:'Estadia na creche'},boarder,boarding)
   assert.equal(stay.status,303)
   const stayPath=stay.response.headers.get('location').split('?')[0]
-  assert.match((await get(boarding,staffSession)).text,/service-space-ocupada/)
-  assert.equal((await act(stayPath+'/avancar',{stage:'1'},staffSession,stayPath)).status,303)
-  assert.equal((await act(stayPath+'/avancar',{stage:'2'},staffSession,stayPath)).status,303)
-  assert.match((await get(boarding,staffSession)).text,/service-space-livre/)
+  assert.match((await get(boarding,boarder)).text,/service-space-ocupada/)
+  assert.equal((await act(stayPath+'/avancar',{stage:'1'},boarder,stayPath)).status,303)
+  assert.equal((await act(stayPath+'/avancar',{stage:'2'},boarder,stayPath)).status,303)
+  assert.match((await get(boarding,boarder)).text,/service-space-livre/)
 
   assert.equal((await act(care+'/espacos',{kind:'hospital',name:'Leito A'},aSession,care+'?area=hospital')).status,303)
   const space=(await one(db,"SELECT id FROM care_spaces WHERE company_id=? AND name='Leito A'",company)).id
   const admit={kind:'hospital',pet:carePet,space,title:'Observação'}
-  assert.equal((await act(care+'/abrir',admit,staffSession,care)).status,403)
+  assert.equal((await act(care+'/abrir',admit,staffSession,patient)).status,403)
   const opened=await act(care+'/abrir',admit,vet,care+'?area=hospital')
   assert.equal(opened.status,303)
   const casePath=opened.response.headers.get('location').split('?')[0]
@@ -1119,7 +1123,7 @@ test('veterinary patient view links consultation, private alerts, vitals, vaccin
   assert.equal((await get(patient+'?consulta='+invalidConsult,vet)).status,404)
 
   const notes={kind:'allergy',title:'Reação a componente fictício',details:'Registro clínico interno da Avelã',appointment:consult}
-  assert.equal((await act(patient+'/alerta',notes,staffSession,a+'/cuidados')).status,403)
+  assert.equal((await act(patient+'/alerta',notes,staffSession,a+'/agenda')).status,403)
   const alertSaved=await act(patient+'/alerta',notes,vet,context+'&aba=alertas')
   assert.equal(alertSaved.response.headers.get('location'),context+'&aba=alertas&salvo#abas-ficha')
   const alert=(await one(db,'SELECT id FROM clinical_flags WHERE company_id=? AND pet_id=?',company,carePet)).id
@@ -1140,7 +1144,7 @@ test('veterinary patient view links consultation, private alerts, vitals, vaccin
 
   const ordered={appointment:consult,setting:'clinic',category:'dewormer',name:'Produto fictício de teste',dose:'Dose preenchida para teste',
     route:'oral',instructions:'Anotação fictícia do veterinário',schedule:'interval',first_at:veterinaryTime(-15),hours:'1',count:'2'}
-  assert.equal((await act(patient+'/prescricao',ordered,staffSession,a+'/cuidados')).status,403)
+  assert.equal((await act(patient+'/prescricao',ordered,staffSession,a+'/agenda')).status,403)
   assert.equal((await act(patient+'/prescricao',{...ordered,appointment:invalidConsult},vet,context)).status,404)
   const createToken=nextOp()
   await Promise.all([act(patient+'/prescricao',ordered,vet,context,createToken),act(patient+'/prescricao',ordered,vet,context,createToken)])
@@ -1235,7 +1239,7 @@ test('veterinary agenda starts on the day, assigns clinicians and reschedules wi
   assert.equal((await get(a,vet)).response.headers.get('location'),root)
   assert.equal((await get(root,staffSession)).status,403)
   assert.equal((await get(root,tutorSession)).status,403)
-  assert.match((await get(a+'/operacao',vet)).text,/Abrir Central veterinária/)
+  assert.equal((await get(a+'/operacao',vet)).status,403)
   assert.match((await get(a,aSession)).text,/equipe#acesso-veterinario/)
   assert.equal((await act(selfBooking,{...clinicalVisit,service:'Banho e tosa'},vet,newVisit)).status,400)
   assert.equal((await act(selfBooking,clinicalVisit,vet,newVisit)).status,303)

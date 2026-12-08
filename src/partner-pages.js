@@ -1,6 +1,7 @@
 import { all, one } from './db.js'
 import { careKinds, careRoot, displayDate, displayTime, stepName, workflows } from './care.js'
 import { clinicalModule, retailModule } from './plans.js'
+import { functionOf } from './staff-functions.js'
 import { startForm } from './care-pages.js'
 import { appointmentChip, button, chip, dateTime, e, field, flash, icon, link, shell } from './view.js'
 import { benchmarkData, referralData } from './partner-network.js'
@@ -28,12 +29,16 @@ const emptyPanel=message=>'<p class="partner-empty">'+e(message)+'</p>'
 
 export function partnerSections(ctx) {
   const retail=retailModule(ctx.company),owner=cash(ctx),vet=isVet(ctx)
+  const duty=functionOf(ctx.company)
+  if (duty==='veterinary') return vet?[['jornadas','Jornadas','shield'],['rede','Rede clínica','globe']]:[]
+  if (duty==='reception') return [['visao','Visão de hoje','activity'],['agenda','Encaixes','calendar'],['recuperacao','Recuperação','users'],['tico','Copiloto Tico','paw']]
+  if (!owner) return []
   return [
     ['visao','Visão de hoje','activity'],['agenda','Encaixes','calendar'],
-    ...(retail&&owner?[['caixa','Radar e caixa','wallet'],['estoque','Compras e lotes','box'],['margem','Margem por serviço','cart']]:retail?[['estoque','Consumo de materiais','box']]:[]),
-    ...(owner?[['simulador','Simulador','spark'],['comparativo','Comparativo','grid']]:[]),
+    ...(retail?[['caixa','Radar e caixa','wallet'],['estoque','Compras e lotes','box'],['margem','Margem por serviço','cart']]:[]),
+    ['simulador','Simulador','spark'],['comparativo','Comparativo','grid'],
     ...(vet?[['jornadas','Jornadas','shield']]:[]),
-    ...(vet||owner&&clinicalModule(ctx.company)?[['rede','Rede clínica','globe']]:[]),
+    ...(clinicalModule(ctx.company)?[['rede','Rede clínica','globe']]:[]),
     ['recuperacao','Recuperação','users'],['tico','Copiloto Tico','paw']
   ]
 }
@@ -276,8 +281,9 @@ function copilotPage(ctx) {
 const sectionPage={visao:overview,agenda:agendaPage,caixa:financePage,estoque:stockPage,margem:marginPage,simulador:simulationPage,
   comparativo:comparison,jornadas:journeyPage,rede:referralPage,recuperacao:recoveryPage,tico:copilotPage}
 export async function partnerPage(ctx,services,errors) {
-  const section=ctx.url.searchParams.get('aba')||'visao'
-  if (!partnerSections(ctx).some(item=>item[0]===section)) errors.forbidden()
+  const sections=partnerSections(ctx)
+  const section=ctx.url.searchParams.get('aba')||sections[0]?.[0]
+  if (!sections.some(item=>item[0]===section)) errors.forbidden()
   const [title,description]=intro[section]
   const content=section==='simulador'?await simulationPage(ctx,errors):await sectionPage[section](ctx,services)
   return shell(ctx,title,`<div class="partner-space"><header class="partner-hero">

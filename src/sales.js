@@ -66,15 +66,20 @@ export async function salesPage(ctx,path,cartId,errors,error='') {
   const pdvName=setup?.pdv_name || 'Ponto de venda'
   if (path==='vendas') {
     const today=Date.parse(dayKey()+'T00:00:00-03:00')
-    const metrics=await one(db,`SELECT count(DISTINCT cart_id)+COALESCE(sum(CASE WHEN cart_id IS NULL THEN 1 ELSE 0 END),0) AS orders,
-      COALESCE(sum(quantity*CAST(unit_price AS BIGINT)-discount),0) AS net, COALESCE(sum(discount),0) AS discounts
-      FROM sales WHERE company_id=? AND created_at>=?`,company.id,today)
+    const owner=company.role==='owner'
+    const scope=owner?'':` AND (EXISTS (SELECT 1 FROM sales_carts c WHERE c.company_id=s.company_id AND c.id=s.cart_id AND c.operator_id=?)
+      OR (s.cart_id IS NULL AND EXISTS (SELECT 1 FROM cash_registers r WHERE r.company_id=s.company_id AND r.id=s.cash_register_id AND r.operator_id=?)))`
+    const params=owner?[]:[user.id,user.id]
+    const metrics=await one(db,`SELECT count(DISTINCT s.cart_id)+COALESCE(sum(CASE WHEN s.cart_id IS NULL THEN 1 ELSE 0 END),0) AS orders,
+      COALESCE(sum(s.quantity*CAST(s.unit_price AS BIGINT)-s.discount),0) AS net, COALESCE(sum(s.discount),0) AS discounts
+      FROM sales s WHERE s.company_id=? AND s.created_at>=?${scope}`,company.id,today,...params)
     const carts=await all(db,`SELECT c.id,c.amount,c.closed_at,c.payment,c.operator_id,u.name AS operator
       FROM sales_carts c JOIN users u ON u.id=c.operator_id
-      WHERE c.company_id=? AND c.closed_at IS NOT NULL ORDER BY c.closed_at DESC,c.id DESC LIMIT 40`,company.id)
+      WHERE c.company_id=? AND c.closed_at IS NOT NULL${owner?'':' AND c.operator_id=?'} ORDER BY c.closed_at DESC,c.id DESC LIMIT 40`,company.id,...(owner?[]:[user.id]))
     const legacy=await all(db,`SELECT s.*,p.name FROM sales s JOIN products p ON p.company_id=s.company_id AND p.id=s.product_id
-      WHERE s.company_id=? AND s.cart_id IS NULL ORDER BY s.id DESC LIMIT 20`,company.id)
-    return shell(ctx,'Vendas',headline('Painel de vendas','Acompanhe o caixa e consulte as vendas de '+company.name+'.',
+      WHERE s.company_id=? AND s.cart_id IS NULL${scope} ORDER BY s.id DESC LIMIT 20`,company.id,...params)
+    return shell(ctx,'Vendas',headline(owner?'Painel de vendas':'Minhas vendas',owner?'Acompanhe o caixa e consulte as vendas de '+company.name+'.':
+      'Consulte as vendas que você registrou e os recebimentos do seu caixa.',
       link('Abrir PDV',root+'/pdv','cart','primary'))+notice+
       `<div class="admin-summary"><article class="card"><p>Vendas líquidas hoje</p><strong>${money(metrics.net)}</strong></article>
       <article class="card"><p>Vendas concluídas hoje</p><strong>${metrics.orders}</strong></article>

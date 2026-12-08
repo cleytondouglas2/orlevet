@@ -35,3 +35,4 @@ jobs:
           docker exec "$DATABASE_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE orlevet_app LOGIN PASSWORD 'orlevet_test'"
           node --test test/flows.test.js
           node --test test/partner.test.js
+          node --test test/staff-functions.test.js

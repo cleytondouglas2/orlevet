@@ -2,6 +2,7 @@ import { clinicalModule } from './plans.js'
 import { token } from './auth.js'
 import { all, audit, one } from './db.js'
 import { careKinds, careRoot, dateKey, displayDate, displayTime, getCase, nextSteps, patientCases, preventionQueue, stepName, workflows } from './care.js'
+import { functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 import { vaccineLabelField, vaccinationScripts, vaccinationStyles } from './vaccine-presentation.js'
 
@@ -190,7 +191,7 @@ export async function casePage(ctx,id,errors) {
     card('Registrar acompanhamento',startForm(ctx,base+'/anotar',internal+(item.kind==='lab'?'':publish)+button('Salvar acompanhamento','check'))+
       `<details class="ext-cancel"><summary>Cancelar atendimento</summary>${startForm(ctx,base+'/cancelar',field('Motivo do cancelamento','internal_note',{max:1600,multiline:true,required:true})+button('Confirmar cancelamento','x'))}</details>`)
   const clinicalSection=item.kind==='hospital'?'internacoes':item.kind==='lab'?'exames':null
-  const patient=clinicalSection?
+  const patient=serviceDepartment(ctx.company)?'':clinicalSection?
     link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+item.pet_id+(item.kind==='hospital'?'?internacao='+item.id:''),'activity','primary'):
     link('Ficha do paciente',root+'/paciente/'+item.pet_id,'paw')
   if (item.kind==='grooming'||item.kind==='boarding') {
@@ -243,13 +244,14 @@ export async function patientCarePage(ctx,petId,errors) {
     field('Peso (kg)','weight',{required:true,max:10,inputmode:'decimal',placeholder:'4,250'})+
     field('Data da pesagem','measured_on',{type:'date',required:true,value:dateKey()})+button('Salvar pesagem','check')))
   const registerVaccine=tutor||!ctx.company.crmv?'':'<div id="vacinas">'+card('Registrar vacina',vaccineForm(ctx,base+'/vacina'))+'</div>'
-  const showVaccines=clinicalModule(ctx.company)||tutor&&doses.length>0
+  const showVaccines=isClinicalOperator(ctx.company)||tutor&&(clinicalModule(ctx.company)||doses.length>0)
   const newest=weights[0]
   const older=weights[1]
   const variation=newest&&older?newest.grams-older.grams:null
   const actions=tutor?`<div class="ext-heading-actions">${link('Meus animais',careRoot(ctx),'paw')}
     ${clinicalModule(ctx.company)?link('Receitas e termos',base+'/documentos','file'):''}</div>`:
-    `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+pet.id,'activity'):''}`
+    `${functionOf(ctx.company)==='reception'?link('Pacientes',careRoot(ctx)+'/pacientes','paw'):link('Central de cuidados',root,'grid')}
+    ${ctx.company.crmv?link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+pet.id,'activity'):''}`
   return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),`<div class="ext-heading-actions">${actions}</div>`)+saved(ctx)+
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
     ${showVaccines?`<div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div>`:''}</div>`+

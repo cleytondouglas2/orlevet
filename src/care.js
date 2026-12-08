@@ -1,4 +1,5 @@
 import { clinicalModule, retailModule } from './plans.js'
+import { allowsCareKind } from './staff-functions.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { requireClinicalIdentity } from './auth.js'
 import { readVaccineLabel } from './vaccine-label.js'
@@ -10,7 +11,7 @@ export const workflows = {
   boarding: { name:'Hotel e creche', icon:'building', space:'Vaga', stages:['Recebido','Em hospedagem','Entregue'] }
 }
 
-export const careKinds = company => Object.keys(workflows).filter(kind=>workflows[kind].clinical?clinicalModule(company)&&company.crmv:retailModule(company))
+export const careKinds = company => Object.keys(workflows).filter(kind=>allowsCareKind(company,kind))
 export const careRoot = ctx => ctx.base+'/empresa/'+ctx.company.slug
 export const stepName = (item,stage=item.stage) => workflows[item.kind].stages[stage]
 export function nextSteps(item) {

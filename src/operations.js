@@ -5,6 +5,7 @@ import { money } from './pdv.js'
 import { appointmentChip, billingControl, e, icon, link, shell } from './view.js'
 import { forecastWeek } from './forecast.js'
 import { preventionQueue } from './care.js'
+import { functionOf } from './staff-functions.js'
 
 const dayMs=86400000
 const zone='America/Sao_Paulo'
@@ -63,7 +64,11 @@ async function counts(ctx,today) {
 export async function operationsLive(ctx) {
   const now=new Date()
   const today=dayKey(now)
-  return {today,at:minutes(now),values:await counts(ctx,today)}
+  const values=await counts(ctx,today)
+  if (functionOf(ctx.company)==='reception') {
+    for (const key of ['orders','low','grooming','preventive','revenue']) delete values[key]
+  }
+  return {today,at:minutes(now),values}
 }
 
 async function history(ctx,start,days,financial) {

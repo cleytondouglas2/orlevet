@@ -4,15 +4,15 @@ import { all, audit, insertId, one, run, transaction } from './db.js'
 import { dateKey, once } from './care.js'
 import { startForm } from './care-pages.js'
 import { veterinaryRoot } from './veterinary.js'
-import { appointmentChip, button, card, e, empty, field, icon, link } from './view.js'
+import { appointmentChip, button, card, chip, e, empty, field, icon, link } from './view.js'
 
 export const veterinaryMembers=ctx=>clinicalModule(ctx.company)?all(ctx.db,`SELECT u.id,u.name,v.crmv FROM veterinarians v JOIN users u ON u.id=v.user_id
   WHERE v.company_id=? AND v.enabled=1 ORDER BY u.name,u.id`,ctx.company.id):[]
 
-export async function assignedProfessional(ctx,errors) {
+export async function assignedProfessional(ctx,errors,service) {
   const id=ctx.form.get('veterinarian')
   if (!id) return { id:null,name:errors.value(ctx.form,'professional',90,true).replace(/\s+/g,' ') }
-  if (!clinicalModule(ctx.company)) errors.forbidden()
+  if (!clinicalModule(ctx.company)||!isClinicalVisit(service)) errors.forbidden()
   const result=await one(ctx.db,`SELECT u.id,u.name FROM veterinarians v JOIN users u ON u.id=v.user_id
     WHERE v.company_id=? AND v.user_id=? AND v.enabled=1`,ctx.company.id,errors.numeric(id))
   if (!result) errors.bad('Selecione um veterinário ativo nesta empresa.')
@@ -37,8 +37,8 @@ export async function bookAppointment(ctx,errors,services,{clinical=false}={}) {
       if (!await once(ctx,errors)) return
     }
     if (!await one(db,'SELECT 1 FROM pets WHERE company_id=? AND id=?',company.id,pet)) errors.missing()
-    const professional=clinical?user:await assignedProfessional(ctx,errors)
     const service=errors.select(form,'service',clinical?services.filter(isClinicalVisit):services)
+    const professional=clinical?user:await assignedProfessional(ctx,errors,service)
     const id=await insertId(db,'INSERT INTO appointments(company_id,pet_id,service,professional,starts_at,veterinarian_id) VALUES (?,?,?,?,?,?)',
       company.id,pet,service,professional.name,date,professional.id)
     await audit(db,company.id,user.id,'Atendimento agendado',id)

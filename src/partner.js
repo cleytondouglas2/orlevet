@@ -4,7 +4,7 @@ import { retailModule } from './plans.js'
 import { expireHolds, journeyAction, liveOperation, operationAction, recoveryAction, recoveryData, waitAction, waitlistData } from './partner-care.js'
 import { cash, financeAction, moneyAlerts, partnerRoot, stockData } from './partner-finance.js'
 import { preferencesAction, referralAction, referralPdf } from './partner-network.js'
-import { money, operationMarkup, partnerPage, partnerTutorPage } from './partner-pages.js'
+import { money, operationMarkup, partnerPage, partnerSections, partnerTutorPage } from './partner-pages.js'
 
 const actions=new Map()
 const add=(names,section,fn,tutor=false)=>names.split(' ').forEach(name=>actions.set(name,{section,fn,tutor}))
@@ -28,6 +28,7 @@ export async function partnerAction(ctx,action,services,errors) {
   if (!details) errors.missing()
   const tutor=ctx.company.role==='tutor'
   if (details.tutor!==tutor) errors.forbidden()
+  if (!tutor&&!partnerSections(ctx).some(section=>section[0]===details.section)) errors.forbidden()
   await expireHolds(ctx)
   await transaction(ctx.db,async()=>{
     if (!await once(ctx,errors)) return
@@ -84,16 +85,18 @@ export async function partnerCopilot(ctx,services,question,errors) {
 
 export async function partnerRoute(ctx,path,services,errors) {
   const tutor=ctx.company.role==='tutor'
+  const permit=section=>partnerSections(ctx).some(item=>item[0]===section)
   if (ctx.method==='GET'&&path==='parceiro') {
     await expireHolds(ctx)
     return {html:tutor?await partnerTutorPage(ctx,services,errors):await partnerPage(ctx,services,errors)}
   }
   if (ctx.method==='GET'&&path==='parceiro/ao-vivo') {
-    if (tutor) errors.forbidden()
+    if (!permit('visao')) errors.forbidden()
     await expireHolds(ctx)
     return {html:operationMarkup(ctx,await liveOperation(ctx))}
   }
   if (ctx.method==='GET'&&path==='parceiro/tico') {
+    if (!permit('tico')) errors.forbidden()
     await expireHolds(ctx)
     return {json:await partnerCopilot(ctx,services,ctx.url.searchParams.get('q'),errors)}
   }

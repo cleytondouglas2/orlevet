@@ -3,6 +3,7 @@ import { careRoot, displayTime, once } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
 import { button, card, chip, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 import { petPhotoField, photoScript, photoStyle } from './photo-field.js'
+import { functionOf } from './staff-functions.js'
 
 const groups=[
   ['geral','Queixa e estado geral','activity',[
@@ -157,9 +158,11 @@ export async function anamnesisPage(ctx,id,errors,{form,message}={}) {
     WHERE a.company_id=? AND a.pet_id=? AND a.id=?`,ctx.company.id,id,selected):null
   if (selected&&!record) errors.missing()
   await audit(ctx.db,ctx.company.id,ctx.user.id,'Anamnese consultada',record?.id||id)
-  const cancel=current?path:careRoot(ctx)+'/pacientes'
+  const clinical=functionOf(ctx.company)==='veterinary'
+  const back=careRoot(ctx)+(clinical?'/veterinaria/paciente/'+id:'/pacientes')
+  const cancel=current?path:back
   const messageText=message?flash(message,'bad'):flash(ctx.url.searchParams.has('salvo')?'Anamnese salva.':'')
-  return shell(ctx,'Anamnese',`<div class="anam-page">${headline('Anamnese de '+pet.name,pet.species+' · Tutor: '+pet.tutor,link('Voltar a Pacientes',careRoot(ctx)+'/pacientes','chevron'))}
+  return shell(ctx,'Anamnese',`<div class="anam-page">${headline('Anamnese de '+pet.name,pet.species+' · Tutor: '+pet.tutor,link(clinical?'Voltar à ficha veterinária':'Voltar a Pacientes',back,'chevron'))}
     ${messageText}${editing?startForm(ctx,path,`<input type="hidden" name="revision" value="${current?.id||0}">
       ${questionnaire(form?submitted(form):record?JSON.parse(record.answers):undefined)}${actions(cancel,'Salvar anamnese')}`):
       card(record.id===current.id?'Ficha registrada':'Versão anterior',responseDetails(record)+`<div class="anam-actions">

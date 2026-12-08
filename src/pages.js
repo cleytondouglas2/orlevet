@@ -1,16 +1,16 @@
 import { pixServer } from './argus-pay.js'
-import { allowsService, clinicalModule, localDate, plans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
+import { clinicalModule, localDate, plans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { all, one } from './db.js'
 import { isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
 import { appointmentChip, billingControl, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 import { petPhotoField, photoScript, photoStyle } from './photo-field.js'
+import { allowsDutyService, canOperateCash, functionChoices, functionJoins, functionLabels, functionOf, serviceDepartment, staffFunctionColumn } from './staff-functions.js'
 
 export const kinds = ['Clínica veterinária','Hospital veterinário','Pet shop','Banho e tosa','Hotel e creche','Atendimento domiciliar','Outro']
 export const species = ['Canina','Felina','Ave','Equina','Roedor','Réptil','Outra']
 export const services = ['Consulta','Retorno','Vacinação','Exame','Cirurgia','Banho e tosa','Hospedagem','Atendimento domiciliar']
 const choices = items => items.map(item=>[item,item])
 const companyPath = ctx => `${ctx.base}/empresa/${ctx.company.slug}`
-const labels = {owner:'Administrador da empresa',staff:'Equipe',tutor:'Tutor'}
 const ptDate = (d, options) => new Intl.DateTimeFormat('pt-BR', {timeZone:'America/Sao_Paulo', ...options}).format(d)
 export const dayKey = (d = new Date()) => new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(d)
 export function siteStatus(company) {
@@ -83,35 +83,42 @@ export async function team(ctx, invite = '', message = '') {
   const {company,db} = ctx
   const retail=retailModule(company)
   const clinical=clinicalModule(company)
-  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,v.crmv,v.enabled AS clinical_enabled,
+  const root=companyPath(ctx)
+  const functions=includeOwner=>functionChoices(company,includeOwner).map(code=>[code,functionLabels[code]])
+  const members = await all(db,`SELECT u.id,u.name,u.email,m.role,${staffFunctionColumn},v.crmv,v.enabled AS clinical_enabled,
     v.certificate_cpf_proof IS NOT NULL AS signature_ready,sr.user_id AS reviewer_id,cp.open_allowed,cp.close_allowed
     FROM members m JOIN users u ON u.id=m.user_id
-    LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id
+    ${functionJoins}
     LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
     LEFT JOIN cash_permissions cp ON cp.company_id=m.company_id AND cp.user_id=m.user_id
     WHERE m.company_id=? ORDER BY u.name`,company.id)
-  return shell(ctx,'Equipe e acessos',headline('Equipe e acessos','Gerencie os perfis que podem acessar este espaço.') + flash(message) + (invite ? invitation(invite) : '') +
-    `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Perfil','CRMV','Retaguarda'],members.map(m=>[
-      e(m.name),e(m.email),e(labels[m.role]),m.crmv?e(m.crmv)+(m.clinical_enabled?'':' · suspenso'):'—',
-      retail&&m.role==='staff'? `<form method="post" action="${companyPath(ctx)}/equipe/retaguarda">${csrf(ctx)}
-        <input type="hidden" name="member" value="${m.id}">
-        <button class="button secondary" name="access" value="${m.reviewer_id?'revoke':'grant'}">${m.reviewer_id?'Revogar acesso':'Autorizar acesso'}</button>
-      </form>`:m.role==='owner'?'Administrador':'—'
+  const reception=members.filter(m=>functionOf(m)==='reception')
+  const showCrmv=clinical?`<div data-team-crmv>${field('CRMV · UF e número','crmv',{max:24,placeholder:'SP-12345'})}</div>`:''
+  const change=m=>m.role!=='staff'?'':`<details><summary>Alterar função</summary>
+    <form method="post" action="${root}/equipe/funcao" class="stack" data-team-function="function">${csrf(ctx)}
+      <input type="hidden" name="member" value="${m.id}">
+      ${field('Função','function',{required:true,choices:functions(false),value:m.function_code})}${showCrmv}
+      ${button('Salvar função','shield')}</form></details>`
+  return shell(ctx,'Equipe e acessos',headline('Equipe e acessos','Escolha o ambiente de trabalho de cada pessoa e configure suas permissões.') + flash(message) + (invite ? invitation(invite) : '') +
+    `<div class="form-grid">${card('Pessoas com acesso',dataTable(['Pessoa','E-mail','Função',''],members.map(m=>[
+      e(m.name),e(m.email),e(functionLabels[m.function_code]),change(m)
     ])))}${card('Adicionar profissional',`
-    <form method="post" class="stack">${csrf(ctx)}
+    <form method="post" class="stack" data-team-function="role">${csrf(ctx)}
     ${field('Nome','name',{required:true,max:90})}
     ${field('E-mail','email',{required:true,type:'email',max:254})}
-    ${field('Perfil','role',{required:true,choices:[['owner',labels.owner],['staff',labels.staff]]})}
-    ${clinical?field('CRMV · UF e número (opcional)','crmv',{max:24,placeholder:'SP-12345'}):''}
+    ${field('Função','role',{required:true,choices:functions(true)})}
+    ${showCrmv}
     ${button('Adicionar à equipe')}</form>`)}</div>`+
-    (retail?card('Permissões de caixa',members.some(m=>m.role==='staff')?dataTable(['Operador','Autorizações'],members.filter(m=>m.role==='staff').map(m=>[
-      e(m.name),`<form method="post" class="inline" action="${companyPath(ctx)}/equipe/caixa">${csrf(ctx)}
+    (retail?card('Permissões da recepção',reception.length?dataTable(['Operador','Caixa','Retaguarda'],reception.map(m=>[
+      e(m.name),`<form method="post" class="inline" action="${root}/equipe/caixa">${csrf(ctx)}
         <input type="hidden" name="member" value="${m.id}">
         <label class="check-field"><input type="checkbox" name="open_allowed" value="1" ${m.open_allowed?'checked':''}> Abrir caixa</label>
         <label class="check-field"><input type="checkbox" name="close_allowed" value="1" ${m.close_allowed?'checked':''}> Fechar caixa</label>
-        <button class="button secondary">Salvar permissões</button></form>`
+        <button class="button secondary">Salvar permissões</button></form>`,
+      `<form method="post" action="${root}/equipe/retaguarda">${csrf(ctx)}<input type="hidden" name="member" value="${m.id}">
+        <button class="button secondary" name="access" value="${m.reviewer_id?'revoke':'grant'}">${m.reviewer_id?'Revogar descontos':'Autorizar descontos'}</button></form>`
     ])):empty('users','Nenhum operador de equipe','Adicione um operador para conceder permissões individuais.')):'')+
-    (clinical?`<div id="acesso-veterinario">`+card('Acesso veterinário',dataTable(['Profissional','CRMV e acesso clínico'],members.filter(m=>m.role!=='tutor').map(m=>[
+    (clinical?`<div id="acesso-veterinario">`+card('Acesso veterinário',dataTable(['Profissional','CRMV e acesso clínico'],members.filter(m=>['veterinary','owner'].includes(functionOf(m))).map(m=>[
       e(m.name),`<details><summary>${m.clinical_enabled?'CRMV '+e(m.crmv):'Configurar acesso'}</summary>
       <form method="post" class="stack" action="${companyPath(ctx)}/equipe/crmv">${csrf(ctx)}
         <input type="hidden" name="member" value="${m.id}">
@@ -119,7 +126,7 @@ export async function team(ctx, invite = '', message = '') {
         ${field('Permissão clínica','enabled',{required:true,value:m.clinical_enabled?'1':'0',choices:[['1','Habilitada'],['0','Suspensa']]})}
         ${field('CPF do titular do e-CPF (para assinar carteiras)','certificate_cpf',{max:14,inputmode:'numeric',placeholder:m.signature_ready?'CPF já vinculado':'Somente se usar assinatura digital'})}
         ${button('Salvar acesso veterinário','shield')}</form></details>`
-    ])))+'</div>':''))
+    ])))+'</div>':''),{scripts:['/assets/team.js']})
 }
 
 export async function clients(ctx, {invite='', message='', selected} = {}) {
@@ -195,6 +202,7 @@ async function calendarPeriod(ctx,root,day,mode) {
     ORDER BY a.starts_at,a.id`,ctx.company.id,first+'T00:00',end+'T00:00')
   const days=new Map()
   for(const entry of rows) {
+    if (!allowsDutyService(ctx.company,entry.service)) continue
     const key=entry.starts_at.slice(0,10)
     if(!days.has(key)) days.set(key,[])
     days.get(key).push(entry)
@@ -220,7 +228,8 @@ async function calendarPeriod(ctx,root,day,mode) {
 export async function agenda(ctx, day, message='') {
   const {company,db} = ctx
   const root = companyPath(ctx)
-  const billing=retailModule(company)&&ctx.url.searchParams.has('cobrancas')
+  const billing=retailModule(company)&&canOperateCash(company)&&ctx.url.searchParams.has('cobrancas')
+  const department=serviceDepartment(company)
   const mode=ctx.url.searchParams.get('visao')
   if(!billing&&['semana','mes'].includes(mode)) return calendarPeriod(ctx,root,day,mode)
   if (billing) day=dayKey()
@@ -231,9 +240,9 @@ export async function agenda(ctx, day, message='') {
     LEFT JOIN sales_carts c ON c.company_id=l.company_id AND c.id=l.cart_id
     WHERE a.company_id=? AND a.starts_at>=? AND a.starts_at<? AND (?=0 OR (a.billing_ready=1 AND a.status='Concluído' AND l.cart_id IS NULL))
     ORDER BY a.starts_at`,company.id,first+'T00:00',day+'T24:00',billing?1:0)
-  const list=billing?appointments.filter(a=>allowsService(company,a.service)):appointments
+  const list=appointments.filter(a=>allowsDutyService(company,a.service))
   const animals = await all(db,'SELECT id,name FROM pets WHERE company_id=? ORDER BY name',company.id)
-  const veterinarians=billing?[]:await veterinaryMembers(ctx)
+  const veterinarians=billing||department?[]:await veterinaryMembers(ctx)
   return shell(ctx,'Agenda',headline(billing?'Atendimentos para cobrar':'Agenda',billing?'Atendimentos concluídos nos últimos sete dias e disponíveis para o caixa.':
     'Organize os atendimentos e acompanhe o status dos pacientes.',billing?link('Voltar à agenda',root+'/agenda','calendar'):link('Solicitações do portal',root+'/solicitacoes','clock')) + flash(message) +
     (billing?'':calendarMode(root,'dia',day))+
@@ -242,18 +251,18 @@ export async function agenda(ctx, day, message='') {
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
     company.crmv&&!billing&&isClinicalVisit(a.service)?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
     e(a.service),e(a.professional),a.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(a.status),
-    a.partner_hold_until?link('Ver convite',root+'/parceiro?aba=agenda','clock'):!allowsService(company,a.service)?chip('Serviço fora do plano','gray'):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
+    a.partner_hold_until?(department?'Aguardando tutor':link('Ver convite',root+'/parceiro?aba=agenda','clock')):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
     <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')
     ])):billing?empty('wallet','Nenhum atendimento para cobrar','Os atendimentos disponíveis para o caixa aparecem aqui.'):
       empty('calendar','Nenhum atendimento no dia','Selecione outra data ou agende um novo atendimento.')))}
     ${billing?'':card('Novo agendamento',animals.length?`<form class="stack" method="post">${csrf(ctx)}
     ${field('Paciente','pet',{required:true,choices:animals.map(p=>[p.id,p.name])})}
-    ${field('Serviço','service',{required:true,choices:choices(services.filter(service=>allowsService(ctx.company,service)))})}
+    ${field('Serviço','service',{required:true,choices:choices(services.filter(service=>allowsDutyService(company,service)))})}
     ${veterinarians.length?field('Vincular à agenda do veterinário','veterinarian',{choices:veterinarians.map(v=>[v.id,v.name])}):''}
     ${field('Profissional (se não vinculado)','professional',{required:!veterinarians.length,max:90})}
     ${field('Data e horário de Brasília','starts_at',{type:'datetime-local',required:true,value:day+'T09:00'})}
-    ${button('Agendar atendimento','calendar')}</form>`:link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`,{styles:['/assets/extension.css?v=1']})
+    ${button('Agendar atendimento','calendar')}</form>`:department?'<p>Peça à recepção para cadastrar o paciente.</p>':link('Cadastrar paciente primeiro',root+'/pacientes','paw'))}</div>`,{styles:['/assets/extension.css?v=1']})
 }
 
 export async function tutorPortal(ctx) {
@@ -284,15 +293,15 @@ export async function tutorPortal(ctx) {
 }
 
 export async function spaces(ctx) {
-  const memberships = await all(ctx.db,`SELECT c.name,c.slug,c.kind,m.role,${subscriptionColumns}
-    FROM members m JOIN companies c ON c.id=m.company_id LEFT JOIN platform_subscriptions s ON s.company_id=c.id
+  const memberships = await all(ctx.db,`SELECT c.name,c.slug,c.kind,m.role,${staffFunctionColumn},${subscriptionColumns}
+    FROM members m JOIN companies c ON c.id=m.company_id ${functionJoins} LEFT JOIN platform_subscriptions s ON s.company_id=c.id
     WHERE m.user_id=? ORDER BY c.name`,ctx.user.id)
   return shell(ctx,'Meus espaços',headline('Meus espaços','Escolha uma empresa para entrar com o perfil vinculado à sua conta.',
     !ctx.demo&&!ctx.user.superadmin&&!memberships.some(m=>m.role==='owner'&&m.subscription_plan)?link('Cadastrar empresa','/cadastro','plus'):'') +
     (ctx.user.superadmin?card('Administração da plataforma',link('Gerenciar empresas',ctx.base+'/admin','shield')):'') +
     (ctx.user.fiscal_lab&&!ctx.demo?card('Laboratório fiscal',link('Abrir laboratório','/laboratorio-fiscal','file','primary'),
       'Gere modelos de NF-e e NFC-e para apresentações.'):'') +
-    (memberships.length?`<div class="pet-cards">${memberships.map(m=>card(m.name,`<p>${e(m.kind)} · ${e(labels[m.role])}</p>
+    (memberships.length?`<div class="pet-cards">${memberships.map(m=>card(m.name,`<p>${e(m.kind)} · ${e(functionLabels[m.function_code])}</p>
       ${m.subscription_plan&&m.role==='owner'?`<p>${e(plans[m.subscription_plan].name)} · ${subscriptionActive(m)?(m.paid_until>Date.now()?'Ativo até ':'Teste até ')+e(localDate(Math.max(m.trial_ends_at,m.paid_until||0))):'Acesso bloqueado'}</p>`:''}
       ${link(m.role==='owner'&&!subscriptionActive(m)?'Renovar assinatura':'Acessar',ctx.base+'/empresa/'+m.slug)}`)).join('')}</div>`:empty('building','Nenhuma empresa vinculada','O responsável pela empresa pode liberar o acesso para seu e-mail.')))
 }

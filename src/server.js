@@ -19,6 +19,9 @@ import { stockInvoiceReview, stockInvoicesPage } from './stock-invoice-pages.js'
 import { landingPage } from './landing.js'
 import { findNcm } from './ncm.js'
 import { dashboard, operationsLive, intelligencePage } from './operations.js'
+import { receptionPage } from './reception.js'
+import { allowsCompanyRoute, allowsDutyService, canOperateCash, checkedCrmv, functionChoices, functionHome,
+  functionJoins, functionOf, isClinicalOperator, memberFunction, saveStaffFunction, serviceDepartment, staffFunctionColumn } from './staff-functions.js'
 import { partnerRoute } from './partner.js'
 import { expireHolds } from './partner-care.js'
 import { lookupProduct } from './product-lookup.js'
@@ -36,7 +39,7 @@ import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
 import { attachVaccineLabel, clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vaccineLabelPhoto, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
-import { allowsService, clinicalModule, listPlans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
+import { clinicalModule, listPlans, retailModule, subscriptionActive, subscriptionColumns } from './plans.js'
 import { argusPay } from './argus-pay.js'
 import { billingKey, cancelPayment, createPayment, registerCompany, saveGateway, savePrice, startPaymentReconciliation, verifyPayment } from './subscriptions.js'
 import { registrationPage, subscriptionAdmin, subscriptionBlocked, subscriptionPage } from './subscription-pages.js'
@@ -49,7 +52,6 @@ import { readPhoto } from './vaccine-label.js'
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
 const validToken = /^[A-Za-z0-9_-]{43}$/
-const roles = ['owner','staff']
 const fixtureTypes = new Map([
   ['/assets/app.css','text/css; charset=utf-8'], ['/assets/app.js','text/javascript; charset=utf-8'],
   ['/assets/loading.css','text/css; charset=utf-8'], ['/assets/loading.js','text/javascript; charset=utf-8'],
@@ -63,6 +65,7 @@ const fixtureTypes = new Map([
   ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
   ['/assets/partner.css','text/css; charset=utf-8'], ['/assets/partner.js','text/javascript; charset=utf-8'],
+  ['/assets/team.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/operacao-grooming.webp','image/webp'], ['/assets/operacao-boarding.webp','image/webp'],
   ['/assets/operacao-estoque.webp','image/webp'], ['/assets/service-panels.css','text/css; charset=utf-8'],
@@ -321,10 +324,10 @@ async function routes(ctx) {
   }
   const match = route.match(/^\/empresa\/([a-z0-9-]+)(?:\/(.*))?$/)
   if (match) {
-    ctx.company = await one(db,`SELECT c.*,m.role,v.crmv,sr.user_id AS reviewer_id,${subscriptionColumns}
+    ctx.company = await one(db,`SELECT c.*,m.role,${staffFunctionColumn},CASE WHEN v.enabled=1 THEN v.crmv END AS crmv,sr.user_id AS reviewer_id,${subscriptionColumns}
       FROM companies c JOIN members m ON m.company_id=c.id
       LEFT JOIN platform_subscriptions s ON s.company_id=c.id
-      LEFT JOIN veterinarians v ON v.company_id=m.company_id AND v.user_id=m.user_id AND v.enabled=1
+      ${functionJoins}
       LEFT JOIN sales_reviewers sr ON sr.company_id=m.company_id AND sr.user_id=m.user_id
       WHERE c.slug=? AND m.user_id=?`,match[1],user.id)
     if (!ctx.company) missing()
@@ -345,6 +348,9 @@ async function routes(ctx) {
       if (/^(veterinaria|prontuario|equipe\/crmv)(?:\/|$)/.test(path)) forbidden()
       company.crmv=null
     }
+    if (!isClinicalOperator(company)) company.crmv=null
+    if (!canOperateCash(company)) company.reviewer_id=null
+    if (!allowsCompanyRoute(company,path,ctx.url.searchParams.get('area'))) forbidden()
     return companyRoutes(ctx,path)
   }
   missing()
@@ -441,8 +447,17 @@ async function adminRoutes(ctx) {
 async function companyRoutes(ctx,path) {
   const {company,method,user,db,form,url}=ctx
   const {id,role}=company
-  const planServices=services.filter(service=>allowsService(company,service))
+  const planServices=services.filter(service=>allowsDutyService(company,service))
   const root=scope(ctx)
+  const duty=functionOf(company)
+  if (!path&&method==='GET'&&role==='staff') {
+    const home=functionHome(company)
+    if (home) return redirect(ctx,root+home)
+    if (duty!=='reception') return html(ctx,shell(ctx,'Ambiente de trabalho',
+      `<section class="card section"><h1>Ambiente temporariamente indisponível</h1><p>${duty==='veterinary'&&clinicalModule(company)?
+        'Peça ao proprietário para conferir o CRMV e a permissão clínica em Equipe e acessos.':
+        'Seu ambiente precisa estar incluído no plano da empresa. Peça ao proprietário para conferir o plano e a sua função.'}</p></section>`))
+  }
   if (path==='logo' && method==='GET') {
     if (!company.logo) missing()
     return reply(ctx,200,company.logo,'image/png')
@@ -589,6 +604,7 @@ async function companyRoutes(ctx,path) {
   const care=path.match(/^cuidados\/(paciente|atendimento|espacos)(?:\/(\d+)(?:\/(pesagem|vacina|avancar|anotar|cancelar))?)?$/)
   if (path==='cuidados'&&method==='GET') {
     const area=url.searchParams.get('area')
+    if (!area&&serviceDepartment(company)) return redirect(ctx,root+functionHome(company))
     if (['grooming','boarding'].includes(area)&&!retailModule(company)||
         ['lab','hospital'].includes(area)&&!clinicalModule(company)) forbidden()
     return html(ctx,await carePage(ctx))
@@ -689,7 +705,8 @@ async function companyRoutes(ctx,path) {
     const target=numeric(form.get('member'))
     const access=select(form,'access',['grant','revoke'])
     await transaction(db,async()=>{
-      if (!await one(db,"SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role='staff'",id,target)) missing()
+      const current=await memberFunction(db,id,target)
+      if (!current||functionOf(current)!=='reception') missing()
       if (access==='grant') await run(db,'INSERT INTO sales_reviewers VALUES (?,?) ON CONFLICT DO NOTHING',id,target)
       else await run(db,'DELETE FROM sales_reviewers WHERE company_id=? AND user_id=?',id,target)
       await audit(db,id,user.id,access==='grant'?'Acesso à retaguarda concedido':'Acesso à retaguarda revogado',target)
@@ -700,17 +717,30 @@ async function companyRoutes(ctx,path) {
     await grantCashPermissions(ctx,errors)
     return redirect(ctx,root+'/equipe?salvo')
   }
+  if (path==='equipe/funcao'&&method==='POST') {
+    if (role!=='owner') forbidden()
+    const target=numeric(form.get('member'))
+    const next=select(form,'function',functionChoices(company))
+    const crmv=value(form,'crmv',24)
+    await transaction(db,async()=>{
+      const current=await memberFunction(db,id,target)
+      if (!current||current.role!=='staff') missing()
+      await saveStaffFunction(ctx,target,current,next,crmv,errors)
+    })
+    return redirect(ctx,root+'/equipe?salvo')
+  }
   if (path==='equipe/crmv'&&method==='POST') {
     if (role!=='owner') forbidden()
     const target=numeric(form.get('member'))
     const enabled=select(form,'enabled',['1','0'])==='1'
-    const crmv=value(form,'crmv',24,enabled).toUpperCase()
-    if (enabled&&!/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
+    const crmv=checkedCrmv(value(form,'crmv',24,enabled),errors,enabled)
     const cpf=value(form,'certificate_cpf',14)
     if (cpf&&!validCpf(cpf)) bad('Informe um CPF válido para vincular a assinatura digital.')
     const proof=enabled&&cpf?await hashPassword(cpf.replace(/[.-]/g,'')):null
     await transaction(db,async()=>{
-      if (!await one(db,`SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role IN ('owner','staff')`,id,target)) missing()
+      const current=await memberFunction(db,id,target)
+      if (!current) missing()
+      if (!['owner','veterinary'].includes(functionOf(current))) forbidden()
       if (enabled) {
         await run(db,`INSERT INTO veterinarians(company_id,user_id,crmv,enabled,certificate_cpf_proof) VALUES (?,?,?,1,?)
           ON CONFLICT(company_id,user_id) DO UPDATE SET crmv=excluded.crmv,enabled=1,
@@ -811,8 +841,7 @@ async function companyRoutes(ctx,path) {
   if (method==='GET') {
     const message=url.searchParams.has('salvo')?'Alterações salvas.':''
     const edit=url.searchParams.get('editar')
-    if (!path&&role==='staff'&&company.crmv) return redirect(ctx,root+'/veterinaria')
-    if (!path||path==='operacao') return html(ctx,await dashboard(ctx))
+    if (!path||path==='operacao') return html(ctx,duty==='reception'?await receptionPage(ctx):await dashboard(ctx))
     if (path==='tutores') {
       const selected=edit?await one(db,'SELECT * FROM clients WHERE company_id=? AND id=?',id,numeric(edit)):undefined
       if (edit&&!selected) missing()
@@ -863,15 +892,16 @@ async function companyRoutes(ctx,path) {
     return redirect(ctx,root+'/marca?salvo')
   }
   if (path==='equipe') {
-    const role=select(form,'role',roles)
+    const duty=select(form,'role',functionChoices(company,true))
     const email=emailValue(form)
     const name=value(form,'name',90,true)
-    const crmv=value(form,'crmv',24).toUpperCase()
+    const crmv=value(form,'crmv',24)
     if (crmv&&!clinicalModule(company)) forbidden()
-    if (crmv && !/^[A-Z]{2}-[0-9]{1,9}$/.test(crmv)) bad('Informe o CRMV no formato UF-número, como SP-12345.')
     const access=await transaction(db,async ()=>{
-      const result=await member(ctx,name,email,role)
-      if (crmv) await run(db,'INSERT INTO veterinarians(company_id,user_id,crmv) VALUES (?,?,?)',id,result.id,crmv)
+      const result=await member(ctx,name,email,duty==='owner'?'owner':'staff')
+      if (duty==='owner') {
+        if (crmv) await run(db,'INSERT INTO veterinarians(company_id,user_id,crmv) VALUES (?,?,?)',id,result.id,checkedCrmv(crmv,errors))
+      } else await saveStaffFunction(ctx,result.id,null,duty,crmv,errors)
       await audit(db,id,user.id,'Acesso de equipe concedido',result.id)
       return result
     })
@@ -971,7 +1001,7 @@ async function companyRoutes(ctx,path) {
       const appointment=await one(db,'SELECT status,starts_at,service,partner_hold_until FROM appointments WHERE company_id=? AND id=?',id,target)
       if (!appointment) missing()
       if (appointment.partner_hold_until) conflict('O horário está reservado até o tutor responder ao convite de encaixe.')
-      if (!allowsService(company,appointment.service)) forbidden()
+      if (!allowsDutyService(company,appointment.service)) forbidden()
       const status=select(form,'status',transitions[appointment.status])
       await run(db,'UPDATE appointments SET status=?,billing_ready=? WHERE company_id=? AND id=?',status,Number(status==='Concluído'),id,target)
       await audit(db,id,user.id,'Atendimento: '+status,target)

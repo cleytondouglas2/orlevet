@@ -1,5 +1,6 @@
-import { allowsService, clinicalModule, retailModule } from './plans.js'
+import { allowsService, retailModule } from './plans.js'
 import { ticoAssets, ticoContext, ticoWidget } from './tico.js'
+import { canOperateCash, functionHome, functionLabels, functionOf, isClinicalOperator, serviceDepartment } from './staff-functions.js'
 
 const icons = {
   box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10M8 5l9 4"/>',
@@ -59,7 +60,7 @@ export const dataTable = (heads, rows) => `<div class="table-scroll"><table><the
 export const flash = (message, cls='good') => message ? `<div class="notice ${cls}" role="status">${e(message)}</div>` : ''
 
 export function billingControl(ctx,root,appointment) {
-  if (!retailModule(ctx.company)||!allowsService(ctx.company,appointment.service)) return ''
+  if (!canOperateCash(ctx.company)||!retailModule(ctx.company)||!allowsService(ctx.company,appointment.service)) return ''
   if (appointment.status!=='Concluído'||!appointment.billing_ready) return ''
   if (!appointment.cart_id) return `<form method="post" action="${e(root)}/pdv/atendimento/${appointment.id}">${csrf(ctx)}
     <button type="submit" class="button secondary">${icon('wallet')} Cobrar no PDV</button></form>`
@@ -97,22 +98,42 @@ const navItem = (label, symbol, href, ctx, active) => {
   return `<a title="${e(label)}" ${(active??(here||nested))?'class="active" aria-current="page"':''} href="${e(href)}">${icon(symbol)}<span>${e(label)}</span></a>`
 }
 
+function staffNavigation(ctx,root) {
+  const company=ctx.company
+  const duty=functionOf(company)
+  const department=serviceDepartment(company)
+  const item=(label,symbol,path='',active)=>navItem(label,symbol,root+path,ctx,active)
+  if (department&&retailModule(company)) return `<div class="nav-group"><span class="group-label">MEU AMBIENTE</span>
+    ${item(functionLabels[duty],department==='grooming'?'paw':'building',functionHome(company),ctx.url.pathname.startsWith(root+'/cuidados'))}
+    ${item('Agenda do setor','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}</div>`
+  if (duty!=='reception') return ''
+  return `<div class="nav-group"><span class="group-label">RECEPÇÃO</span>
+    ${item('Visão da recepção','grid','',ctx.url.pathname===root||ctx.url.pathname===root+'/operacao')}
+    ${item('Agenda','calendar','/agenda')}${item('Solicitações de agenda','clock','/solicitacoes')}
+    ${item('Encaixes e avisos','spark','/parceiro?aba=agenda',ctx.url.pathname===root+'/parceiro')}
+    ${item('Pacientes','paw','/pacientes')}${item('Tutores','users','/tutores')}</div>
+    ${retailModule(company)?`<div class="nav-group"><span class="group-label">RECEBIMENTOS</span>
+    ${item('PDV','cart','/pdv')}${item('Meu caixa','wallet','/pdv/caixa')}${item('Minhas vendas','file','/vendas')}
+    ${item('Pedidos para retirada','box','/pedidos')}${company.reviewer_id?item('Retaguarda','shield','/retaguarda'):''}</div>`:''}`
+}
+
 export function shell(ctx, title, content, assets) {
   const {base, company, user} = ctx
   const root = company ? `${base}/empresa/${company.slug}` : base
   const operational=company&&company.role!=='tutor'
   const retail=company&&retailModule(company)
-  const clinical=!ctx.subscriptionLocked&&operational&&clinicalModule(company)&&company.crmv
+  const duty=company&&functionOf(company)
+  const clinical=!ctx.subscriptionLocked&&operational&&isClinicalOperator(company)
   const vetRoot=root+'/veterinaria'
   const path=ctx.url.pathname
-  const vetSpace=clinical&&(path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
+  const vetSpace=clinical&&(duty==='veterinary'||path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
   const section=assets?.clinicalSection||(path.startsWith(root+'/prontuario/')?'prontuarios':null)
   const serviceArea=assets?.serviceArea
   const layoutAssets={...assets,assistant:ticoContext(ctx,Boolean(vetSpace)),
     styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[])],
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
   const settings = company && company.role === 'owner' ? `${root}/marca` : null
-  const home=vetSpace?vetRoot:company?root:base+(user.superadmin?'/admin':'/espacos')
+  const home=vetSpace?vetRoot:company?root+functionHome(company):base+(user.superadmin?'/admin':'/espacos')
   const subscription=company?.role==='owner'&&!ctx.demo?navItem('Assinatura','wallet',root+'/assinatura',ctx):''
   const nav = ctx.subscriptionLocked
     ? (subscription||navItem('Meus espaços','building',base+'/espacos',ctx))
@@ -125,8 +146,10 @@ export function shell(ctx, title, content, assets) {
     : vetSpace
       ? `<div class="nav-group"><span class="group-label">CENTRAL VETERINÁRIA</span>
         ${navItem('Visão clínica','grid',vetRoot,ctx,section==='painel')}
-        ${navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
+        ${duty==='veterinary'?navItem('Jornadas e encaminhamentos','shield',root+'/parceiro?aba=jornadas',ctx,path===root+'/parceiro'):
+          navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
         ${veterinarySections.map(([key,label,symbol,url])=>navItem(label,symbol,root+url,ctx,section===key)).join('')}</div>`
+    : company?.role==='staff' ? staffNavigation(ctx,root)
     : company
       ? `<div class="nav-group"><span class="group-label">OPERAÇÃO</span>
         ${clinical?navItem('Central veterinária','activity',vetRoot,ctx):''}
@@ -162,12 +185,12 @@ export function shell(ctx, title, content, assets) {
       <a class="brand topbar-brand" href="${e(home)}" aria-label="Orlevet, início">${brand}</a></div>
     <div class="toolbar topbar-tools">${clinical?`<a class="icon-button vet-badge" href="${e(root)}/veterinaria?aba=medicacoes" aria-label="Horários de medicação" title="Horários de medicação" data-vet-badge="${e(root)}/veterinaria/contagem">${icon('clock')}<span data-vet-number hidden></span></a>`:''}<button class="search-trigger" type="button" data-search aria-label="Buscar páginas">${icon('search')}<span>Buscar páginas</span><kbd>Ctrl K</kbd></button><button class="icon-button theme-toggle" type="button" aria-label="Alternar tema" title="Alternar tema">${icon('moon')}</button></div></header>
     <aside class="sidebar" id="sidebar">
-    <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(vetSpace?'activity':company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(vetSpace?'Área clínica':company?.kind || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
+    <div class="space-picker"><span class="space-icon">${company?.logo?`<img src="${root}/logo" alt="">`:icon(vetSpace?'activity':company?'building':'shield')}</span><div><strong>${e(company?.name || (user.superadmin?'Administração':'Meus espaços'))}</strong><small>${e(vetSpace?'Área clínica':functionLabels[duty] || (user.superadmin?'Plataforma Orlevet':'Área de acesso'))}</small></div></div>
     <nav aria-label="Menu principal">${nav}
-      ${user.fiscal_lab&&!ctx.demo?`<div class="nav-group">${navItem('Laboratório fiscal','file','/laboratorio-fiscal',ctx)}</div>`:''}</nav>
-    <div class="sidebar-bottom">${vetSpace?navItem('Painel da empresa','building',root+'/operacao',ctx):''}${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
+      ${user.fiscal_lab&&!ctx.demo&&(!company||duty==='owner')?`<div class="nav-group">${navItem('Laboratório fiscal','file','/laboratorio-fiscal',ctx)}</div>`:''}</nav>
+    <div class="sidebar-bottom">${vetSpace&&duty==='owner'?navItem('Painel da empresa','building',root+'/operacao',ctx):''}${company&&!ctx.demo?navItem('Trocar espaço','building',base+'/espacos',ctx):''}
       ${navItem('Ajuda','help',base+'/ajuda',ctx)}
-      <div class="profile"><span class="avatar">${monogram(user.name)}</span><div><strong>${e(user.name)}</strong><small>${e(vetSpace?'CRMV '+company.crmv:({owner:'Administrador',staff:'Equipe',tutor:'Tutor'})[company?.role] || (user.superadmin?'Superadministrador':'Minha conta'))}</small></div>
+      <div class="profile"><span class="avatar">${monogram(user.name)}</span><div><strong>${e(user.name)}</strong><small>${e(vetSpace?'CRMV '+company.crmv:functionLabels[duty] || (user.superadmin?'Superadministrador':'Minha conta'))}</small></div>
       <form action="${base}/sair" method="post">${csrf(ctx)}<button class="icon-button logout" aria-label="Sair" title="Sair">${icon('logout')}</button></form></div>
     </div></aside>
     <div class="menu-scrim" aria-hidden="true"></div>

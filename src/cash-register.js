@@ -1,5 +1,6 @@
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { money } from './pdv.js'
+import { canOperateCash, cashierMembers, functionOf, memberFunction } from './staff-functions.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
 
 const rootFor=ctx=>ctx.base+'/empresa/'+ctx.company.slug+'/pdv'
@@ -16,6 +17,7 @@ export async function requireCash(ctx,{conflict}) {
 
 async function permissions(ctx) {
   if (ctx.company.role==='owner') return {open_allowed:1,close_allowed:1}
+  if (!canOperateCash(ctx.company)) return {}
   return await one(ctx.db,'SELECT open_allowed,close_allowed FROM cash_permissions WHERE company_id=? AND user_id=?',
     ctx.company.id,ctx.user.id)||{}
 }
@@ -50,8 +52,7 @@ export async function cashPage(ctx,error='') {
   const owner=ctx.company.role==='owner'
   const [access,open,closed]=await Promise.all([permissions(ctx),scopedRegisters(ctx,false),scopedRegisters(ctx,true)])
   const own=open.find(row=>row.operator_id===ctx.user.id)
-  const operators=owner&&access.open_allowed?await all(ctx.db,`SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id
-    WHERE m.company_id=? AND m.role IN ('owner','staff') ORDER BY u.name`,ctx.company.id):[]
+  const operators=owner&&access.open_allowed?await cashierMembers(ctx.db,ctx.company.id):[]
   const available=operators.filter(person=>!open.some(row=>row.operator_id===person.id))
   const opening=access.open_allowed&&(owner?available.length:!own)
     ? `<form method="post" class="stack" action="${e(root)}/caixa/abrir">${csrf(ctx)}
@@ -87,7 +88,8 @@ export async function cashAction(ctx,action,registerId,errors) {
     if (action==='open') {
       if (!access.open_allowed) forbidden()
       const operator=company.role==='owner'&&form.get('operator')?numeric(form.get('operator')):user.id
-      if (!await one(db,`SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role IN ('owner','staff')`,company.id,operator)) missing()
+      const member=await memberFunction(db,company.id,operator)
+      if (!member||!canOperateCash(member)) missing()
       if (await one(db,'SELECT 1 FROM cash_registers WHERE company_id=? AND operator_id=? AND closed_at IS NULL',company.id,operator))
         conflict('Este operador já tem um caixa aberto.')
       const id=await insertId(db,`INSERT INTO cash_registers(company_id,operator_id,opened_by,opened_at,opening_cash)
@@ -117,7 +119,8 @@ export async function grantCashPermissions(ctx,errors) {
   if (company.role!=='owner') errors.forbidden()
   const member=errors.numeric(form.get('member'))
   await transaction(db,async()=>{
-    if (!await one(db,"SELECT 1 FROM members WHERE company_id=? AND user_id=? AND role='staff'",company.id,member)) errors.missing()
+    const operator=await memberFunction(db,company.id,member)
+    if (!operator||functionOf(operator)!=='reception') errors.missing()
     await run(db,`INSERT INTO cash_permissions(company_id,user_id,open_allowed,close_allowed) VALUES (?,?,?,?)
       ON CONFLICT(company_id,user_id) DO UPDATE SET open_allowed=excluded.open_allowed,close_allowed=excluded.close_allowed`,
       company.id,member,Number(form.get('open_allowed')==='1'),Number(form.get('close_allowed')==='1'))

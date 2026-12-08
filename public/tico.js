@@ -35,6 +35,12 @@
         topic(null,'Vacinação',/vacin|reforc|carteira/,'As carteiras digitais e os reforços ficam no bloco de vacinação.',vet+'vacinas'),
         topic(null,'Exames',/exame|laborator|amostra/,'Use a fila de exames para acompanhar coleta, análise e liberação.',root+'/cuidados?area=lab')
       ]
+    } else if (context.kind==='department') {
+      const label=context.department==='grooming'?'Banho e tosa':'Hotelzinho e creche'
+      intro='Au-au, '+context.first+'! Posso aujudar a acompanhar os pets e os horários do seu setor.'
+      topics=[topic(null,label,/pet|banho|tosa|hotel|creche|hosped|etapa/,'Au! Aqui você acompanha a chegada, o andamento e a entrega de cada pet.',root+'/cuidados?area='+context.department),
+        topic(null,'Agenda do setor',/agend|horario|reserv/,'Vou mostrar os horários do seu setor.',root+'/agenda'),
+        topic(null,'Solicitações de agenda',/solicit|pedido/,'Confira os pedidos dos tutores para seu setor.',root+'/solicitacoes')]
     } else if (context.kind==='workspace') {
       introClip='intro-workspace'
       intro='Au-au, '+context.first+'! Sou o Tico, de plantão na '+context.company+' com as quatro patas. Posso aujudar com o caixa, a agenda e o estoque!'
@@ -49,6 +55,11 @@
         introClip=null
         intro='Au-au, '+context.first+'! Sou o Tico. Posso aujudar a encontrar a agenda e as configurações da clínica.'
         topics=topics.filter(item=>!['cash','pdv','stock'].includes(item.clip))
+      }
+      if (context.duty==='reception') {
+        introClip=null
+        intro='Au-au, '+context.first+'! Posso aujudar com a agenda, os cadastros e os encaixes'+(context.retail?' e com seu caixa':'')+'!'
+        topics=topics.filter(item=>item.clip!=='stock')
       }
       if (context.role==='owner'&&context.subscription) topics.push(topic(null,'Minha assinatura',/pix|assina|mensal|plano|renov/,'Au! Consulte o prazo e gere o Pix na página Assinatura.',root+'/assinatura'))
       if (context.retail&&context.role==='owner'&&!context.demo) topics.push(topic('invoices','Emitir nota fiscal',/nota|fisc|nf-e|nfc|cfop|cst|csosn/,'Achei! Em NF-e e NFC-e, confira o emitente. Nas vendas de mercadorias, complete a ficha fiscal antes de emitir.',root+'/fiscal'))
@@ -249,7 +260,7 @@
       respond(question)
       input.focus()
     })
-    if (context.kind==='workspace'||context.kind==='site'||context.kind==='tutor') {
+    if (['workspace','department','site','tutor'].includes(context.kind)) {
       const identity='orlevet-tico-intro:'+(context.root||location.pathname)
       let first=true
       try {
