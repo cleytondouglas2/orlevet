@@ -19,6 +19,8 @@ import { stockInvoiceReview, stockInvoicesPage } from './stock-invoice-pages.js'
 import { landingPage } from './landing.js'
 import { findNcm } from './ncm.js'
 import { dashboard, operationsLive, intelligencePage } from './operations.js'
+import { partnerRoute } from './partner.js'
+import { expireHolds } from './partner-care.js'
 import { lookupProduct } from './product-lookup.js'
 import { lookupPublicProduct } from './public-product.js'
 import { isValidGtin } from './catalog-text.js'
@@ -60,6 +62,7 @@ const fixtureTypes = new Map([
   ['/assets/product-catalog.css','text/css; charset=utf-8'], ['/assets/product-catalog.js','text/javascript; charset=utf-8'],
   ['/assets/pdv.css','text/css; charset=utf-8'], ['/assets/pdv.js','text/javascript; charset=utf-8'],
   ['/assets/operations.css','text/css; charset=utf-8'], ['/assets/operations.js','text/javascript; charset=utf-8'],
+  ['/assets/partner.css','text/css; charset=utf-8'], ['/assets/partner.js','text/javascript; charset=utf-8'],
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/operacao-grooming.webp','image/webp'], ['/assets/operacao-boarding.webp','image/webp'],
   ['/assets/operacao-estoque.webp','image/webp'], ['/assets/service-panels.css','text/css; charset=utf-8'],
@@ -120,7 +123,7 @@ function startsAt(form) {
   return date
 }
 const loginDestination = route =>
-  /^\/(?:laboratorio-fiscal(?:\?modelo=(?:nfe|nfce))?|empresa\/[a-z0-9-]+\/(?:solicitacoes|compras(?:\?produto=\d{1,12})?))$/.test(route||'')?route:null
+  /^\/(?:laboratorio-fiscal(?:\?modelo=(?:nfe|nfce))?|empresa\/[a-z0-9-]+\/(?:parceiro|solicitacoes|compras(?:\?produto=\d{1,12})?))$/.test(route||'')?route:null
 function logoValue(form) {
   const data = form.get('logo')
   if (!data) return null
@@ -445,6 +448,14 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  if (path==='parceiro'||path.startsWith('parceiro/')) {
+    const result=await partnerRoute(ctx,path,planServices,errors)
+    if (result.redirect) return redirect(ctx,result.redirect)
+    if (result.pdf) return serveClinicalPdf(ctx,result.pdf,'encaminhamento-orlevet')
+    if (result.json) return reply(ctx,200,JSON.stringify(result.json),'application/json')
+    return html(ctx,result.html)
+  }
+  if (!path||/^(?:agenda|solicitacoes|veterinaria(?:\/agenda)?)(?:\/|$)/.test(path)) await expireHolds(ctx)
   const portrait=path.match(/^pacientes\/(\d+)\/foto$/)
   if (portrait&&method==='GET') {
     const tutor=role==='tutor'
@@ -957,8 +968,9 @@ async function companyRoutes(ctx,path) {
   if (appointmentMatch) {
     const target=numeric(appointmentMatch[1])
     const date=await transaction(db,async ()=>{
-      const appointment=await one(db,'SELECT status,starts_at,service FROM appointments WHERE company_id=? AND id=?',id,target)
+      const appointment=await one(db,'SELECT status,starts_at,service,partner_hold_until FROM appointments WHERE company_id=? AND id=?',id,target)
       if (!appointment) missing()
+      if (appointment.partner_hold_until) conflict('O horário está reservado até o tutor responder ao convite de encaixe.')
       if (!allowsService(company,appointment.service)) forbidden()
       const status=select(form,'status',transitions[appointment.status])
       await run(db,'UPDATE appointments SET status=?,billing_ready=? WHERE company_id=? AND id=?',status,Number(status==='Concluído'),id,target)

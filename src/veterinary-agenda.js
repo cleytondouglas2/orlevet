@@ -50,7 +50,7 @@ export async function veterinaryToday(ctx,day) {
   const {db,company,user}=ctx
   const parameters=[company.id,user.id,day+'T00:00',day+'T24:00',...nonClinicalServices]
   const where=`WHERE a.company_id=? AND a.veterinarian_id=? AND a.starts_at>=? AND a.starts_at<? AND ${medicalServices}
-    AND a.status IN ('Agendado','Em atendimento','Concluído')`
+    AND a.status IN ('Agendado','Em atendimento','Concluído') AND a.partner_hold_until IS NULL`
   const [count,rows]=await Promise.all([
     one(db,`SELECT COUNT(*) AS total,COUNT(CASE WHEN a.status='Em atendimento' THEN 1 END) AS in_progress FROM appointments a ${where}`,...parameters),
     all(db,`SELECT a.id,a.pet_id,a.starts_at,a.service,a.status,p.name AS pet FROM appointments a
@@ -94,7 +94,7 @@ export async function veterinaryAgenda(ctx,day,scope,services) {
     const actionsRoot=root+'/agenda/'+row.id
     const form=(action,fields)=>startForm(ctx,actionsRoot+'/'+action,
       `<input type="hidden" name="agenda" value="${mine?'minha':'equipe'}">`+fields)
-    const controls=canManage&&active.includes(row.status)?`<div class="vet-visit-actions">
+    const controls=canManage&&!row.partner_hold_until&&active.includes(row.status)?`<div class="vet-visit-actions">
       ${row.status==='Agendado'?form('iniciar',button('Iniciar','activity')):form('concluir',button('Concluir','check'))}
       ${!assigned&&row.veterinarian_id===null?form('atribuir',button('Assumir','users')):''}
       </div><details class="vet-visit-options"><summary>${row.status==='Agendado'?'Remarcar e outras opções':'Opções do atendimento'}</summary>
@@ -106,7 +106,7 @@ export async function veterinaryAgenda(ctx,day,scope,services) {
     return `<article id="consulta-${row.id}" class="vet-visit"><div class="vet-visit-time"><span>${icon('clock')}</span><strong>${e(row.starts_at.slice(11))}</strong></div>
       <div class="vet-visit-info"><h3>${e(row.pet)}</h3><p>${e(row.service)} · ${e(row.species)} · ${e(row.tutor)}</p>
       <p>${e(row.assigned_name||row.professional)}${!row.veterinarian_id?' · Sem vínculo à agenda individual':''}</p>
-      ${controls}</div><div class="vet-visit-end">${appointmentChip(row.status)}
+      ${controls}</div><div class="vet-visit-end">${row.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(row.status)}
       ${link('Abrir ficha',root+'/paciente/'+row.pet_id+'?consulta='+row.id,'arrow')}</div></article>`
   }).join('')
   let creation=''
@@ -133,6 +133,7 @@ export function veterinaryAgendaAction(ctx,id,action,errors) {
     await requireClinicalIdentity(ctx,errors)
     const item=await one(db,'SELECT * FROM appointments WHERE company_id=? AND id=?',company.id,id)
     if (!item||!isClinicalVisit(item.service)) missing()
+    if (item.partner_hold_until) conflict('Aguarde a resposta do tutor ao convite de encaixe.')
     if (item.veterinarian_id&&item.veterinarian_id!==user.id&&company.role!=='owner') forbidden()
     const scope=form.get('agenda')==='equipe'?'equipe':'minha'
     const root=veterinaryRoot(ctx)

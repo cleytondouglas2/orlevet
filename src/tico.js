@@ -1,6 +1,6 @@
 import { clinicalModule, retailModule } from './plans.js'
 
-export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=8"></script>`
+export const ticoAssets=`<link rel="stylesheet" href="/assets/tico.css?v=3"><script defer src="/assets/tico.js?v=9"></script>`
 
 export function ticoContext(ctx,veterinary=false) {
   if (ctx.company) {
@@ -9,7 +9,7 @@ export function ticoContext(ctx,veterinary=false) {
       kind:ctx.company.role==='owner'?'subscription':'account',root:ctx.company.role==='owner'?root:ctx.base
     }
     return {kind:veterinary?'veterinary':ctx.company.role==='tutor'?'tutor':'workspace',role:ctx.company.role,
-      root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],
+      root,company:ctx.company.name,first:ctx.user.name.trim().split(/\s+/)[0],copilot:ctx.company.role!=='tutor',
       retail:retailModule(ctx.company),subscription:!ctx.demo&&ctx.company.role==='owner',clinical:Boolean(clinicalModule(ctx.company)&&ctx.company.crmv),review:Boolean(ctx.company.reviewer_id),demo:ctx.demo}
   }
   if (ctx.user) return {kind:ctx.user.superadmin?'admin':'account',root:ctx.base,first:ctx.user.name.trim().split(/\s+/)[0]}

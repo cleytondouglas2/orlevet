@@ -119,16 +119,19 @@ export function shell(ctx, title, content, assets) {
     : company?.role === 'tutor'
     ? `<div class="nav-group"><span class="group-label">MEU PORTAL</span>
         ${navItem('Meus animais','paw',root,ctx)}
+        ${navItem('Acompanhamentos e convites','activity',root+'/parceiro',ctx)}
         ${navItem('Solicitar atendimento','calendar',root+'/solicitacoes',ctx)}
         ${retail?navItem('Pedidos para retirada','cart',root+'/compras',ctx):''}</div>`
     : vetSpace
       ? `<div class="nav-group"><span class="group-label">CENTRAL VETERINÁRIA</span>
         ${navItem('Visão clínica','grid',vetRoot,ctx,section==='painel')}
+        ${navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
         ${veterinarySections.map(([key,label,symbol,url])=>navItem(label,symbol,root+url,ctx,section===key)).join('')}</div>`
     : company
       ? `<div class="nav-group"><span class="group-label">OPERAÇÃO</span>
         ${clinical?navItem('Central veterinária','activity',vetRoot,ctx):''}
         ${navItem('Central de operação','grid',root,ctx)}
+        ${navItem('Portal do Parceiro','spark',root+'/parceiro',ctx)}
         ${navItem('Agenda','calendar',root+'/agenda',ctx)}
         ${navItem('Solicitações de agenda','clock',root+'/solicitacoes',ctx)}
         ${navItem('Central de cuidados','activity',root+'/cuidados',ctx,serviceArea?false:undefined)}

@@ -171,7 +171,7 @@ export async function dashboard(ctx) {
       <p>Da chegada do pet ao reencontro com o tutor. Veja o que precisa de atenção na operação.</p>
       <div class="ops-hero-actions">${ctx.company.crmv?link('Abrir Central veterinária',root+'/veterinaria','activity','primary'):
         owner(ctx)&&clinicalModule(ctx.company)?link('Configurar acesso veterinário',root+'/equipe#acesso-veterinario','shield','primary'):''}
-      ${link('Central de cuidados',root+'/cuidados','paw')}${retail?link('Abrir PDV',root+'/pdv','cart'):''}</div></div>
+      ${link('Portal do Parceiro',root+'/parceiro','spark')}${link('Central de cuidados',root+'/cuidados','paw')}${retail?link('Abrir PDV',root+'/pdv','cart'):''}</div></div>
       <img src="/assets/operacao-veterinaria.webp" alt="" width="960" height="610" fetchpriority="high"><div class="ops-hero-shade" aria-hidden="true"></div></section>
     ${metrics(ctx,data)}
     <div class="ops-columns">${trendChart(ctx,series,financial)}${radar(ctx,data)}</div>

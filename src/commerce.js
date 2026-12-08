@@ -5,6 +5,7 @@ import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, 
 import { barcodeValue, productFiscalFields, productFiscalRegime, productProfile, saveProductProfile } from './product-fiscal.js'
 import { requireCash } from './cash-register.js'
 import { foldCatalogText } from './catalog-text.js'
+import { depletePartnerLots } from './partner-finance.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const datetime = date => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(date)
 const paths = { estoque:'Estoque', financeiro:'Financeiro' }
@@ -240,6 +241,7 @@ export async function commerceAction(ctx,path,errors,productId=null) {
     if (!(await run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',quantity,id,product.id,quantity)).changes) {
       conflict('Saldo insuficiente para registrar a venda.')
     }
+    await depletePartnerLots(db,id,product.id,quantity)
     const payment=select(form,'payment',payments)
     const sale=await insertId(db,'INSERT INTO sales(company_id,product_id,quantity,unit_price,payment,operation,created_at,cash_register_id) VALUES (?,?,?,?,?,?,?,?)',
       id,product.id,quantity,product.price,payment,operation,now,drawer.id)

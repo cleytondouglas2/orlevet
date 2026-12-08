@@ -6,6 +6,7 @@ import { activePdv, approved, lineTotal, money, startPdv, tenders } from './pdv.
 import { activeCash, requireCash } from './cash-register.js'
 import { enforceFiscalGoods, fiscalItemIssue } from './fiscal-items.js'
 import { productFiscalRegime } from './product-fiscal.js'
+import { depletePartnerLots } from './partner-finance.js'
 
 export { money } from './pdv.js'
 
@@ -303,6 +304,7 @@ export async function salesAction(ctx,path,key,errors) {
         if (item.item_type==='goods') {
           const changed=await run(db,'UPDATE products SET stock=stock-? WHERE company_id=? AND id=? AND stock>=?',item.quantity,id,item.product_id,item.quantity)
           if (!changed.changes) conflict('Saldo insuficiente para '+item.label+'.')
+          await depletePartnerLots(db,id,item.product_id,item.quantity)
         }
         const operation='carrinho:'+cart.id+':'+item.id
         const saleId=await insertId(db,`INSERT INTO sales(company_id,product_id,quantity,unit_price,payment,operation,created_at,cart_id,discount,cash_register_id)

@@ -154,7 +154,7 @@
       if (log.childElementCount>24) log.firstElementChild.remove()
       log.scrollTop=log.scrollHeight
     }
-    function respond(question,selected) {
+    async function respond(question,selected) {
       message(question,false)
       const normalized=question.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       const trick=!selected&&[
@@ -164,6 +164,25 @@
         [/\b(coc[ae]|cocar|coceira)\b/,'scratch','Peraí... essa orelha merece uma coçadinha.'],
         [/\b(rabinho|balanca|abana)\b/,'idle','Rabinho em serviço!']
       ].find(([pattern])=>pattern.test(normalized)&&normalized.split(/\s+/).length<=6)
+      if (!trick&&!selected&&context.copilot&&/resumo|hoje|atras|encaix|mostrar pix|mostr[ae] os pix|concili|vencim|rascunh|preparar mensage/.test(normalized)) {
+        try {
+          const response=await fetch(root+'/parceiro/tico?'+new URLSearchParams({q:question}))
+          if (!response.ok||response.redirected) throw new Error()
+          const live=await response.json()
+          message(live.text,true,live.url,live.label)
+          poseFrame('sit')
+          if (voice&&window.speechSynthesis&&window.SpeechSynthesisUtterance) {
+            stopAudio()
+            window.speechSynthesis.cancel()
+            const phrase=new SpeechSynthesisUtterance(live.text)
+            phrase.lang='pt-BR'
+            phrase.pitch=1.45
+            phrase.rate=.96
+            window.speechSynthesis.speak(phrase)
+          }
+          return
+        } catch { message('Au! A consulta da empresa não abriu agora.',true,root+'/parceiro','Abrir Portal do Parceiro');return }
+      }
       const match=selected||topics.find(item=>item.regex.test(normalized))
       const greeting=/\b(oi|ola|au|bom dia)\b/.test(normalized)
       const answer=trick?.[2]||match?.answer||(greeting?intro:'Inclinei a orelhinha aqui. Tente um dos assuntos abaixo que eu mostro o caminho.')
@@ -188,6 +207,7 @@
       launcher.setAttribute('aria-expanded','false')
       launcher.setAttribute('aria-label','Abrir conversa com Tico')
       stopAudio()
+      window.speechSynthesis?.cancel()
       poseFrame('idle')
       launcher.focus({preventScroll:true})
     }

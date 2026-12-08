@@ -241,8 +241,8 @@ export async function agenda(ctx, day, message='') {
     (list.length?dataTable(['Horário','Paciente','Serviço','Profissional','Status',''],list.map(a=>[
     `<strong>${e(billing?dateTime(a.starts_at):a.starts_at.slice(11))}</strong>`,
     company.crmv&&!billing&&isClinicalVisit(a.service)?`<a class="text-link" href="${root}/veterinaria/paciente/${a.pet_id}?consulta=${a.id}">${e(a.pet)}</a>`:e(a.pet),
-    e(a.service),e(a.professional),appointmentChip(a.status),
-    !allowsService(company,a.service)?chip('Serviço fora do plano','gray'):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
+    e(a.service),e(a.professional),a.partner_hold_until?chip('Reserva de encaixe','amber'):appointmentChip(a.status),
+    a.partner_hold_until?link('Ver convite',root+'/parceiro?aba=agenda','clock'):!allowsService(company,a.service)?chip('Serviço fora do plano','gray'):transitions[a.status].length?`<form class="inline" method="post" action="${root}/agenda/${a.id}">
     ${csrf(ctx)}<label class="sr-only" for="status-${a.id}">Novo status para ${e(a.pet)}</label>
     <select id="status-${a.id}" name="status" required><option value="">Alterar status</option>${transitions[a.status].map(s=>`<option>${e(s)}</option>`).join('')}</select><button class="icon-button" title="Salvar status" aria-label="Salvar status">${icon('check')}</button></form>`:(billingControl(ctx,root,a)||'—')
     ])):billing?empty('wallet','Nenhum atendimento para cobrar','Os atendimentos disponíveis para o caixa aparecem aqui.'):
@@ -270,8 +270,11 @@ export async function tutorPortal(ctx) {
   const appointments = await all(db,`SELECT x.*,p.name AS pet FROM appointments x
     JOIN pets p ON p.company_id=x.company_id AND p.id=x.pet_id
     JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
-    WHERE a.company_id=? AND a.user_id=? AND x.booked_client_id=a.client_id ORDER BY x.starts_at DESC LIMIT 30`,company.id,user.id)
+    WHERE a.company_id=? AND a.user_id=? AND x.booked_client_id=a.client_id AND x.partner_hold_until IS NULL
+    AND NOT EXISTS (SELECT 1 FROM partner_invitations i WHERE i.company_id=x.company_id AND i.appointment_id=x.id AND i.status<>'accepted')
+    ORDER BY x.starts_at DESC LIMIT 30`,company.id,user.id)
   return shell(ctx,'Meus animais',headline('Meus animais','Veja vacinas, pesagens e atualizações compartilhadas pela equipe.',link('Solicitar atendimento',root+'/solicitacoes','calendar','primary')) +
+    `<p class="notice">${link('Acompanhamentos e convites',root+'/parceiro','activity')}</p>`+
     (pets.length?`<div class="pet-cards">${pets.map(p=>`<article class="card section ext-portal-pet"><span class="tile lilac">${icon('paw')}</span><h2>${e(p.name)}</h2><p>${e(p.species)}${p.breed?' · '+e(p.breed):''}</p>
       <div class="ext-heading-actions">${link('Acompanhar meu pet',root+'/meus-animais/'+p.id,'arrow')}
       ${clinicalModule(company)?link('Receitas e termos',root+'/meus-animais/'+p.id+'/documentos','file'):''}</div></article>`).join('')}</div>`:card('Pacientes',empty('paw','Nenhum animal vinculado','Peça à equipe para vincular seu animal à sua conta.'))) +
