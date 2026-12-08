@@ -2,6 +2,7 @@ import { token } from './auth.js'
 import { all, audit, one } from './db.js'
 import { careKinds, careRoot, dateKey, displayDate, displayTime, getCase, nextSteps, patientCases, preventionQueue, stepName, workflows } from './care.js'
 import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
+import { vaccineLabelField, vaccinationScripts, vaccinationStyles } from './vaccine-presentation.js'
 
 export const extensionAssets={styles:['/assets/extension.css?v=1']}
 export const operationField=()=>`<input type="hidden" name="operation" value="${token()}">`
@@ -10,7 +11,7 @@ export const vaccineForm=(ctx,action)=>startForm(ctx,action,
   field('Vacina','name',{required:true,max:100})+field('Fabricante','manufacturer',{required:true,max:90})+
   field('Lote','batch',{required:true,max:50})+field('Validade do lote','expires_on',{type:'date',required:true})+
   field('Aplicada em','applied_on',{type:'date',required:true,value:dateKey()})+
-  field('Próximo reforço','due_on',{type:'date'})+button('Registrar aplicação','shield'))
+  field('Próximo reforço (dia, mês e ano)','due_on',{type:'date'})+vaccineLabelField()+button('Registrar aplicação','shield'))
 const saved=ctx=>flash(ctx.url.searchParams.has('salvo')?'Registro salvo.':'')
 const areaRoot=ctx=>careRoot(ctx)+'/cuidados'
 const formatWeight=grams=>new Intl.NumberFormat('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3}).format(grams/1000)+' kg'
@@ -152,5 +153,5 @@ export async function patientCarePage(ctx,petId,errors) {
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>
     <div class="ext-option"><span class="tile lilac">${icon('shield')}</span><span><strong>${doses.length} ${doses.length===1?'aplicação':'aplicações'}</strong><small>Carteira de vacinação</small></span></div></div>`+
     `<div class="ext-split"><div>${card('Carteira de vacinação',doseTable+(tutor?link('Carteira digital assinada',base+'/carteira','shield','primary'):''))}${card('Histórico de peso',weightTable)}${card('Linha do tempo de serviços',timeline)}${updates}</div>
-    <div>${weightForm}${registerVaccine}</div></div>`,extensionAssets)
+    <div>${weightForm}${registerVaccine}</div></div>`,registerVaccine?{styles:[...extensionAssets.styles,...vaccinationStyles],scripts:vaccinationScripts}:extensionAssets)
 }

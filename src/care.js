@@ -1,5 +1,6 @@
 import { all, audit, insertId, one, run, transaction } from './db.js'
 import { requireClinicalIdentity } from './auth.js'
+import { readVaccineLabel } from './vaccine-label.js'
 
 export const workflows = {
   grooming: { name:'Banho e tosa', icon:'paw', stages:['Recebido','Em banho','Secagem','Tosa','Finalização','Pronto para retirada','Entregue'] },
@@ -160,8 +161,9 @@ export async function careAction(ctx,action,id,errors) {
       const batch=value(form,'batch',50,true)
       if (await one(db,'SELECT id FROM preventive_doses WHERE company_id=? AND pet_id=? AND vaccine_key=? AND applied_on=? AND batch=?',
         company.id,pet.id,vaccineKey,applied,batch)) conflict('Já existe uma dose com a mesma vacina, data e lote.')
-      const saved=await insertId(db,`INSERT INTO preventive_doses(company_id,pet_id,client_id,author_id,crmv,name,vaccine_key,manufacturer,batch,expires_on,applied_on,due_on,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,user.id,company.crmv,name,vaccineKey,value(form,'manufacturer',90,true),batch,expiry,applied,due||null,now)
+      const photo=await readVaccineLabel(form,errors)
+      const saved=await insertId(db,`INSERT INTO preventive_doses(company_id,pet_id,client_id,author_id,crmv,name,vaccine_key,manufacturer,batch,expires_on,applied_on,due_on,created_at,label_image)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,user.id,company.crmv,name,vaccineKey,value(form,'manufacturer',90,true),batch,expiry,applied,due||null,now,photo)
       await audit(db,company.id,user.id,'Aplicação preventiva registrada',saved)
     }
     return root+'/cuidados/paciente/'+pet.id+'?salvo'

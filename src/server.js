@@ -26,7 +26,7 @@ import { hasCatalog, publicCatalog, storeAction, storePage } from './storefront.
 import { medicationCounts, veterinaryAction, veterinaryRoot, visitContext } from './veterinary.js'
 import { veterinaryAlerts, veterinaryPage, veterinaryPatientPage, veterinaryPlanPage } from './veterinary-pages.js'
 import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
-import { clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vetCardPath } from './vaccine-cards.js'
+import { attachVaccineLabel, clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vaccineLabelPhoto, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
 
@@ -47,6 +47,7 @@ const fixtureTypes = new Map([
   ['/assets/operacao-veterinaria.webp','image/webp'],
   ['/assets/extension.css','text/css; charset=utf-8'],
   ['/assets/veterinary.css','text/css; charset=utf-8'], ['/assets/veterinary.js','text/javascript; charset=utf-8'],
+  ['/assets/vaccination.css','text/css; charset=utf-8'], ['/assets/vaccine-label.js','text/javascript; charset=utf-8'],
   ['/assets/anamnesis.css','text/css; charset=utf-8'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
@@ -357,6 +358,7 @@ async function companyRoutes(ctx,path) {
     const tail=match[2]||''
     const base=veterinaryRoot(ctx)+'/paciente/'+pet
     const document=tail.match(/^carteira\/(\d+)\/(pdf|retirar)$/)
+    const label=tail.match(/^carteira\/rotulo\/(\d+)$/)
     const plan=tail.match(/^medicacao\/(\d+)(?:\/(suspender|dose\/(\d+)))?$/)
     const flag=tail.match(/^alerta\/(\d+)\/encerrar$/)
     if (method==='GET') {
@@ -370,9 +372,15 @@ async function companyRoutes(ctx,path) {
         const id=numeric(document[1])
         return serveVaccineCard(ctx,pet,id,errors)
       }
+      if (label) return serveVaccineLabel(ctx,pet,numeric(label[1]),errors)
       if (plan&&!plan[2]) return html(ctx,await veterinaryPlanPage(ctx,pet,numeric(plan[1]),errors))
     }
     if (method==='POST') {
+      if (label) {
+        const dose=numeric(label[1])
+        await attachVaccineLabel(ctx,pet,dose,errors)
+        return redirect(ctx,vetCardPath(ctx,pet)+'?foto-salva#dose-'+dose)
+      }
       if (tail==='carteira/vacina') {
         await careAction(ctx,'dose',pet,errors)
         return redirect(ctx,vetCardPath(ctx,pet)+'?vacina-registrada')
@@ -429,9 +437,10 @@ async function companyRoutes(ctx,path) {
   }
   if (role==='tutor') {
     if (!path && method==='GET') return html(ctx,await tutorPortal(ctx))
-    const animal=path.match(/^meus-animais\/(\d+)(?:\/(carteira)(?:\/(\d+)\/pdf)?)?$/)
+    const animal=path.match(/^meus-animais\/(\d+)(?:\/(carteira)(?:\/(\d+)\/pdf|\/rotulo\/(\d+))?)?$/)
     if (animal&&method==='GET') {
       const pet=numeric(animal[1])
+      if (animal[4]) return serveVaccineLabel(ctx,pet,numeric(animal[4]),errors)
       if (animal[3]) return serveVaccineCard(ctx,pet,numeric(animal[3]),errors)
       if (animal[2]) return html(ctx,await tutorVaccineCardPage(ctx,pet,errors))
       return html(ctx,await patientCarePage(ctx,pet,errors))
@@ -839,6 +848,10 @@ async function clinicalRoutes(ctx,match) {
 async function serveVaccineCard(ctx,pet,id,errors) {
   const file=await vaccineCardFile(ctx,pet,id,errors)
   return reply(ctx,200,file,'application/pdf',{'Content-Disposition':`attachment; filename="carteira-vacinacao-${id}.pdf"`})
+}
+
+async function serveVaccineLabel(ctx,pet,id,errors) {
+  return reply(ctx,200,await vaccineLabelPhoto(ctx,pet,id,errors),'image/jpeg')
 }
 
 export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,

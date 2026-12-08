@@ -56,9 +56,9 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 ## Carteira de vacinação assinada
 
 1. Em **Equipe e acessos → Acesso veterinário**, o administrador vincula o CPF do titular ao CRMV. O sistema grava uma prova criptográfica do vínculo.
-2. Na ficha do paciente, use o botão **Carteira de vacinação**. Se for a primeira dose, selecione **Registrar primeira aplicação**. Use **Gerar PDF sem assinatura** para conferir as aplicações vinculadas ao responsável atual. Essa prévia fica disponível para download na área clínica.
-3. Para entregar a via assinada, selecione **Assinar e liberar ao tutor**. Envie o e-CPF A1 pessoal com chave RSA e a cadeia intermediária em `.pfx` ou `.p12`, informe a senha e confirme a assinatura. A chave e a senha são usadas durante a assinatura e descartadas após a operação.
-4. O tutor acessa **Meus animais → Carteira digital assinada** e baixa o PDF pela conta vinculada ao paciente. A equipe autorizada pode retirar o documento do portal com justificativa e manter o registro de emissão.
+2. Na ficha do paciente, use o botão **Carteira de vacinação**. Em **Registrar aplicação**, informe o nome da vacina, fabricante, lote, validade e data do reforço. Anexe uma foto legível do rótulo ou da etiqueta da aplicação. Se a dose já estiver cadastrada, use **Anexar foto do rótulo** no próprio bloco.
+3. Use **Gerar PDF sem assinatura** para conferir os blocos de cada aplicação. Para entregar a via assinada, selecione **Assinar e liberar ao tutor**. Envie o e-CPF A1 pessoal com chave RSA e a cadeia intermediária em `.pfx` ou `.p12`, informe a senha e confirme a assinatura. A chave e a senha são usadas durante a assinatura e descartadas após a operação.
+4. O tutor acessa **Meus animais → Carteira digital assinada** para conferir as aplicações, ampliar os rótulos e baixar a via assinada. Após registrar uma dose ou trocar a foto, emita outra via para incorporar a mudança ao PDF. A equipe autorizada pode retirar um PDF do portal com justificativa.
 
 O PDF pode ser conferido em um leitor compatível ou no VALIDAR do ITI. A emissão verifica a cadeia ICP-Brasil e a validade temporal do certificado. A consulta de revogação em tempo real e o carimbo de tempo de autoridade ainda estão pendentes. [Raízes da ICP-Brasil](https://www.gov.br/iti/pt-br/assuntos/repositorio/repositorio-ac-raiz) · [VALIDAR](https://validar.iti.gov.br/)
 

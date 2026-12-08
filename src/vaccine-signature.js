@@ -7,6 +7,7 @@ import { P12Signer } from '@signpdf/signer-p12'
 import { pdflibAddPlaceholder } from '@signpdf/placeholder-pdf-lib'
 import { verifyPassword } from './auth.js'
 import { displayDate, displayTime } from './care.js'
+import { vaccineDate } from './vaccine-presentation.js'
 
 const roots=readFileSync(new URL('./trust/icp-brasil-root.pem',import.meta.url),'utf8')
   .match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g).map(pem=>forge.pki.certificateFromPem(pem))
@@ -97,9 +98,12 @@ export async function inspectA1(buffer,password,cpfProof,now,trust=roots) {
   return holder
 }
 
-const ink=rgb(.14,.10,.24)
-const paper=rgb(.96,.94,.99)
-const deep=rgb(.21,.13,.34)
+const ink=rgb(.10,.18,.22)
+const muted=rgb(.30,.38,.42)
+const deep=rgb(.08,.21,.23)
+const mint=rgb(.89,.97,.94)
+const border=rgb(.83,.89,.88)
+const white=rgb(1,1,1)
 
 async function vaccinationDocument({pet,company,vaccines,holder,crmv,now}) {
   const pdf=await PDFDocument.create()
@@ -109,50 +113,74 @@ async function vaccinationDocument({pet,company,vaccines,holder,crmv,now}) {
   pdf.setTitle(holder?'Carteira de vacinação digital':'Carteira de vacinação digital — prévia sem assinatura')
   pdf.setAuthor(holder||company.name)
   pdf.setCreationDate(new Date(now))
-  let page,y
-  function line(text,{size=10,font=regular,color=ink,x=45,max=505,leading=14}={}) {
+  let page,top
+  function wrap(text,font,size,max) {
     const cleaned=Array.from(String(text??'').replace(/\s+/g,' '),char=>{
       try { font.encodeText(char); return char } catch { return '?' }
     }).join('')
+    const parts=[]
     let chunk=''
     for (const char of cleaned) {
       if (font.widthOfTextAtSize(chunk+char,size)>max) {
-        page.drawText(chunk,{x,y,size,font,color})
+        parts.push(chunk)
         chunk=''
-        y-=leading
       }
       chunk+=char
     }
-    if (chunk) page.drawText(chunk,{x,y,size,font,color})
-    y-=leading
+    if (chunk) parts.push(chunk)
+    return parts
+  }
+  function lines(parts,{x,y,size,font=regular,color=ink,leading=14}) {
+    for (const text of parts) {
+      page.drawText(text,{x,y,size,font,color})
+      y-=leading
+    }
+    return y
+  }
+  function text(value,{x=43,y,size=10,font=regular,color=ink,max=502,leading=14}) {
+    return lines(wrap(value,font,size,max),{x,y,size,font,color,leading})
   }
   function pageStart() {
     page=pdf.addPage(PageSizes.A4)
-    page.drawRectangle({x:0,y:715,width:page.getWidth(),height:127,color:deep})
-    y=795
-    line('Carteira de vacinação digital',{size:25,font:bold,color:rgb(1,1,1),leading:35})
-    line(company.name,{size:13,font:bold,color:rgb(1,1,1),leading:23})
-    line(holder?'Documento '+issue+'  |  Emitido em '+displayTime(now):'PRÉVIA SEM ASSINATURA  |  Gerada em '+displayTime(now),{size:10,font:bold,color:rgb(1,1,1)})
-    y=687
-    line(pet.name+' · '+pet.species+(pet.breed?' · '+pet.breed:''),{size:17,font:bold,leading:24})
-    if (pet.birth_date) line('Nascimento: '+displayDate(pet.birth_date))
-    line('Responsável autorizado: '+pet.tutor)
-    line(holder?'Assinante: '+holder+' · CRMV '+crmv:'Prévia clínica para conferência',{font:bold})
-    y-=16
+    page.drawRectangle({x:0,y:732,width:page.getWidth(),height:110,color:deep})
+    text('Carteira de vacinação digital',{y:788,size:25,font:bold,color:white})
+    text(company.name,{y:762,size:13,font:bold,color:mint})
+    let y=text(pet.name+' · '+pet.species+(pet.breed?' · '+pet.breed:''),{y:703,size:16,font:bold,leading:20})
+    if (pet.birth_date) y=text('Nascimento: '+displayDate(pet.birth_date),{y})
+    y=text('Responsável autorizado: '+pet.tutor,{y})
+    y=text(holder?'Assinado digitalmente por '+holder+' · CRMV '+crmv:'PRÉVIA SEM ASSINATURA · Conferência das aplicações',
+      {y:y-4,font:bold,color:deep})
+    top=y-8
+    page.drawLine({start:{x:43,y:56},end:{x:552,y:56},thickness:1,color:border})
+    text(holder?'Documento '+issue+' · '+displayTime(now)+' · Página '+pdf.getPageCount():
+      'Prévia sem assinatura · '+displayTime(now)+' · Página '+pdf.getPageCount(),{y:40,size:9,font:bold})
+    text(holder?'Verifique a assinatura digital em um leitor de PDF ou no serviço VALIDAR do ITI.':
+      'A via assinada é disponibilizada pelo veterinário no portal do tutor.',{y:26,size:8.5,color:muted})
   }
   pageStart()
   for (const d of vaccines) {
-    if (y<170) pageStart()
-    page.drawRectangle({x:38,y:y-9,width:519,height:24,color:paper})
-    line(d.name,{size:13,font:bold,leading:24})
-    line('Aplicada em '+displayDate(d.applied_on)+'  |  Reforço informado: '+displayDate(d.due_on))
-    line('Fabricante: '+d.manufacturer+'  |  Lote: '+d.batch+'  |  Validade: '+displayDate(d.expires_on))
-    line('CRMV registrado na aplicação: '+d.crmv)
-    y-=13
+    const title=wrap(d.name,bold,14,354)
+    const details=['Fabricante: '+d.manufacturer,'Aplicada em '+displayDate(d.applied_on)+' · Validade da vacina '+displayDate(d.expires_on),
+      'Lote: '+d.batch,'CRMV da aplicação: '+d.crmv].flatMap(value=>wrap(value,regular,10,354))
+    const height=Math.max(137,63+title.length*17+details.length*13)
+    if (top-height<70) pageStart()
+    const bottom=top-height
+    page.drawRectangle({x:43,y:bottom,width:509,height,borderColor:border,borderWidth:1,color:white})
+    page.drawRectangle({x:55,y:top-100,width:111,height:85,color:mint})
+    if (d.label_image) {
+      const image=await pdf.embedJpg(Uint8Array.from(d.label_image))
+      const {width,height}=image.scaleToFit(103,77)
+      page.drawImage(image,{x:55+(111-width)/2,y:top-100+(85-height)/2,width,height})
+    } else {
+      text('Sem foto do rótulo',{x:70,y:top-60,size:9,color:muted,max:95})
+    }
+    const y=lines(title,{x:180,y:top-25,size:14,font:bold,leading:17})
+    lines(details,{x:180,y:y-3,size:10,leading:13})
+    page.drawRectangle({x:55,y:bottom+10,width:485,height:26,color:mint})
+    const label=d.due_on&&d.latest===0?'Data de reforço registrada':'Próximo reforço'
+    text(label+' · '+vaccineDate(d.due_on),{x:65,y:bottom+19,size:10,font:bold,max:462})
+    top=bottom-11
   }
-  if (y<90) pageStart()
-  line(holder?'Verifique a assinatura digital em um leitor de PDF ou no serviço VALIDAR do ITI.':
-    'A via assinada é disponibilizada pelo veterinário no portal do tutor.',{font:bold,size:9})
   return pdf
 }
 

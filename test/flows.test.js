@@ -12,7 +12,8 @@ import { all, one, openDatabase, openPostgres, run, insertId } from '../src/db.j
 import { hashPassword, issueClaim } from '../src/auth.js'
 import { seedDemo } from '../src/seed.js'
 import forge from 'node-forge'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName } from 'pdf-lib'
+import sharp from 'sharp'
 import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
 import { dateKey } from '../src/care.js'
 
@@ -1044,8 +1045,28 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   const signingPage=await get(path,vet)
   assert.equal(signingPage.status,200)
   assert.match(signingPage.text,/data-vaccine-certificate/)
-  const dose={name:'Reforço clínico',manufacturer:'Clínica fictícia',batch:'V3',applied_on:'2025-12-13',expires_on:'2028-12-13',due_on:'2027-12-13'}
+  const label=await sharp({create:{width:160,height:95,channels:3,background:'#375780'}}).jpeg().toBuffer()
+  const dose={name:'V10 fictícia',manufacturer:'Clínica fictícia',batch:'V3',applied_on:'2025-12-13',expires_on:'2028-12-13',due_on:'2027-12-13',label_photo:label.toString('base64')}
+  assert.equal((await act(path+'/vacina',{...dose,label_photo:Buffer.from('dados que não são foto').toString('base64')},vet,path)).status,400)
   assert.equal((await act(path+'/vacina',dose,vet,path)).response.headers.get('location'),path+'?vacina-registrada')
+  const v10=await one(db,"SELECT id FROM preventive_doses WHERE company_id=? AND pet_id=? AND batch='V3'",company,carePet)
+  const wallet=await get(path,vet)
+  assert.match(wallet.text,/class="vax-dose"/)
+  assert.match(wallet.text,/13 de dezembro de 2027/)
+  assert.match(wallet.text,/Foto do rótulo da vacina V10 fictícia/)
+  assert.match(wallet.text,/Validade da vacina/)
+  const clinicalPhoto=path+'/rotulo/'+v10.id
+  const portalPhoto=portal+'/rotulo/'+v10.id
+  assert.equal((await get(clinicalPhoto,vet)).response.headers.get('content-type'),'image/jpeg')
+  assert.equal((await get(clinicalPhoto,staffSession)).status,403)
+  assert.equal((await get(portalPhoto)).status,303)
+  assert.equal((await get(portalPhoto,tutorSession)).response.headers.get('cache-control'),'no-store')
+  assert.equal((await get(a+'/meus-animais/'+petId+'/carteira/rotulo/'+v10.id,tutorSession)).status,404)
+  const older=await one(db,'SELECT id FROM preventive_doses WHERE company_id=? AND pet_id=? AND label_image IS NULL ORDER BY id LIMIT 1',company,carePet)
+  const olderPhoto=path+'/rotulo/'+older.id
+  assert.equal((await get(olderPhoto,vet)).status,404)
+  assert.equal((await act(olderPhoto,{label_photo:dose.label_photo},vet,path)).status,303)
+  assert.equal((await get(olderPhoto,vet)).status,200)
   const proof=(await one(db,'SELECT certificate_cpf_proof FROM veterinarians WHERE company_id=? AND user_id=?',company,clinician)).certificate_cpf_proof
   await assert.rejects(inspectA1(Buffer.from(signatureFixture.base64,'base64'),password,proof,Date.now()),/cadeia do certificado/i)
   assert.equal((await act(path+'/assinar',{...pfx,certificate_password:'Senha incorreta'},vet,path)).status,400)
@@ -1055,7 +1076,12 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   assert.equal(issue.entry_count,3)
   assert.equal(issue.certificate_holder,'Joana Veterinária Teste')
   verifyPdf(Buffer.from(issue.pdf),signatureFixture.root)
-  assert.match((await get(portal,tutorSession)).text,/Baixar PDF assinado/)
+  const pdfWithPhotos=await PDFDocument.load(issue.pdf)
+  assert.equal(pdfWithPhotos.context.enumerateIndirectObjects().filter(([,object])=>object.dict?.get(PDFName.of('Subtype'))?.toString()==='/Image').length,2)
+  const signaturePortal=(await get(portal,tutorSession)).text
+  assert.match(signaturePortal,/Baixar PDF assinado/)
+  assert.match(signaturePortal,/Última carteira assinada digitalmente/)
+  assert.match(signaturePortal,/Foto do rótulo da vacina V10 fictícia/)
   const pdf=portal+'/'+issue.id+'/pdf'
   assert.equal((await get(pdf,tutorSession)).response.headers.get('content-type'),'application/pdf')
   assert.equal((await get(pdf)).status,303)

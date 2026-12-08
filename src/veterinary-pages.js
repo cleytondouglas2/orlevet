@@ -6,6 +6,7 @@ import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, fie
 
 import { veterinaryAgenda, veterinaryToday, veterinaryVisitTimeline } from './veterinary-agenda.js'
 import { clinicalAnamnesis } from './anamnesis.js'
+import { vaccineBlocks, vaccineDoses, vaccinationStyles } from './vaccine-presentation.js'
 
 const assets=extensionAssets
 const options=Object.entries
@@ -256,14 +257,9 @@ function plansPanel(ctx,pet,context,plans) {
 }
 
 async function patientVaccines(ctx,pet) {
-  const vaccines=await all(ctx.db,`SELECT v.*,CASE WHEN EXISTS (SELECT 1 FROM preventive_doses newer WHERE newer.company_id=v.company_id AND newer.pet_id=v.pet_id AND newer.vaccine_key=v.vaccine_key
-    AND (newer.applied_on>v.applied_on OR (newer.applied_on=v.applied_on AND newer.id>v.id))) THEN 0 ELSE 1 END AS latest
-    FROM preventive_doses v WHERE v.company_id=? AND v.pet_id=? ORDER BY v.applied_on DESC,v.id DESC LIMIT 60`,ctx.company.id,pet.id)
+  const vaccines=await vaccineDoses(ctx,pet)
   const path=patientLink(ctx,pet.id)+'/carteira'
-  const list=vaccines.length?dataTable(['Vacina','Aplicada em','Lote e fabricante','Validade','Reforço'],vaccines.map(v=>[
-    e(v.name),displayDate(v.applied_on),`${e(v.batch)}<small>${e(v.manufacturer)}</small>`,displayDate(v.expires_on),
-    v.due_on&&v.latest?chip(displayDate(v.due_on),v.due_on<dateKey()?'rose':'blue'):'—'
-  ])):empty('shield','Sem vacinas registradas','Registre uma aplicação para montar a carteira e acompanhar os reforços.')
+  const list=vaccineBlocks(vaccines,{photoPath:id=>path+'/rotulo/'+id})
   return card('Carteira de vacinação digital',`<div class="vet-actions vet-card-actions">${link('Abrir carteira digital',path,'shield','primary')}
     ${link('Registrar aplicação',path+'?registrar#registrar-vacina','plus')}</div>`+list)
 }
@@ -340,7 +336,7 @@ export async function veterinaryPatientPage(ctx,id,errors) {
       ${link('Carteira de vacinação',base+'/carteira','shield','primary')}
       ${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+id+contextSearch(context),'file')}</div></header>
     ${nav}${nowMessage(ctx)}<section class="vet-patient-panel" id="${tab}" aria-label="${patientTabs.find(([key])=>key===tab)[1]}">${content}</section></div>`,
-    {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:assets.styles,
+    {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:tab==='vacinas'?[...assets.styles,...vaccinationStyles]:assets.styles,
       clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
 }
 
