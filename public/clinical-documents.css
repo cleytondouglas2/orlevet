@@ -87,3 +87,136 @@
   .docs-chevron { grid-column: 3; grid-row: 1 / span 2 }
   body:has(.docs-main) > .tico-shell { position: relative; inset: auto; width: max-content; margin: .45rem .8rem .8rem auto }
 }
+
+.docs-main {
+  --docs-accent: #6740bb;
+  --docs-soft: color-mix(in srgb,var(--docs-accent) 9%,var(--surface));
+  --docs-line: color-mix(in srgb,var(--docs-accent) 24%,var(--line));
+  --docs-ink: var(--ink);
+}
+.docs-theme-pink { --docs-accent: #a53c65 }
+.docs-theme-teal { --docs-accent: #126d60 }
+[data-theme="dark"] .docs-main { --docs-accent: #c1a8fb }
+[data-theme="dark"] .docs-theme-pink { --docs-accent: #ffa9c8 }
+[data-theme="dark"] .docs-theme-teal { --docs-accent: #87dfcf }
+
+.docs-hero {
+  padding: clamp(1.15rem,3.5vw,2.45rem);
+  border: 1px solid var(--docs-line);
+  border-top: 4px solid var(--docs-accent);
+  background: radial-gradient(ellipse at 100% 0%,var(--docs-soft),transparent 67%),var(--surface);
+  color: var(--docs-ink);
+  box-shadow: 0 .35rem 1.6rem color-mix(in srgb,var(--docs-accent) 8%,transparent);
+}
+.docs-hero h1 { margin: .7rem 0 .4rem; line-height: 1.09 }
+.docs-hero p,.docs-patient div span { color: var(--muted) }
+.docs-hero .button.secondary { color: var(--docs-ink); background: var(--surface); border-color: var(--docs-line) }
+.docs-patient .docs-avatar {
+  width: clamp(2.65rem,4.5vw,3.3rem);
+  height: clamp(2.65rem,4.5vw,3.3rem);
+  border: 1px solid var(--docs-line);
+  background: var(--docs-soft);
+  color: var(--docs-accent);
+}
+.docs-type { padding: .85rem; transition: border-color .15s,background .15s }
+.docs-type small { font-size: .82rem }
+.docs-compose { grid-template-columns: minmax(0, 1fr) minmax(15rem, .41fr) }
+.docs-compose > :only-child { grid-column: 1/-1 }
+.docs-editor-wrap {
+  display: grid;
+  align-content: start;
+  gap: .85rem;
+  min-width: 0;
+}
+.docs-compose > :only-child.docs-editor-wrap { width: min(100%,64rem) }
+.docs-form-guide, .docs-editor-panel, .docs-save-bar {
+  border: 1px solid var(--line);
+  border-radius: .95rem;
+  background: var(--surface);
+  padding: clamp(.8rem,2.3vw,1.3rem);
+}
+.docs-form-guide { display: grid; gap: .65rem }
+.docs-jump { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
+.docs-jump a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  border-radius: .62rem;
+  padding: .42rem .62rem;
+  background: var(--docs-soft);
+  color: var(--docs-accent);
+  font-weight: 700;
+  font-size: .82rem;
+}
+.docs-jump a:hover { outline: 1px solid var(--docs-accent) }
+.docs-jump svg { width: .95rem; height: .95rem; flex: none }
+.docs-progress {
+  display: grid;
+  grid-template-columns: minmax(4rem,1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  padding-top: .6rem;
+  border-top: 1px solid var(--line);
+}
+.docs-progress progress {
+  width: 100%;
+  height: .65rem;
+  accent-color: var(--docs-accent);
+}
+.docs-progress span { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums }
+.docs-editor { display: grid; gap: .85rem; margin: 0 }
+.docs-editor-panel {
+  display: grid;
+  gap: .85rem;
+  scroll-margin-top: calc(var(--app-topbar-height,60px) + 1rem);
+  min-width: 0;
+}
+.docs-editor-panel:target { border-color: var(--docs-accent) }
+.docs-main :is(.docs-editor-panel,.docs-document-view,.docs-document-status,.docs-sign) > h2 {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-size: clamp(1rem,2.55vw,1.22rem);
+  margin: 0 0 .2rem;
+}
+.docs-main :is(.docs-editor-panel,.docs-document-view,.docs-document-status,.docs-sign) > h2 .docs-symbol {
+  width: 2.15rem;
+  height: 2.15rem;
+  color: var(--docs-accent);
+  background: var(--docs-soft);
+}
+.docs-editor-panel .field > span,.docs-response .field > span,.docs-sign .field > span { font-size: .88rem }
+.docs-editor :is(input,textarea), .docs-sign :is(input,textarea), .docs-response :is(input,textarea,select) {
+  min-height: 2.65rem;
+  padding: .62rem .78rem;
+  background: color-mix(in srgb,var(--surface) 50%,var(--background));
+  border-radius: .63rem;
+}
+.docs-editor textarea, .docs-response textarea { min-height: 6rem; line-height: 1.55 }
+.docs-editor #texto-termo textarea { min-height: 8.2rem }
+.docs-rx-item { background: var(--docs-soft); border-color: var(--docs-line); padding: .85rem }
+.docs-rx-item legend { color: var(--docs-accent); padding: .15rem .48rem; background: var(--surface); border-radius: .38rem }
+.docs-editor .docs-help { margin: 0 }
+.docs-save-bar { justify-content: flex-end }
+.docs-document-view dl > div {
+  border-left: 3px solid var(--docs-accent);
+  background: var(--docs-soft);
+  padding: .9rem 1rem;
+}
+.docs-document-view dd { line-height: 1.55 }
+.docs-side > section { scroll-margin-top: calc(var(--app-topbar-height,60px) + 1rem) }
+.docs-main .docs-response { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem }
+.docs-main .docs-response p { color: var(--muted); margin: 0 }
+.docs-document-status > .chip { margin-top: .4rem }
+@media(max-width: 920px) {
+  .docs-compose { grid-template-columns: minmax(0,1fr) }
+}
+@media(max-width: 440px) {
+  .docs-progress { grid-template-columns: minmax(0,1fr); gap: .35rem }
+  .docs-save-bar { justify-content: flex-start }
+  .docs-save-bar .primary { width: 100%; justify-content: center }
+  .docs-editor :is(input,textarea),.docs-response :is(input,select,textarea) { font-size: 16px }
+}
+@media(prefers-reduced-motion:reduce) {
+  .docs-type { transition: none }
+}

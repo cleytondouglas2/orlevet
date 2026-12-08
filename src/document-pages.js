@@ -7,7 +7,7 @@ import { documentList, documentsPath, openClinicalDocument, queueFilters, tutorD
 import { clinicalPet } from './veterinary.js'
 import { button, chip, csrf, e, empty, field, flash, icon, link, shell } from './view.js'
 
-const assets={styles:['/assets/clinical-documents.css'],scripts:['/assets/clinical-documents.js']}
+const assets={styles:['/assets/clinical-documents.css?v=2'],scripts:['/assets/clinical-documents.js?v=2']}
 const clinicalAssets={...assets,clinicalSection:'documentos'}
 const template=kind=>documentTemplates[kind]
 const reference=row=>'Documento '+row.id
@@ -34,7 +34,8 @@ const statusOf=row=>{
   if (row.current_client&&row.current_client!==row.client_id) return chip('Responsável anterior','gray')
   return chip('Aguardando resposta','amber')
 }
-const content=(ctx,title,body,isTutor=false)=>shell(ctx,title,`<div class="docs-main">${body}</div>`,isTutor?assets:clinicalAssets)
+const content=(ctx,title,body,{tutor=false,kind}={})=>shell(ctx,title,
+  `<div class="docs-main${kind?' docs-theme-'+template(kind).tone:''}">${body}</div>`,tutor?assets:clinicalAssets)
 function hero(title,subtitle,actions,identity='') {
   return `<header class="docs-hero"><div>${identity}<h1>${e(title)}</h1><p>${e(subtitle)}</p></div>
     ${actions?`<div class="docs-actions">${actions}</div>`:''}</header>`
@@ -65,10 +66,9 @@ export async function clinicDocuments(ctx,petId,errors) {
   const filter=Object.hasOwn(queueFilters,ctx.url.searchParams.get('estado'))?ctx.url.searchParams.get('estado'):'todos'
   const root=documentsPath(ctx,petId)
   const pet=petId?await clinicalPet(ctx,petId,errors):null
-  const rows=await documentList(ctx,petId,{filter,search})
-  const matches=pet?[]:await all(ctx.db,`SELECT p.id,p.name,p.species,p.photo IS NOT NULL AS has_photo,c.name AS tutor FROM pets p
+  const [rows,matches]=await Promise.all([documentList(ctx,petId,{filter,search}),pet?[]:all(ctx.db,`SELECT p.id,p.name,p.species,p.photo IS NOT NULL AS has_photo,c.name AS tutor FROM pets p
     JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id WHERE p.company_id=?
-    AND (LOWER(p.name) LIKE LOWER(?) OR LOWER(c.name) LIKE LOWER(?)) ORDER BY p.name,p.id LIMIT 8`,ctx.company.id,'%'+search+'%','%'+search+'%')
+    AND (LOWER(p.name) LIKE LOWER(?) OR LOWER(c.name) LIKE LOWER(?)) ORDER BY p.name,p.id LIMIT 8`,ctx.company.id,'%'+search+'%','%'+search+'%')])
   const searchForms=pet?'':`<section class="docs-section"><h2>Encontre o paciente</h2>
     <form class="docs-search" method="get" action="${root}">${field('Nome do pet ou tutor','q',{type:'search',value:search,max:90})}
     ${filter==='todos'?'':`<input type="hidden" name="estado" value="${filter}">`}
@@ -86,24 +86,51 @@ export async function clinicDocuments(ctx,petId,errors) {
     (pet?`<section class="docs-section"><h2>Novo documento</h2>${typeCards(root)}</section>`:'')+recent)
 }
 
+const formSections={
+  receita:[['dados-receita','Responsável','users'],['medicamentos','Medicamentos','file'],['orientacoes','Orientações','activity']],
+  termo:[['texto-termo','Texto do termo','file'],['procedimento','Procedimento','activity'],['riscos-cuidados','Riscos e cuidados','shield']]
+}
+
+function sectionHeading(title,symbol) {
+  return `<h2><span class="docs-symbol">${icon(symbol)}</span>${e(title)}</h2>`
+}
+
+function editorSection([id,title,symbol],body) {
+  return `<section class="docs-editor-panel" id="${id}">${sectionHeading(title,symbol)}${body}</section>`
+}
+
+function formGuide(sections) {
+  return `<div class="docs-form-guide">
+    <nav class="docs-jump" aria-label="Seções do formulário">${sections.map(([id,label,symbol])=>
+      `<a href="#${id}">${icon(symbol)}${label}</a>`).join('')}</nav>
+    <div class="docs-progress" data-doc-progress hidden>
+      <progress aria-label="Preenchimento dos campos obrigatórios" value="0" max="1"></progress>
+      <span role="status" data-doc-progress-label></span>
+    </div>
+  </div>`
+}
+
 function doseFields(values,index,removable=false) {
   return `<fieldset data-rx-item class="docs-rx-item"><legend data-rx-number>Medicamento ${index+1}</legend>
     <div class="docs-form-grid">${prescriptionFields.map(([key,label,max])=>field(label,key,{max,value:values?.[key],required:true})).join('')}</div>
     <button type="button" class="button secondary" data-rx-remove${removable?'':' hidden'}>${icon('trash')} Remover medicamento</button></fieldset>`
 }
 
-function contentFields(kind,values) {
+function contentFields(kind,values,sections) {
   if (kind==='receita') {
     const items=values.items?.length?values.items:[{}]
-    return `${field('Endereço do responsável','address',{value:values.address,required:true,max:350,autocomplete:'off'})}
-      <div class="docs-medicines" data-rx-items data-rx-max="${maxPrescriptionItems}">${items.map((item,i)=>doseFields(item,i)).join('')}</div>
+    return editorSection(sections[0],field('Endereço do responsável','address',{value:values.address,required:true,max:350,autocomplete:'off'}))+
+      editorSection(sections[1],`<div class="docs-medicines" data-rx-items data-rx-max="${maxPrescriptionItems}">${items.map((item,i)=>doseFields(item,i)).join('')}</div>
       <template data-rx-template>${doseFields({},0,true)}</template>
-      <div><button type="button" class="button secondary" data-rx-add hidden>${icon('plus')} Adicionar medicamento</button></div>
-      ${field('Orientações complementares','instructions',{value:values.instructions,max:2400,multiline:true})}
-      <p class="docs-help">Este modelo atende receitas comuns. Medicamentos sujeitos a controle especial exigem o receituário próprio.</p>`
+      <div><button type="button" class="button secondary" data-rx-add hidden>${icon('plus')} Adicionar medicamento</button></div>`)+
+      editorSection(sections[2],field('Orientações complementares','instructions',{value:values.instructions,max:2400,multiline:true})+
+        '<p class="docs-help">Para medicamentos sujeitos a controle especial, use o receituário próprio.</p>')
   }
-  return `${field('Texto do termo','statement',{max:2000,value:values.statement??template(kind).text,multiline:true,required:true})}
-  ${termFields.map(([key,label,max])=>field(label,key,{max,value:values[key],multiline:true,required:true})).join('')}`
+  const render=([key,label,max])=>field(label,key,{max,value:values[key],multiline:true,required:true})
+  return editorSection(sections[0],field('Texto apresentado ao responsável','statement',
+    {max:2000,value:values.statement??template(kind).text,multiline:true,required:true}))+
+    editorSection(sections[1],render(termFields[0]))+
+    editorSection(sections[2],termFields.slice(1).map(render).join(''))
 }
 function formValues(form,kind) {
   if (kind!=='receita') return Object.fromEntries(['statement',...termFields.map(([key])=>key)].map(key=>[key,form.get(key)]))
@@ -119,7 +146,7 @@ function documentSummary(row) {
         `<span class="docs-prescription-info">${e(label)} · ${e(item[key])}</span>`).join('')}</dd></div>`),
       row.payload.instructions?`<div><dt>Orientações</dt><dd>${e(row.payload.instructions)}</dd></div>`:'']:
     [['statement','Informação ao responsável'],...termFields].map(([key,label])=>`<div><dt>${label}</dt><dd>${e(row.payload[key])}</dd></div>`)
-  return `<section class="docs-section docs-document-view"><h2>Conteúdo do documento</h2>
+  return `<section class="docs-section docs-document-view">${sectionHeading('Conteúdo do documento','file')}
     ${identity?`<p>${e(identity.company.name)} · ${e(identity.pet.name)} · ${e(identity.pet.tutor)}</p>`:''}
     <dl>${fields.join('')}</dl></section>`
 }
@@ -133,17 +160,21 @@ export async function documentEditor(ctx,petId,id,kind,errors,{form,message}={})
   const path=id?root+'/'+id:root+'/novo'
   const editable=!document||document.status==='draft'&&document.author_id===ctx.user.id
   const values=form?formValues(form,kind):document?.payload||{}
-  const credential=editable&&document?await one(ctx.db,`SELECT certificate_cpf_proof IS NOT NULL AS ready FROM veterinarians
-    WHERE company_id=? AND user_id=? AND enabled=1`,ctx.company.id,ctx.user.id):null
-  const account=kind!=='receita'&&document?await one(ctx.db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',ctx.company.id,document.client_id):null
+  const [credential,account]=await Promise.all([
+    editable&&document?one(ctx.db,`SELECT certificate_cpf_proof IS NOT NULL AS ready FROM veterinarians
+      WHERE company_id=? AND user_id=? AND enabled=1`,ctx.company.id,ctx.user.id):null,
+    editable&&kind!=='receita'&&document?one(ctx.db,'SELECT 1 FROM client_accounts WHERE company_id=? AND client_id=?',ctx.company.id,document.client_id):null
+  ])
+  const sections=formSections[kind==='receita'?'receita':'termo']
   const revision=document?`<input type="hidden" name="revision" value="${document.revision}">`:''
   const action=link('Documentos do paciente',root,'chevron')+(document?.status==='issued'?pdfLink('Abrir e imprimir PDF',path+'/pdf',true):
     document?.status==='draft'?pdfLink('Prévia do PDF',path+'/previa.pdf'):'')
-  const about=editable?`<section class="docs-section"><h2>${id?'Editar rascunho':'Preencher documento'}</h2>
-    <form class="stack docs-editor" method="post" action="${path}">${csrf(ctx)}${revision}${!document?operationField():''}
+  const about=editable?`<section class="docs-editor-wrap" aria-label="${id?'Editar rascunho':'Preencher documento'}">
+    ${formGuide(sections)}
+    <form class="docs-editor" method="post" action="${path}">${csrf(ctx)}${revision}${!document?operationField():''}
       <input type="hidden" name="kind" value="${kind}">
-      ${contentFields(kind,values)}
-      <div class="docs-actions">${button('Salvar rascunho','check')}${link('Voltar sem salvar',root,'x')}</div></form></section>`:
+      ${contentFields(kind,values,sections)}
+      <div class="docs-save-bar docs-actions">${button('Salvar rascunho','check')}${link('Voltar sem salvar',root,'x')}</div></form></section>`:
     documentSummary(document)
   const sign=credential?.ready?`<form method="post" class="stack" action="${path}/assinar">${csrf(ctx)}${revision}
     <label class="field"><span>Certificado pessoal A1 e-CPF (PFX ou P12)</span>
@@ -154,7 +185,7 @@ export async function documentEditor(ctx,petId,id,kind,errors,{form,message}={})
     <button type="submit" class="button primary" data-vaccine-sign disabled>${icon('shield')} Assinar PDF e liberar</button></form>`:
     '<p>Vincule o CPF do titular do e-CPF em Equipe e acessos antes de emitir o documento.</p>'
   const side=document?`<aside class="docs-side">
-    <section class="docs-section"><h2>Situação</h2>${statusOf(document)}
+    <section class="docs-section docs-document-status">${sectionHeading('Situação','clock')}${statusOf(document)}
       <p>${e(document.holder||document.author)}${document.crmv?' · CRMV '+e(document.crmv):''}</p>
       ${document.issued_at?`<p>${e(displayTime(document.issued_at))}</p>`:''}
       ${document.decision?`<p>${e(document.decision_name)} · ${e(displayTime(document.decided_at))}</p>
@@ -162,7 +193,7 @@ export async function documentEditor(ctx,petId,id,kind,errors,{form,message}={})
         ${pdfLink('Comprovante da decisão',path+'/comprovante.pdf')}`:''}
       ${document.void_reason?`<p class="docs-note">${e(document.void_reason)}</p>`:''}
       ${document.status==='void'&&document.issued_at?pdfLink('PDF original arquivado',path+'/pdf'):''}</section>
-    ${editable?`<section class="docs-section" id="assinar"><h2>Assinatura digital</h2>
+    ${editable?`<section class="docs-section docs-sign" id="assinar">${sectionHeading('Assinatura digital','shield')}
       <p>Assine a última versão salva. A assinatura libera a via original para impressão e para o portal do responsável.</p>
       ${kind!=='receita'&&!account?'<p>Convide o responsável em Tutores para permitir a resposta pelo portal.</p>':''}
       ${sign}</section>`:''}
@@ -171,7 +202,7 @@ export async function documentEditor(ctx,petId,id,kind,errors,{form,message}={})
       ${field('Motivo do cancelamento','reason',{required:true,max:450,multiline:true})}${button('Confirmar cancelamento','x')}</form></details></section>`:''}
     </aside>`:''
   return content(ctx,title,hero(title,document?reference(document):'Novo documento',action,patientIdentity(ctx,pet))+
-    flash(message,'bad')+notice(ctx,document)+`<div class="docs-compose">${about}${side}</div>`)
+    flash(message,'bad')+notice(ctx,document)+`<div class="docs-compose">${about}${side}</div>`,{kind})
 }
 
 export async function tutorDocumentsPage(ctx,petId,id,errors,{message=''}={}) {
@@ -184,9 +215,9 @@ export async function tutorDocumentsPage(ctx,petId,id,errors,{message=''}={}) {
   const actions=document?link('Voltar aos documentos',root,'chevron')+(document.status==='issued'?pdfLink('Abrir e imprimir PDF',path+'/pdf',true):''):home
   const general=hero(title,document?reference(document):'Documentos disponibilizados pela clínica.',actions,patientIdentity(ctx,pet))
   if (!document) return content(ctx,title,general+`<section class="docs-section"><h2>Documentos de ${e(pet.name)}</h2>
-    ${rowList(ctx,await tutorDocumentList(ctx,petId),{pet,tutor:true})}</section>`,true)
+    ${rowList(ctx,await tutorDocumentList(ctx,petId),{pet,tutor:true})}</section>`,{tutor:true})
   const form=clinicalModule(ctx.company)&&document.kind!=='receita'&&document.status==='issued'&&!document.decision&&!ctx.subscriptionLocked?
-    `<form class="stack" method="post" action="${path}/responder">${csrf(ctx)}
+    `<form class="stack docs-response" method="post" action="${path}/responder">${csrf(ctx)}
       <input type="hidden" name="checksum" value="${e(document.pdf_sha256)}">
       <p>Leia o termo e registre sua decisão. Se tiver dúvidas, converse com a clínica antes de responder.</p>
       ${field('Sua decisão','decision',{required:true,choices:document.kind==='recusa'?
@@ -195,10 +226,10 @@ export async function tutorDocumentsPage(ctx,petId,id,errors,{message=''}={}) {
       ${field('Observação (opcional)','note',{max:750,multiline:true})}
       ${field('Confirme sua senha do portal','password',{type:'password',required:true,max:128,autocomplete:'current-password'})}
       ${button('Registrar minha decisão','check')}</form>`:''
-  const side=`<section class="docs-section"><h2>${document.kind==='receita'?'Assinatura':'Decisão do responsável'}</h2>
+  const side=`<section class="docs-section docs-document-status">${sectionHeading(document.kind==='receita'?'Assinatura':'Decisão do responsável','shield')}
     ${statusOf(document)}<p>Assinado por ${e(document.holder)} · CRMV ${e(document.crmv)}</p>
     ${document.decision?`<p>${e(document.decision_name)} · ${e(displayTime(document.decided_at))}</p>
       ${document.decision_note?`<p class="docs-note">${e(document.decision_note)}</p>`:''}
       ${pdfLink('Comprovante da decisão',path+'/comprovante.pdf')}`:''}${form}</section>`
-  return content(ctx,title,general+flash(message,'bad')+notice(ctx,document)+`<div class="docs-compose">${documentSummary(document)}<aside class="docs-side">${side}</aside></div>`,true)
+  return content(ctx,title,general+flash(message,'bad')+notice(ctx,document)+`<div class="docs-compose">${documentSummary(document)}<aside class="docs-side">${side}</aside></div>`,{tutor:true,kind:document.kind})
 }
