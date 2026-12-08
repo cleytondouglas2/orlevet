@@ -19,11 +19,12 @@ const verifyToken='validacao_webhook_orlevet_teste'
 async function fixture(t) {
   const db=dbUrl?await openPostgres(dbUrl,{tls:false}):openDatabase(':memory:')
   const sent=[]
+  const outcomes=[]
   const server=createApp({db,origin:'https://orlevet.example',allowLoopback:true,paymentKey:Buffer.alloc(32,7),whatsappGateway:{
     async send(settings,token,payload) {
       assert.ok(token==='whatsapp-token-for-automated-test')
       sent.push(payload)
-      return {id:'wamid.'+sent.length}
+      return outcomes.shift()||{id:'wamid.'+sent.length}
     }
   }}).listen(0,'localhost')
   await once(server,'listening')
@@ -71,7 +72,7 @@ async function fixture(t) {
     phone_id:phoneId,graph_version:'v24.0',language:'pt_BR',confirmation_template:'lembrete_agenda',invitation_template:'oferta_encaixe',
     access_token:'whatsapp-token-for-automated-test',app_secret:secret,verify_token:verifyToken,enabled:'1',opens_at:'9',closes_at:'19',...extra
   }).concat(['0','1','2','3','4','5','6'].map(value=>['work_days',value])))
-  return {db,url,org,otherOrg,root,otherRoot,owner,desk,vet,secondVet,outsider,tutor,luna,other,pet,appointment,phoneId,hook,webhook,configure,sent}
+  return {db,url,org,otherOrg,root,otherRoot,owner,desk,vet,secondVet,outsider,tutor,luna,other,pet,appointment,phoneId,hook,webhook,configure,sent,outcomes}
 }
 
 async function expect(response,status=303) {
@@ -248,4 +249,20 @@ test('an opening is held for the eligible waitlist client and acceptance updates
   assert.equal((await one(x.db,'SELECT status FROM partner_invitations WHERE id=?',invite.id)).status,'accepted')
   assert.ok((await one(x.db,'SELECT closed_at FROM partner_waitlist WHERE id=?',wait)).closed_at)
   assert.equal((await one(x.db,'SELECT partner_hold_until FROM appointments WHERE id=?',invite.appointment_id)).partner_hold_until,null)
+})
+
+test('a confirmed rejection can be retried, while an ambiguous response cannot be resent manually',async t=>{
+  const x=await fixture(t)
+  await expect(x.configure())
+  const visit=await x.appointment(x.luna,future(3)+'T10:00')
+  x.outcomes.push({status:400,code:132001})
+  await expect(x.desk.post(x.root+'/whatsapp/confirmar',{visit}))
+  const job=await one(x.db,'SELECT id,status,note FROM whatsapp_outbox WHERE company_id=? AND appointment_id=?',x.org,visit)
+  assert.equal(job.status,'failed')
+  assert.match(job.note,/132001/)
+  x.outcomes.push({status:503})
+  await expect(x.desk.post(x.root+'/whatsapp/retentar',{id:job.id}))
+  assert.equal((await one(x.db,'SELECT status FROM whatsapp_outbox WHERE id=?',job.id)).status,'review')
+  await expect(x.desk.post(x.root+'/whatsapp/retentar',{id:job.id}),409)
+  assert.equal(x.sent.length,2)
 })

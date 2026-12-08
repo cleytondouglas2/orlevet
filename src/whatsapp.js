@@ -113,6 +113,23 @@ export async function manualConfirmation(ctx,errors) {
   })
 }
 
+export async function retryWhatsapp(ctx,errors) {
+  const {db,company,user}=ctx
+  if (!canOperateCash(company)||ctx.demo||!ctx.billingKey) errors.forbidden()
+  await transaction(db,async()=>{
+    const settings=await whatsappSettings(db,company.id)
+    if (!settings?.enabled) errors.conflict('Ative a integração antes de repetir o envio.')
+    const id=errors.numeric(ctx.form.get('id'))
+    const now=Date.now()
+    const job=await one(db,'SELECT * FROM whatsapp_outbox WHERE company_id=? AND id=?',company.id,id)
+    if (!job) errors.missing()
+    if (job.status!=='failed'||job.used_at||job.expires_at<=now) errors.conflict('Só é possível repetir falhas confirmadas ainda dentro do prazo.')
+    await run(db,`UPDATE whatsapp_outbox SET status='queued',attempts=0,provider_id=NULL,next_at=?,updated_at=?,
+      note='Nova tentativa solicitada pela equipe.' WHERE company_id=? AND id=?`,now,now,company.id,id)
+    await audit(db,company.id,user.id,'Nova tentativa de WhatsApp autorizada após falha confirmada',id)
+  })
+}
+
 async function offerWaitlist(ctx,settings,services,errors,now) {
   const {db,company}=ctx
   const owner=await memberFunction(db,company.id,settings.configured_by)

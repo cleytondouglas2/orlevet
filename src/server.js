@@ -512,7 +512,7 @@ async function companyRoutes(ctx,path) {
   }
   const automation=path.match(/^automacoes(?:\/(criar|desativar|concluir|atualizar))?$/)
   if (automation&&method===(automation[1]?'POST':'GET')) return sendConnected(ctx,await automationRoute(ctx,automation[1],errors))
-  const whatsapp=path.match(/^whatsapp(?:\/(configurar|confirmar|sincronizar))?$/)
+  const whatsapp=path.match(/^whatsapp(?:\/(configurar|confirmar|retentar|sincronizar))?$/)
   if (whatsapp&&method===(whatsapp[1]?'POST':'GET')) return sendConnected(ctx,await whatsappRoute(ctx,whatsapp[1],planServices,errors))
   if (path==='mobilidade'||path.startsWith('mobilidade/')) return sendConnected(ctx,await connectedRoute(ctx,path,{
     ...errors,limited:()=>{throw new RequestError(429,'Muitas tentativas. Aguarde antes de repetir.')}}))

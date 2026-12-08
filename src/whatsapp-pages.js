@@ -1,7 +1,7 @@
 import { startForm } from './care-pages.js'
 import { careRoot, displayTime } from './care.js'
 import { canOperateCash } from './staff-functions.js'
-import { manualConfirmation, processWhatsapp, saveWhatsapp, whatsappDashboard, whatsappPath, whatsappSettings } from './whatsapp.js'
+import { manualConfirmation, processWhatsapp, retryWhatsapp, saveWhatsapp, whatsappDashboard, whatsappPath, whatsappSettings } from './whatsapp.js'
 import { button, card, chip, dataTable, dateTime, e, empty, field, flash, headline, link, shell } from './view.js'
 
 const check=(key,label,checked=false,value='1')=>`<label class="check-field"><input type="checkbox" name="${key}" value="${value}" ${checked?'checked':''}> ${e(label)}</label>`
@@ -13,8 +13,9 @@ export async function whatsappRoute(ctx,action,services,errors) {
   if (!canOperateCash(ctx.company)||ctx.demo) errors.forbidden()
   const {db,company}=ctx, root=whatsappPath(ctx)
   if (action==='configurar') { await saveWhatsapp(ctx,errors);return {redirect:root+'?salvo#configuracao'} }
-  if (action==='confirmar') {
-    await manualConfirmation(ctx,errors)
+  if (action==='confirmar'||action==='retentar') {
+    if (action==='confirmar') await manualConfirmation(ctx,errors)
+    else await retryWhatsapp(ctx,errors)
     const settings=await whatsappSettings(db,company.id)
     if (settings) await processWhatsapp(ctx,settings,services,errors,{automatic:false,limit:1})
     return {redirect:root+'?fila'}
@@ -65,7 +66,9 @@ export async function whatsappRoute(ctx,action,services,errors) {
   const history=card('Histórico da fila',
     jobs.length?dataTable(['Destinatário','Tipo','Resultado','Atualização'],jobs.map(job=>[
       e(job.pet)+'<small>Telefone termina em '+e(job.contact.slice(-4))+'</small>',e(kinds[job.kind]),
-      chip(labels[job.status],job.status==='sent'?'green':['failed','review'].includes(job.status)?'rose':'amber')+'<small>'+e(job.note)+'</small>',
+      chip(labels[job.status],job.status==='sent'?'green':['failed','review'].includes(job.status)?'rose':'amber')+'<small>'+e(job.note)+'</small>'+
+        (enabled&&job.status==='failed'&&!job.used_at&&job.expires_at>Date.now()?startForm(ctx,root+'/retentar',
+          '<input type="hidden" name="id" value="'+job.id+'">'+button('Tentar novamente','arrow')):''),
       e(displayTime(job.updated_at))
     ])):empty('clock','Nenhuma mensagem registrada','As tentativas e os retornos oficiais da Meta aparecem aqui.'))
   const status=card('Estado da integração',`<div class="workflow-status">${chip(enabled?'Ativada':'Desativada',enabled?'green':'gray')}
