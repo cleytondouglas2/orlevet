@@ -1,6 +1,7 @@
 import { all, one } from './db.js'
 import { isClinicalVisit, veterinaryMembers } from './veterinary-agenda.js'
 import { appointmentChip, billingControl, button, card, chip, csrf, dataTable, dateTime, e, empty, field, flash, headline, icon, link, shell } from './view.js'
+import { petPhotoField, photoScript, photoStyle } from './photo-field.js'
 
 export const kinds = ['Clínica veterinária','Hospital veterinário','Pet shop','Banho e tosa','Hotel e creche','Atendimento domiciliar','Outro']
 export const species = ['Canina','Felina','Ave','Equina','Roedor','Réptil','Outra']
@@ -143,7 +144,7 @@ export async function clients(ctx, {invite='', message='', selected} = {}) {
 export async function pets(ctx, message='', selected) {
   const {company,db} = ctx
   const root = companyPath(ctx)
-  const list = await all(db,`SELECT p.*,c.name AS client FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id WHERE p.company_id=? ORDER BY p.name`,company.id)
+  const list = await all(db,`SELECT p.id,p.name,p.species,p.breed,p.birth_date,c.name AS client FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id WHERE p.company_id=? ORDER BY p.name`,company.id)
   const tutors = await all(db,'SELECT id,name FROM clients WHERE company_id=? ORDER BY name',company.id)
   return shell(ctx,'Pacientes',headline('Pacientes','Cadastre os animais e identifique seus responsáveis.',
     tutors.length?link('Novo paciente',root+'/pacientes/novo','plus','primary'):link('Cadastrar tutor primeiro',root+'/tutores','users','primary')) + flash(message) +
@@ -155,11 +156,13 @@ export async function pets(ctx, message='', selected) {
       ${csrf(ctx)}${field('Nome','name',{required:true,max:90,value:selected.name})}
       ${field('Espécie','species',{required:true,choices:choices(species),value:selected.species})}
       ${field('Raça','breed',{max:70,value:selected.breed})}${field('Data de nascimento','birth_date',{type:'date',value:selected.birth_date})}
+      ${petPhotoField(selected.has_photo?root+'/pacientes/'+selected.id+'/foto':'')}
+      ${selected.has_photo?'<label class="check-field"><input type="checkbox" name="remover_foto" value="1"> Remover foto atual</label>':''}
       <div class="inline">${link('Cancelar',root+'/pacientes','x')}${button('Salvar paciente','check')}</div></form>`):''}</div>
     ${selected && company.role==='owner' && tutors.length>1?card('Transferir responsabilidade',`<form class="stack" method="post" action="${root}/pacientes/${selected.id}/transferir">
       ${csrf(ctx)}${field('Novo tutor','client',{required:true,choices:tutors.filter(t=>t.id!==selected.client_id).map(t=>[t.id,t.name])})}
       ${field('Motivo ou referência ao documento','reason',{required:true,max:500,multiline:true})}
-      ${button('Registrar transferência','arrow')}</form>`):''}`)
+      ${button('Registrar transferência','arrow')}</form>`):''}`,selected?{styles:[photoStyle],scripts:[photoScript]}:undefined)
 }
 
 export const transitions = {
@@ -250,7 +253,7 @@ export async function agenda(ctx, day, message='') {
 export async function tutorPortal(ctx) {
   const {db,company,user} = ctx
   const root=companyPath(ctx)
-  const pets = await all(db,`SELECT p.* FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
+  const pets = await all(db,`SELECT p.id,p.name,p.species,p.breed,p.birth_date FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE p.company_id=? AND a.user_id=? ORDER BY p.name`,company.id,user.id)
   const appointments = await all(db,`SELECT x.*,p.name AS pet FROM appointments x
     JOIN pets p ON p.company_id=x.company_id AND p.id=x.pet_id

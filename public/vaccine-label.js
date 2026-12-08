@@ -1,8 +1,10 @@
 for (const picker of document.querySelectorAll('[data-label-picker]')) {
   const form=picker.form
-  const value=form.querySelector('[name=label_photo]')
-  const status=form.querySelector('[data-label-status]')
-  const preview=form.querySelector('[data-label-preview]')
+  const value=form.elements.namedItem(picker.dataset.labelPicker)
+  const field=picker.closest('.vax-photo-field')
+  const status=field.querySelector('[data-label-status]')
+  const preview=field.querySelector('[data-label-preview]')
+  const existingPhoto=preview.getAttribute('src')
   const submit=form.querySelector('button:not([type]),button[type=submit]')
   let version=0
   picker.disabled=false
@@ -15,7 +17,10 @@ for (const picker of document.querySelectorAll('[data-label-picker]')) {
     picker.setCustomValidity('')
     status.textContent=''
     submit.disabled=Boolean(file)
-    if (!file) return
+    if (!file) {
+      if (existingPhoto) {preview.src=existingPhoto;preview.hidden=false}
+      return
+    }
     try {
       if (!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>15*1024*1024) throw new Error('Invalid file')
       status.textContent='Preparando foto…'
@@ -40,6 +45,8 @@ for (const picker of document.querySelectorAll('[data-label-picker]')) {
       preview.src=jpeg
       preview.hidden=false
       status.textContent='Foto pronta para salvar.'
+      const remove=form.elements.namedItem('remover_foto')
+      if (remove) remove.checked=false
     } catch {
       if (version!==current) return
       status.textContent='Selecione uma foto JPG, PNG ou WebP de até 15 MB.'

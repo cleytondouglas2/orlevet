@@ -1,6 +1,6 @@
 import { attempt, digest, requireClinicalIdentity } from './auth.js'
 import { all, audit, insertId, one, run, transaction } from './db.js'
-import { careRoot, displayTime, once } from './care.js'
+import { careRoot, displayDate, displayTime, once } from './care.js'
 import { extensionAssets, startForm, vaccineForm } from './care-pages.js'
 import { clinicalPet, veterinaryRoot } from './veterinary.js'
 import { inspectA1, previewVaccinationPdf, signVaccinationPdf } from './vaccine-signature.js'
@@ -11,7 +11,7 @@ import { vaccineBlocks, vaccineDoses, vaccineLabelField, vaccineOverview, vaccin
 const maxCertificate=256*1024
 export const vetCardPath=(ctx,pet)=>veterinaryRoot(ctx)+'/paciente/'+pet+'/carteira'
 export const tutorCardPath=(ctx,pet)=>careRoot(ctx)+'/meus-animais/'+pet+'/carteira'
-const assets={styles:[...extensionAssets.styles,...vaccinationStyles]}
+const assets={styles:[...extensionAssets.styles,...vaccinationStyles],scripts:vaccinationScripts}
 const cardColumns='x.id,x.crmv,x.certificate_holder,x.created_at,x.entry_count,x.revoked_at'
 export const standardCardSigner=async input=>{
   const holder=await inspectA1(input.buffer,input.password,input.cpfProof,input.now)
@@ -31,8 +31,14 @@ function tutorLookup(ctx,pet,extra='',target=null) {
 }
 
 function walletHeader(ctx,pet,returnLink,actions='') {
-  return `<header class="vax-hero"><div><p class="vax-clinic">${icon('shield')} ${e(ctx.company.name)}</p><h1>Carteira de vacinação digital</h1>
-    <p class="vax-pet">${e([pet.name,pet.species,pet.breed].filter(Boolean).join(' · '))}</p></div>
+  const photo=careRoot(ctx)+'/pacientes/'+pet.id+'/foto'
+  const portrait=pet.has_photo?`<img src="${e(photo)}" alt="${e('Foto de '+pet.name)}" fetchpriority="high">`:`<span aria-hidden="true">${icon('paw')}</span>`
+  const editor=careRoot(ctx)+'/pacientes?editar='+pet.id
+  return `<header class="vax-hero">${ctx.company.role==='tutor'?`<div class="vax-portrait">${portrait}</div>`:
+    `<a class="vax-portrait" href="${e(editor)}" aria-label="${pet.has_photo?'Trocar foto do pet':'Adicionar foto do pet'}">${portrait}</a>`}
+    <div class="vax-identity"><p class="vax-clinic">${icon('shield')} ${e(ctx.company.name)}</p><h1>Carteira de vacinação digital</h1>
+      <p class="vax-pet">${e(pet.name)}</p><p class="vax-pet-details">${e([pet.species,pet.breed].filter(Boolean).join(' · '))}
+      ${pet.birth_date?`<span>Nascimento ${e(displayDate(pet.birth_date))}</span>`:''}</p></div>
     <div class="vax-hero-links">${returnLink}${actions}</div></header>`
 }
 
@@ -62,7 +68,7 @@ export function attachVaccineLabel(ctx,petId,doseId,errors) {
 
 export async function previewCard(ctx,petId,errors) {
   await requireClinicalIdentity(ctx,errors)
-  const pet=await clinicalPet(ctx,petId,errors)
+  const pet=await clinicalPet(ctx,petId,errors,{portrait:true})
   const vaccines=await vaccineDoses(ctx,pet,{current:true,photos:true})
   if (!vaccines.length) errors.conflict('Registre ao menos uma aplicação vinculada ao responsável atual para gerar o PDF.')
   const pdf=await previewVaccinationPdf({pet,company:ctx.company,vaccines,now:Date.now()})
@@ -101,21 +107,23 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
     <p class="vet-live-status" role="status" data-vaccine-status></p>
     <button class="button primary" type="submit" data-vaccine-sign disabled>${icon('shield')} Assinar e liberar no portal</button>`):''
   const register=link(vaccines.length?'Registrar aplicação':'Registrar primeira aplicação',path+'?registrar#registrar-vacina','plus',vaccines.length?'secondary':'primary')
-  const actions=walletHeader(ctx,pet,link('Voltar a Vacinas',veterinaryRoot(ctx)+'/paciente/'+pet.id+'?aba=vacinas#abas-ficha','paw'),register)
+  const signLink=link('Assinar e liberar ao tutor','#assinar-carteira','shield','primary')
+  const actions=walletHeader(ctx,pet,link('Voltar a Vacinas',veterinaryRoot(ctx)+'/paciente/'+pet.id+'?aba=vacinas#abas-ficha','paw'),
+    register+(vaccines.length?signLink:''))
   return shell(ctx,'Carteira de vacinação digital',`<div class="vax-wallet">`+actions+
     flash(ctx.url.searchParams.has('assinada')?(account?'Carteira assinada e liberada no portal.':'Carteira assinada. Vincule a conta do tutor para disponibilizar o acesso.'):
       ctx.url.searchParams.has('retirada')?'Carteira retirada do portal.':ctx.url.searchParams.has('vacina-registrada')?'Vacina registrada na carteira.':
       ctx.url.searchParams.has('foto-salva')?'Foto do rótulo salva. Emita uma nova via assinada para incluir a foto no PDF.':'')+
     vaccineOverview(vaccines)+
+    (ctx.url.searchParams.has('registrar')?`<section id="registrar-vacina" class="vet-anchor">${card('Registrar aplicação',vaccineForm(ctx,path+'/vacina'))}</section>`:'')+
+    `<section class="vax-applications"><h2>Vacinas aplicadas</h2>${rows}</section>`+
     (vaccines.length?`<div class="vax-wallet-actions"><div><strong>${activeCard?'Última via assinada':'Gerar carteira'}</strong>
       <span>${activeCard?e(activeCard.certificate_holder)+' · CRMV '+e(activeCard.crmv)+' · '+e(displayTime(activeCard.created_at)):'Use o e-CPF A1 para publicar a via assinada no portal do tutor.'}</span></div>
       <div class="vet-actions">${activeCard?link('Baixar PDF assinado',path+'/'+activeCard.id+'/pdf','file'):''}${link('Gerar PDF sem assinatura',path+'/previa.pdf','file')}
-      ${link('Assinar e liberar ao tutor','#assinar-carteira','shield','primary')}</div></div>`:'')+
-    `<details class="vet-form" id="registrar-vacina"${ctx.url.searchParams.has('registrar')?' open':''}><summary>Registrar aplicação</summary>${vaccineForm(ctx,path+'/vacina')}</details>`+
-    `<section class="vax-applications"><h2>Vacinas aplicadas</h2>${rows}</section>`+
+      </div></div>`:'')+
     `<div id="assinar-carteira" class="vet-anchor">${card('Assinatura digital',access+(!vaccines.length?'<p>Registre uma aplicação para habilitar a assinatura.</p>':'')+
       (account?'':'<p>Convide o responsável em Tutores para habilitar o acesso à carteira assinada no portal.</p>')+issue)}</div>`+
-    card('Documentos emitidos',statuses)+`</div>`,{...assets,scripts:vaccinationScripts,clinicalSection:'vacinas'})
+    card('Documentos emitidos',statuses)+`</div>`,{...assets,clinicalSection:'vacinas'})
 }
 
 export async function signCard(ctx,petId,errors) {
@@ -136,7 +144,7 @@ export async function signCard(ctx,petId,errors) {
     if (buffer.length<64||buffer.length>maxCertificate||buffer.toString('base64')!==data) errors.bad('Arquivo de certificado inválido.')
     return await transaction(db,async()=>{
       await requireClinicalIdentity(ctx,errors)
-      const pet=await clinicalPet(ctx,petId,errors)
+      const pet=await clinicalPet(ctx,petId,errors,{portrait:true})
       if (!await once(ctx,errors)) return
       const credential=await one(db,'SELECT certificate_cpf_proof FROM veterinarians WHERE company_id=? AND user_id=?',company.id,user.id)
       const vaccines=await vaccineDoses(ctx,pet,{current:true,photos:true})
@@ -175,7 +183,7 @@ export function revokeCard(ctx,pet,id,errors) {
 }
 
 export async function tutorVaccineCardPage(ctx,petId,errors) {
-  const pet=await one(ctx.db,`SELECT p.id,p.name,p.species,p.breed,p.client_id FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
+  const pet=await one(ctx.db,`SELECT p.id,p.name,p.species,p.breed,p.birth_date,p.client_id,p.photo IS NOT NULL AS has_photo FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE p.company_id=? AND p.id=? AND a.user_id=?`,ctx.company.id,petId,ctx.user.id)
   if (!pet) errors.missing()
   const [cards,vaccines]=await Promise.all([tutorLookup(ctx,pet.id),vaccineDoses(ctx,pet,{current:true})])

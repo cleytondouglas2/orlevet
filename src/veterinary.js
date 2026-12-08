@@ -38,8 +38,9 @@ function decimal(text,precision,max,label,{bad}) {
   return number
 }
 
-export async function clinicalPet(ctx,id,{missing}) {
-  const pet=await one(ctx.db,`SELECT p.*,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
+export async function clinicalPet(ctx,id,{missing},{portrait=false}={}) {
+  const pet=await one(ctx.db,`SELECT p.id,p.company_id,p.client_id,p.name,p.species,p.breed,p.birth_date,p.photo IS NOT NULL AS has_photo,
+    c.name AS tutor${portrait?',p.photo':''} FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
     WHERE p.company_id=? AND p.id=?`,ctx.company.id,id)
   if (!pet) missing()
   return pet

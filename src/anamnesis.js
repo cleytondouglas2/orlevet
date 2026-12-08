@@ -2,6 +2,7 @@ import { all, audit, insertId, one, transaction } from './db.js'
 import { careRoot, displayTime, once } from './care.js'
 import { extensionAssets, startForm } from './care-pages.js'
 import { button, card, chip, e, empty, field, flash, headline, icon, link, shell } from './view.js'
+import { petPhotoField, photoScript, photoStyle } from './photo-field.js'
 
 const groups=[
   ['geral','Queixa e estado geral','activity',[
@@ -107,9 +108,10 @@ export async function newPatientPage(ctx,species,{form,message}={}) {
     ${field('Espécie','species',{value:form?.get('species'),choices:species.map(item=>[item,item]),required:true})}
     ${field('Raça','breed',{value:form?.get('breed'),max:70})}${field('Data de nascimento','birth_date',{value:form?.get('birth_date'),type:'date'})}</div>`
   return shell(ctx,'Novo paciente',`<div class="anam-page">${headline('Novo paciente','Preencha o cadastro e a anamnese inicial.',link('Voltar a Pacientes',list,'chevron'))}${flash(message,'bad')}
-    ${tutors.length?startForm(ctx,list,`<input type="hidden" name="anamnese_no_cadastro" value="1">${card('Identificação',identity)}
+    ${tutors.length?startForm(ctx,list,`<input type="hidden" name="anamnese_no_cadastro" value="1">${card('Identificação',identity+petPhotoField())}
       ${questionnaire(form&&submitted(form))}${actions(list,'Salvar paciente e anamnese')}`):
-      card('Responsável pelo paciente',empty('users','Cadastre um tutor primeiro','O paciente precisa estar vinculado ao responsável.')+link('Cadastrar tutor',root+'/tutores','plus','primary'))}</div>`,assets)
+      card('Responsável pelo paciente',empty('users','Cadastre um tutor primeiro','O paciente precisa estar vinculado ao responsável.')+link('Cadastrar tutor',root+'/tutores','plus','primary'))}</div>`,
+    {...assets,styles:[...assets.styles,photoStyle],scripts:[photoScript]})
 }
 
 function responseDetails(record) {

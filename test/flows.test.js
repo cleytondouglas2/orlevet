@@ -1046,12 +1046,25 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   assert.equal(signingPage.status,200)
   assert.match(signingPage.text,/data-vaccine-certificate/)
   const label=await sharp({create:{width:160,height:95,channels:3,background:'#375780'}}).jpeg().toBuffer()
+  const portrait=await sharp({create:{width:240,height:310,channels:3,background:'#aa6579'}}).jpeg().toBuffer()
+  const patient=a+'/pacientes/'+carePet
+  const patientEdit=a+'/pacientes?editar='+carePet
+  const values={name:'Avelã',species:'Canina'}
+  assert.match((await get(patientEdit,staffSession)).text,/Foto do pet/)
+  assert.equal((await submit(patient,{...values,pet_photo:portrait.toString('base64')},staffSession,patientEdit)).status,303)
+  assert.equal((await submit(patient,values,staffSession,patientEdit)).status,303)
+  assert.equal((await get(patient+'/foto',tutorSession)).response.headers.get('content-type'),'image/jpeg')
+  assert.equal((await get(patient+'/foto')).status,303)
+  assert.equal((await get(b+'/pacientes/'+carePet+'/foto',bSession)).status,404)
   const dose={name:'V10 fictícia',manufacturer:'Clínica fictícia',batch:'V3',applied_on:'2025-12-13',expires_on:'2028-12-13',due_on:'2027-12-13',label_photo:label.toString('base64')}
   assert.equal((await act(path+'/vacina',{...dose,label_photo:Buffer.from('dados que não são foto').toString('base64')},vet,path)).status,400)
   assert.equal((await act(path+'/vacina',dose,vet,path)).response.headers.get('location'),path+'?vacina-registrada')
   const v10=await one(db,"SELECT id FROM preventive_doses WHERE company_id=? AND pet_id=? AND batch='V3'",company,carePet)
   const wallet=await get(path,vet)
-  assert.match(wallet.text,/class="vax-dose"/)
+  assert.match(wallet.text,/class="vax-dose vax-coral"/)
+  assert.match(wallet.text,/Orlevet · Etiqueta digital/)
+  assert.match(wallet.text,/data-sticker-save/)
+  assert.match(wallet.text,/alt="Foto de Avelã"/)
   assert.match(wallet.text,/13 de dezembro de 2027/)
   assert.match(wallet.text,/Foto do rótulo da vacina V10 fictícia/)
   assert.match(wallet.text,/Validade da vacina/)
@@ -1077,11 +1090,12 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   assert.equal(issue.certificate_holder,'Joana Veterinária Teste')
   verifyPdf(Buffer.from(issue.pdf),signatureFixture.root)
   const pdfWithPhotos=await PDFDocument.load(issue.pdf)
-  assert.equal(pdfWithPhotos.context.enumerateIndirectObjects().filter(([,object])=>object.dict?.get(PDFName.of('Subtype'))?.toString()==='/Image').length,2)
+  assert.equal(pdfWithPhotos.context.enumerateIndirectObjects().filter(([,object])=>object.dict?.get(PDFName.of('Subtype'))?.toString()==='/Image').length,3)
   const signaturePortal=(await get(portal,tutorSession)).text
   assert.match(signaturePortal,/Baixar PDF assinado/)
   assert.match(signaturePortal,/Última carteira assinada digitalmente/)
   assert.match(signaturePortal,/Foto do rótulo da vacina V10 fictícia/)
+  assert.match(signaturePortal,/alt="Foto de Avelã"/)
   const pdf=portal+'/'+issue.id+'/pdf'
   assert.equal((await get(pdf,tutorSession)).response.headers.get('content-type'),'application/pdf')
   assert.equal((await get(pdf)).status,303)
@@ -1090,6 +1104,8 @@ test('signed vaccine card verifies as a detached PDF signature and is available 
   assert.equal((await act(path+'/'+issue.id+'/retirar',{reason:'Conferência do lote'},vet,path)).status,303)
   assert.equal((await get(pdf,tutorSession)).status,404)
   assert.equal((await get(path+'/'+issue.id+'/pdf',vet)).status,200)
+  assert.equal((await submit(patient,{...values,remover_foto:'1'},staffSession,patientEdit)).status,303)
+  assert.equal((await get(patient+'/foto',tutorSession)).status,404)
 })
 
 test('staff can save the initial patient anamnesis atomically and update it without exposing it outside the company',async ()=>{
@@ -1099,11 +1115,13 @@ test('staff can save the initial patient anamnesis atomically and update it with
   const initial=await get(registration,staffSession)
   assert.equal(initial.status,200)
   assert.match(initial.text,/Salvar paciente e anamnese/)
+  assert.match(initial.text,/name="pet_photo"/)
   assert.match(initial.text,/name="anam_coceira" value="nao"/)
   assert.match(initial.text,/name="anam_coceira" value="desconhecido"/)
   assert.match(initial.text,/name="anam_coceira" value="nao_aplicavel"/)
   assert.match(initial.text,/href="\/empresa\/alpha\/pacientes">[^\n]*Cancelar/)
-  const initialPet={name:'Pingo da anamnese',species:'Canina',client:clientId,anamnese_no_cadastro:'1'}
+  const photo=await sharp({create:{width:100,height:80,channels:3,background:'#6a412f'}}).jpeg().toBuffer()
+  const initialPet={name:'Pingo da anamnese',species:'Canina',client:clientId,anamnese_no_cadastro:'1',pet_photo:photo.toString('base64')}
   const operation=nextOp()
   assert.equal((await act(list,initialPet,staffSession,registration,operation)).status,400)
   const malformed=await act(list,{...initialPet,anam_coceira:'qualquer',anam_queixa:'Relato preservado após validação'},staffSession,registration,operation)
@@ -1118,6 +1136,7 @@ test('staff can save the initial patient anamnesis atomically and update it with
   const pets=await all(db,'SELECT id FROM pets WHERE company_id=? AND name=?',company,initialPet.name)
   assert.equal(pets.length,1)
   const pet=pets[0].id
+  assert.equal((await get(list+'/'+pet+'/foto',staffSession)).status,200)
   const path=list+'/'+pet+'/anamnese'
   assert.equal(saved.response.headers.get('location'),path+'?salvo')
   const original=await one(db,'SELECT id,answers FROM patient_anamneses WHERE company_id=? AND pet_id=?',company,pet)

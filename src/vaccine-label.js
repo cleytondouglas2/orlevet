@@ -1,12 +1,12 @@
 import sharp from 'sharp'
 
 const maxBytes=400*1024
-const imageError='Envie uma foto nítida em JPG, PNG ou WebP pelo seletor da carteira.'
+const imageError='Envie uma foto nítida em JPG, PNG ou WebP pelo seletor de fotos.'
 
-export async function readVaccineLabel(form,{bad},required=false) {
-  const encoded=form.get('label_photo')||''
+export async function readPhoto(form,{bad},key,required=false) {
+  const encoded=form.get(key)||''
   if (!encoded) {
-    if (required) bad('Selecione a foto do rótulo antes de salvar.')
+    if (required) bad('Selecione a foto antes de salvar.')
     return null
   }
   if (encoded.length>4*Math.ceil(maxBytes/3)||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) bad(imageError)
@@ -22,3 +22,5 @@ export async function readVaccineLabel(form,{bad},required=false) {
     bad(imageError)
   }
 }
+
+export const readVaccineLabel=(form,errors,required)=>readPhoto(form,errors,'label_photo',required)

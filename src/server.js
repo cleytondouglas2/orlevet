@@ -29,6 +29,7 @@ import { bookAppointment, veterinaryAgendaAction } from './veterinary-agenda.js'
 import { attachVaccineLabel, clinicVaccineCardPage, previewCard, revokeCard, signCard, standardCardSigner, tutorVaccineCardPage, vaccineCardFile, vaccineLabelPhoto, vetCardPath } from './vaccine-cards.js'
 import { validCpf } from './vaccine-signature.js'
 import { anamnesisPage, newPatientPage, readAnamnesis, storeAnamnesis, updateAnamnesis } from './anamnesis.js'
+import { readPhoto } from './vaccine-label.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const colorPattern = /^#[\da-f]{6}$/i
@@ -48,6 +49,7 @@ const fixtureTypes = new Map([
   ['/assets/extension.css','text/css; charset=utf-8'],
   ['/assets/veterinary.css','text/css; charset=utf-8'], ['/assets/veterinary.js','text/javascript; charset=utf-8'],
   ['/assets/vaccination.css','text/css; charset=utf-8'], ['/assets/vaccine-label.js','text/javascript; charset=utf-8'],
+  ['/assets/vaccination-sticker.js','text/javascript; charset=utf-8'],
   ['/assets/anamnesis.css','text/css; charset=utf-8'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
@@ -341,6 +343,14 @@ async function companyRoutes(ctx,path) {
     return reply(ctx,200,company.logo,'image/png')
   }
   const errors={value,select,bad,missing,conflict,forbidden,numeric,validDate,startsAt}
+  const portrait=path.match(/^pacientes\/(\d+)\/foto$/)
+  if (portrait&&method==='GET') {
+    const tutor=role==='tutor'
+    const holder=tutor?' JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id AND a.user_id=?':''
+    const pet=await one(db,`SELECT p.photo FROM pets p${holder} WHERE p.company_id=? AND p.id=?`,...(tutor?[user.id]:[]),id,numeric(portrait[1]))
+    if (!pet?.photo) missing()
+    return reply(ctx,200,pet.photo,'image/jpeg')
+  }
   if (path==='veterinaria'||path.startsWith('veterinaria/')) {
     if (!company.crmv||role==='tutor') forbidden()
     if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors,services))
@@ -639,7 +649,7 @@ async function companyRoutes(ctx,path) {
       return html(ctx,await clients(ctx,{message,selected}))
     }
     if (path==='pacientes') {
-      const selected=edit?await one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',id,numeric(edit)):undefined
+      const selected=edit?await one(db,'SELECT id,client_id,name,species,breed,birth_date,photo IS NOT NULL AS has_photo FROM pets WHERE company_id=? AND id=?',id,numeric(edit)):undefined
       if (edit&&!selected) missing()
       return html(ctx,await pets(ctx,message,selected))
     }
@@ -756,17 +766,19 @@ async function companyRoutes(ctx,path) {
       if (birth && (!validDate(birth) || birth>dayKey())) bad('Informe uma data de nascimento válida.')
       const fields=[value(form,'name',90,true),select(form,'species',species),value(form,'breed',70),birth]
       const data=hasAnamnesis?readAnamnesis(form,errors):null
+      const photo=await readPhoto(form,errors,'pet_photo')
       const target=await transaction(db,async ()=>{
         if (data&&!await once(ctx,errors)) return null
         let pet
         if (petMatch) {
           pet=numeric(petMatch[1])
-          const result=await run(db,'UPDATE pets SET name=?,species=?,breed=?,birth_date=? WHERE company_id=? AND id=?',...fields,id,pet)
+          const remove=Number(!photo&&form.get('remover_foto')==='1')
+          const result=await run(db,'UPDATE pets SET name=?,species=?,breed=?,birth_date=?,photo=CASE WHEN ?=1 THEN NULL ELSE COALESCE(?,photo) END WHERE company_id=? AND id=?',...fields,remove,photo,id,pet)
           if (!result.changes) missing()
         } else {
           const client=numeric(form.get('client'))
           if (!await one(db,'SELECT 1 FROM clients WHERE company_id=? AND id=?',id,client)) missing()
-          pet=await insertId(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date) VALUES (?,?,?,?,?,?)',id,client,...fields)
+          pet=await insertId(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date,photo) VALUES (?,?,?,?,?,?,?)',id,client,...fields,photo)
           if (data) await storeAnamnesis(ctx,pet,data)
         }
         await audit(db,id,user.id,petMatch?'Paciente atualizado':'Paciente cadastrado',pet)
@@ -800,7 +812,7 @@ async function companyRoutes(ctx,path) {
 async function clinicalRoutes(ctx,match) {
   const {company,db,user,form,method}=ctx
   const errors={numeric,missing,bad,forbidden}
-  const pet=await one(db,'SELECT * FROM pets WHERE company_id=? AND id=?',company.id,numeric(match[1]))
+  const pet=await one(db,'SELECT id,name,species FROM pets WHERE company_id=? AND id=?',company.id,numeric(match[1]))
   if (!pet) missing()
   const record=match[2]?await one(db,`SELECT r.*,u.name AS author FROM records r JOIN users u ON u.id=r.author_id
     WHERE r.company_id=? AND r.pet_id=? AND r.id=?`,company.id,pet.id,numeric(match[2])):null

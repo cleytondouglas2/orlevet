@@ -108,7 +108,7 @@ export async function patientData(ctx,petId,errors) {
   const {db,company,user}=ctx
   const tutor=company.role==='tutor'
   const auth=tutor?` JOIN client_accounts ca ON ca.company_id=p.company_id AND ca.client_id=p.client_id AND ca.user_id=?`:''
-  const pet=await one(db,`SELECT p.* FROM pets p${auth} WHERE p.company_id=? AND p.id=?`,...(tutor?[user.id]:[]),company.id,petId)
+  const pet=await one(db,`SELECT p.id,p.client_id,p.name,p.species,p.breed,p.birth_date FROM pets p${auth} WHERE p.company_id=? AND p.id=?`,...(tutor?[user.id]:[]),company.id,petId)
   if (!pet) errors.missing()
   const permitted=careKinds(company)
   const params=[company.id,pet.id,...(tutor?[pet.client_id]:[])]

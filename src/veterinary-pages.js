@@ -6,7 +6,7 @@ import { appointmentChip, button, card, chip, dataTable, dateTime, e, empty, fie
 
 import { veterinaryAgenda, veterinaryToday, veterinaryVisitTimeline } from './veterinary-agenda.js'
 import { clinicalAnamnesis } from './anamnesis.js'
-import { vaccineBlocks, vaccineDoses, vaccinationStyles } from './vaccine-presentation.js'
+import { vaccineBlocks, vaccineDoses, vaccinationScripts, vaccinationStyles } from './vaccine-presentation.js'
 
 const assets=extensionAssets
 const options=Object.entries
@@ -337,6 +337,7 @@ export async function veterinaryPatientPage(ctx,id,errors) {
       ${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+id+contextSearch(context),'file')}</div></header>
     ${nav}${nowMessage(ctx)}<section class="vet-patient-panel" id="${tab}" aria-label="${patientTabs.find(([key])=>key===tab)[1]}">${content}</section></div>`,
     {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:tab==='vacinas'?[...assets.styles,...vaccinationStyles]:assets.styles,
+      scripts:tab==='vacinas'?vaccinationScripts:assets.scripts,
       clinicalSection:context.hospital?'internacoes':context.appointment?'agenda':'prontuarios'})
 }
 

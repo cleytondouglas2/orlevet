@@ -48,7 +48,7 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 
 ## Anamnese no cadastro
 
-1. Em **Pacientes → Novo paciente**, informe os dados do animal e selecione o tutor.
+1. Em **Pacientes → Novo paciente**, informe os dados do animal, selecione o tutor e adicione a foto do pet, se disponível. Para um paciente já cadastrado, use **Pacientes → Editar** para adicionar, trocar ou remover a foto.
 2. Abra os grupos da ficha de **Anamnese** e marque **Sim**, **Não**, **Não sabe** ou **Não se aplica**. Os campos de detalhes registram o relato e o histórico informado. Questões em branco ficam sem resposta.
 3. Selecione **Salvar paciente e anamnese** para gravar os dois juntos. **Cancelar** volta à lista de pacientes e descarta o preenchimento novo.
 4. A equipe pode consultar ou editar a ficha pelo link **Anamnese** na lista de pacientes. O painel conserva as versões, com data e autoria. Na Central Veterinária, a ficha do paciente tem uma aba **Anamnese**.
@@ -56,9 +56,9 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 ## Carteira de vacinação assinada
 
 1. Em **Equipe e acessos → Acesso veterinário**, o administrador vincula o CPF do titular ao CRMV. O sistema grava uma prova criptográfica do vínculo.
-2. Na ficha do paciente, use o botão **Carteira de vacinação**. Em **Registrar aplicação**, informe o nome da vacina, fabricante, lote, validade e data do reforço. Anexe uma foto legível do rótulo ou da etiqueta da aplicação. Se a dose já estiver cadastrada, use **Anexar foto do rótulo** no próprio bloco.
+2. Na ficha do paciente, use o botão **Carteira de vacinação**. Cada bloco gera uma etiqueta digital Orlevet inspirada nas de ampola, com nome da vacina, fabricante, lote e validade da aplicação registrada. Use **Baixar etiqueta** para salvar a imagem em PNG. A clínica também pode anexar a foto do rótulo original em **Registrar aplicação** ou no bloco da dose.
 3. Use **Gerar PDF sem assinatura** para conferir os blocos de cada aplicação. Para entregar a via assinada, selecione **Assinar e liberar ao tutor**. Envie o e-CPF A1 pessoal com chave RSA e a cadeia intermediária em `.pfx` ou `.p12`, informe a senha e confirme a assinatura. A chave e a senha são usadas durante a assinatura e descartadas após a operação.
-4. O tutor acessa **Meus animais → Carteira digital assinada** para conferir as aplicações, ampliar os rótulos e baixar a via assinada. Após registrar uma dose ou trocar a foto, emita outra via para incorporar a mudança ao PDF. A equipe autorizada pode retirar um PDF do portal com justificativa.
+4. O tutor acessa **Meus animais → Carteira digital assinada** para conferir a foto do pet, as etiquetas, as datas de reforço e a via assinada. Após registrar uma dose ou atualizar a foto, emita outra via para incorporar a mudança ao PDF. A equipe autorizada pode retirar um PDF do portal com justificativa.
 
 O PDF pode ser conferido em um leitor compatível ou no VALIDAR do ITI. A emissão verifica a cadeia ICP-Brasil e a validade temporal do certificado. A consulta de revogação em tempo real e o carimbo de tempo de autoridade ainda estão pendentes. [Raízes da ICP-Brasil](https://www.gov.br/iti/pt-br/assuntos/repositorio/repositorio-ac-raiz) · [VALIDAR](https://validar.iti.gov.br/)
 

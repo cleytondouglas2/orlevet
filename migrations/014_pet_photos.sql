@@ -1,0 +1,1 @@
+ALTER TABLE pets ADD COLUMN photo BLOB CHECK(length(photo) BETWEEN 4 AND 409600);

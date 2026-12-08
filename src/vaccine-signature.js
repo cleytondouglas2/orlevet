@@ -7,7 +7,7 @@ import { P12Signer } from '@signpdf/signer-p12'
 import { pdflibAddPlaceholder } from '@signpdf/placeholder-pdf-lib'
 import { verifyPassword } from './auth.js'
 import { displayDate, displayTime } from './care.js'
-import { vaccineDate } from './vaccine-presentation.js'
+import { vaccineColor, vaccineDate } from './vaccine-presentation.js'
 
 const roots=readFileSync(new URL('./trust/icp-brasil-root.pem',import.meta.url),'utf8')
   .match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g).map(pem=>forge.pki.certificateFromPem(pem))
@@ -98,17 +98,20 @@ export async function inspectA1(buffer,password,cpfProof,now,trust=roots) {
   return holder
 }
 
-const ink=rgb(.10,.18,.22)
-const muted=rgb(.30,.38,.42)
-const deep=rgb(.08,.21,.23)
-const mint=rgb(.89,.97,.94)
-const border=rgb(.83,.89,.88)
+const ink=rgb(.19,.14,.22)
+const muted=rgb(.36,.28,.38)
+const deep=rgb(.23,.15,.25)
+const pale=rgb(.97,.91,.94)
+const border=rgb(.88,.82,.87)
 const white=rgb(1,1,1)
+const labelColors={coral:[rgb(.64,.25,.22),rgb(1,.94,.90)],teal:[rgb(.10,.40,.36),rgb(.91,.96,.93)],
+  violet:[rgb(.40,.25,.57),rgb(.95,.92,.99)],gold:[rgb(.52,.35,.13),rgb(.99,.94,.84)]}
 
 async function vaccinationDocument({pet,company,vaccines,holder,crmv,now}) {
   const pdf=await PDFDocument.create()
   const regular=await pdf.embedFont(StandardFonts.Helvetica)
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold)
+  const portrait=pet.photo?await pdf.embedJpg(Uint8Array.from(pet.photo)):null
   const issue=randomBytes(8).toString('hex').toUpperCase()
   pdf.setTitle(holder?'Carteira de vacinação digital':'Carteira de vacinação digital — prévia sem assinatura')
   pdf.setAuthor(holder||company.name)
@@ -142,11 +145,24 @@ async function vaccinationDocument({pet,company,vaccines,holder,crmv,now}) {
   }
   function pageStart() {
     page=pdf.addPage(PageSizes.A4)
-    page.drawRectangle({x:0,y:732,width:page.getWidth(),height:110,color:deep})
-    text('Carteira de vacinação digital',{y:788,size:25,font:bold,color:white})
-    text(company.name,{y:762,size:13,font:bold,color:mint})
-    let y=text(pet.name+' · '+pet.species+(pet.breed?' · '+pet.breed:''),{y:703,size:16,font:bold,leading:20})
-    if (pet.birth_date) y=text('Nascimento: '+displayDate(pet.birth_date),{y})
+    const name=wrap(pet.name,bold,28,335)
+    const species=wrap([pet.species,pet.breed].filter(Boolean).join(' · '),regular,11,335)
+    const clinic=wrap(company.name,bold,11,335)
+    const headerHeight=Math.max(158,98+name.length*30+species.length*14+clinic.length*14)
+    const headerBottom=842-headerHeight
+    page.drawRectangle({x:0,y:headerBottom,width:page.getWidth(),height:headerHeight,color:deep})
+    if (portrait) {
+      const {width,height}=portrait.scaleToFit(110,110)
+      const photoBottom=headerBottom+(headerHeight-120)/2
+      page.drawRectangle({x:429,y:photoBottom,width:120,height:120,color:pale})
+      page.drawImage(portrait,{x:434+(110-width)/2,y:photoBottom+5+(110-height)/2,width,height})
+    }
+    let y=lines(clinic,{x:43,y:806,size:11,font:bold,color:pale})
+    y=text('Carteira de vacinação digital',{y:y-7,size:16,font:bold,color:pale,max:335,leading:22})
+    y=lines(name,{x:43,y:y-7,size:28,font:bold,color:white,leading:30})
+    y=lines(species,{x:43,y:y+4,size:11,color:pale})
+    if (pet.birth_date) text('Nascimento '+displayDate(pet.birth_date),{y,size:10,color:pale,max:335})
+    y=headerBottom-22
     y=text('Responsável autorizado: '+pet.tutor,{y})
     y=text(holder?'Assinado digitalmente por '+holder+' · CRMV '+crmv:'PRÉVIA SEM ASSINATURA · Conferência das aplicações',
       {y:y-4,font:bold,color:deep})
@@ -159,24 +175,35 @@ async function vaccinationDocument({pet,company,vaccines,holder,crmv,now}) {
   }
   pageStart()
   for (const d of vaccines) {
-    const title=wrap(d.name,bold,14,354)
-    const details=['Fabricante: '+d.manufacturer,'Aplicada em '+displayDate(d.applied_on)+' · Validade da vacina '+displayDate(d.expires_on),
-      'Lote: '+d.batch,'CRMV da aplicação: '+d.crmv].flatMap(value=>wrap(value,regular,10,354))
-    const height=Math.max(137,63+title.length*17+details.length*13)
+    const title=wrap(d.name,bold,16,307)
+    const maker=wrap(d.manufacturer,regular,10,307)
+    const batch=wrap(d.batch,bold,10,143)
+    const stickerHeight=Math.max(80,39+title.length*19+maker.length*13,62+batch.length*12)
+    const labelImage=d.label_image?await pdf.embedJpg(Uint8Array.from(d.label_image)):null
+    const height=stickerHeight+(labelImage?109:87)
     if (top-height<70) pageStart()
     const bottom=top-height
+    const [accent,stickerPaper]=labelColors[vaccineColor(d.name)]
+    const stickerBottom=top-stickerHeight-10
     page.drawRectangle({x:43,y:bottom,width:509,height,borderColor:border,borderWidth:1,color:white})
-    page.drawRectangle({x:55,y:top-100,width:111,height:85,color:mint})
-    if (d.label_image) {
-      const image=await pdf.embedJpg(Uint8Array.from(d.label_image))
-      const {width,height}=image.scaleToFit(103,77)
-      page.drawImage(image,{x:55+(111-width)/2,y:top-100+(85-height)/2,width,height})
-    } else {
-      text('Sem foto do rótulo',{x:70,y:top-60,size:9,color:muted,max:95})
+    page.drawRectangle({x:55,y:stickerBottom,width:485,height:stickerHeight,color:stickerPaper})
+    page.drawRectangle({x:55,y:top-14,width:485,height:4,color:accent})
+    page.drawRectangle({x:55,y:stickerBottom,width:485,height:3,color:accent})
+    page.drawLine({start:{x:376,y:stickerBottom+9},end:{x:376,y:top-21},color:accent,thickness:.6,dashArray:[3,3]})
+    text('ORLEVET · ETIQUETA DIGITAL',{x:65,y:top-30,size:8,font:bold,color:accent})
+    const nameEnd=lines(title,{x:65,y:top-51,size:16,font:bold,leading:19})
+    lines(maker,{x:65,y:nameEnd-1,size:10,color:muted,leading:13})
+    text('LOTE',{x:387,y:top-30,size:8,font:bold,color:accent})
+    const batchEnd=lines(batch,{x:387,y:top-43,size:10,font:bold,leading:12})
+    text('VALIDADE DA VACINA',{x:387,y:batchEnd-3,size:8,font:bold,color:accent})
+    text(displayDate(d.expires_on),{x:387,y:batchEnd-17,size:10,font:bold})
+    text('Aplicada em '+displayDate(d.applied_on),{x:65,y:stickerBottom-17,size:10,font:bold})
+    text('CRMV da aplicação: '+d.crmv,{x:65,y:stickerBottom-33,size:10})
+    if (labelImage) {
+      const {width,height}=labelImage.scaleToFit(110,48)
+      page.drawImage(labelImage,{x:422+(110-width)/2,y:bottom+43+(48-height)/2,width,height})
     }
-    const y=lines(title,{x:180,y:top-25,size:14,font:bold,leading:17})
-    lines(details,{x:180,y:y-3,size:10,leading:13})
-    page.drawRectangle({x:55,y:bottom+10,width:485,height:26,color:mint})
+    page.drawRectangle({x:55,y:bottom+10,width:485,height:26,color:pale})
     const label=d.due_on&&d.latest===0?'Data de reforço registrada':'Próximo reforço'
     text(label+' · '+vaccineDate(d.due_on),{x:65,y:bottom+19,size:10,font:bold,max:462})
     top=bottom-11

@@ -1,14 +1,17 @@
-.vax-wallet{max-width:1280px;margin:auto;--vax-mint:#e5f6ef;--vax-green:#16604e;--vax-warn:#8f2343;--vax-warn-bg:#fceaf0}
-:root[data-theme=dark] .vax-wallet,:root[data-theme=dark] .vax-grid{--vax-mint:#203f35;--vax-green:#a9ead1;--vax-warn:#ffc1d3;--vax-warn-bg:#462737}
-.vax-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:18px;padding:clamp(20px,4vw,43px);margin-bottom:16px;border-radius:24px;color:#eafaf3;background:radial-gradient(ellipse at 89% 16%,#367d67 0%,transparent 57%),linear-gradient(138deg,#142938,#17493f)}
-.vax-hero h1{margin:9px 0;font-size:clamp(29px,4.2vw,53px);letter-spacing:-.045em;color:#fff}
-.vax-clinic{display:flex;align-items:center;gap:7px;color:#afead5;font-size:.86rem;font-weight:740;overflow-wrap:anywhere}
+.vax-wallet{max-width:1180px;margin:auto;--vax-mint:#f3e9f8;--vax-green:#704476;--vax-warn:#9a3154;--vax-warn-bg:#fceaf0}
+:root[data-theme=dark] .vax-wallet,:root[data-theme=dark] .vax-grid{--vax-mint:#403047;--vax-green:#f5c9ee;--vax-warn:#ffc1d3;--vax-warn-bg:#462737}
+.vax-hero{display:grid;grid-template-columns:minmax(90px,150px) minmax(0,1fr);align-items:center;column-gap:clamp(14px,3vw,34px);row-gap:14px;padding:clamp(18px,3vw,37px);margin-bottom:17px;border:1px solid #5a3658;border-radius:25px;color:#fff3f0;background:radial-gradient(ellipse at 100% 0%,#935579 0%,transparent 55%),repeating-linear-gradient(123deg,#ffffff05 0 1px,transparent 1px 17px),linear-gradient(126deg,#302338,#512d50);box-shadow:0 10px 26px #37203b1c}
+.vax-hero h1{margin:5px 0 0;font-size:clamp(14px,2vw,22px);letter-spacing:-.02em;color:#fce4eb}
+.vax-clinic{display:flex;align-items:center;gap:7px;color:#f2bbcd;font-size:.82rem;font-weight:740;overflow-wrap:anywhere}
 .vax-clinic svg,.vax-hero-links .button svg{width:17px;height:17px}
-.vax-pet{color:#daf3e7;font-size:1rem;overflow-wrap:anywhere}
-.vax-hero-links{display:flex;flex-wrap:wrap;gap:8px}
-.vax-hero-links .button{min-height:38px}
-.vax-hero-links .secondary{background:#e3f8ee;color:#194e40;border-color:#b8e7d3}
-.vax-hero-links .secondary:hover{background:#fff}
+.vax-portrait{aspect-ratio:1;display:grid;place-items:center;min-width:0;overflow:hidden;border:4px solid #ffe1e8;border-radius:25% 25% 23% 23%;box-shadow:0 6px 18px #25162976;background:#efd1df;color:#935579}
+.vax-portrait img{width:100%;height:100%;object-fit:cover}
+.vax-portrait svg{width:42px;height:42px}
+.vax-pet{margin:3px 0;color:#fff4ed;font-family:Orlevet Display,system-ui,sans-serif;font-size:clamp(32px,5.4vw,65px);font-weight:800;line-height:1.02;letter-spacing:-.055em;overflow-wrap:anywhere}
+.vax-pet-details{color:#f3dae5;font-size:.92rem;overflow-wrap:anywhere}.vax-pet-details span{display:block;font-size:.78rem}
+.vax-hero-links{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.vax-hero-links .button{min-height:36px;color:#3b2940;background:#f9e8ed;border-color:#eed0db}
+.vax-hero-links .button:hover{background:#fff}
 .vax-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);gap:10px;margin-bottom:14px}
 .vax-overview>div{display:grid;grid-template-columns:32px minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:10px;align-items:center;border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:13px;color:var(--ink)}
 .vax-overview>div>svg{grid-row:span 2;align-self:start;width:32px;height:32px;padding:7px;border-radius:9px;background:var(--vax-mint);color:var(--vax-green)}
@@ -22,17 +25,24 @@
 .vax-signature{justify-content:flex-start;background:var(--vax-mint);border-color:color-mix(in srgb,var(--vax-green) 25%,var(--line))}
 .vax-signature .button{margin-left:auto}
 .vax-applications{margin-block:20px}.vax-applications h2{margin:0 0 10px}
-.vax-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:13px;--vax-mint:#e5f6ef;--vax-green:#16604e;--vax-warn:#8f2343;--vax-warn-bg:#fceaf0}
-.vax-dose{display:flex;flex-direction:column;min-width:0;gap:11px;border:1px solid var(--line);border-radius:16px;padding:13px;background:var(--surface);box-shadow:var(--shadow);scroll-margin-top:12px}
-.vax-dose>header{display:flex;align-items:center;gap:10px}.vax-dose>header>div{min-width:0;overflow-wrap:anywhere}
-.vax-dose h3{margin:0;color:var(--ink);font-size:1.06rem}.vax-dose>header p{color:var(--muted);font-size:.8rem}
+.vax-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(350px,100%),1fr));gap:15px;--vax-mint:#f3e9f8;--vax-green:#704476;--vax-warn:#9a3154;--vax-warn-bg:#fceaf0}
+.vax-dose{display:flex;flex-direction:column;min-width:0;gap:11px;border:1px solid var(--line);border-radius:17px;padding:13px;background:var(--surface);box-shadow:0 4px 13px #3022380b;scroll-margin-top:12px}
+.vax-coral{--vax-sticker-accent:#a04239;--vax-sticker-paper:#fff0e6}
+.vax-teal{--vax-sticker-accent:#18665e;--vax-sticker-paper:#e7f6ee}
+.vax-violet{--vax-sticker-accent:#654192;--vax-sticker-paper:#f3eafc}
+.vax-gold{--vax-sticker-accent:#855a21;--vax-sticker-paper:#fcf0d6}
+.vax-sticker{position:relative;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(100px,1fr);align-items:stretch;overflow:hidden;border:1px solid color-mix(in srgb,var(--vax-sticker-accent) 36%,transparent);border-block-width:6px;border-radius:11px;background:var(--vax-sticker-paper);color:#302436}
+.vax-sticker-main{min-width:0;align-self:center;overflow-wrap:anywhere;padding:clamp(10px,1.5vw,17px)}
+.vax-sticker-mark{display:block;margin-bottom:6px;color:var(--vax-sticker-accent);font-size:.65rem;font-weight:800;letter-spacing:.045em;text-transform:uppercase}
+.vax-sticker-name{margin:0;color:#302436;font-size:clamp(1.13rem,2.3vw,1.55rem);letter-spacing:-.04em}
+.vax-sticker-maker{color:color-mix(in srgb,var(--vax-sticker-accent) 72%,#302436);font-size:.8rem;margin-top:4px}
+.vax-sticker-code{display:grid;align-content:center;gap:7px;min-width:0;border-left:1px dashed var(--vax-sticker-accent);padding:10px;margin:8px 0;background:#ffffff40;overflow-wrap:anywhere}
+.vax-sticker-code dt{color:var(--vax-sticker-accent);font-size:.68rem;font-weight:760}
+.vax-sticker-code dd{margin:0;color:#302436;font-weight:800;font-size:.84rem;font-variant-numeric:tabular-nums}
+.vax-sticker-actions{display:flex;flex-wrap:wrap;gap:6px}.vax-sticker-actions .button{min-height:32px;padding:4px 8px;font-size:.74rem}
+.vax-sticker-actions [hidden]{display:none}
 .vax-dose-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:var(--vax-mint);color:var(--vax-green)}
 .vax-dose-icon svg{width:19px;height:19px}
-.vax-photo{position:relative;display:grid;place-items:center;height:145px;overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--background)}
-.vax-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:5px}
-.vax-photo:not(.vax-photo-empty) span{position:absolute;bottom:6px;right:6px;padding:3px 6px;border-radius:6px;background:var(--surface);color:var(--ink);font-size:.72rem}
-.vax-photo span svg{width:13px;height:13px}
-.vax-photo-empty{align-content:center;gap:7px;border-style:dashed;color:var(--muted);font-size:.8rem}.vax-photo-empty>svg{color:var(--brand)}
 .vax-dose-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0}
 .vax-dose-data>div{padding:7px 8px;background:var(--background);border-radius:8px}
 .vax-dose-data dt{font-size:.73rem;color:var(--muted)}.vax-dose-data dd{margin:1px 0 0;overflow-wrap:anywhere;font-weight:700}
@@ -45,7 +55,8 @@
 .vax-photo-preview{max-height:135px;max-width:100%;object-fit:contain;border-radius:7px;margin:7px 0}
 .vax-photo-preview[hidden]{display:none}
 @media(max-width:650px){
-  .vax-hero{grid-template-columns:minmax(0,1fr);gap:12px;border-radius:17px}
+  .vax-hero{grid-template-columns:minmax(76px,27%) minmax(0,1fr);gap:11px;border-radius:19px}
+  .vax-portrait{border-width:3px}.vax-clinic{font-size:.72rem}.vax-hero h1{font-size:.9rem}.vax-pet-details{font-size:.81rem}
   .vax-overview{grid-template-columns:1fr 1fr;gap:7px}.vax-overview>div:nth-child(2){grid-row:1;grid-column:1/-1}
   .vax-overview>div{grid-template-columns:25px minmax(0,1fr);gap:4px 6px;padding:9px}.vax-overview>div>svg{width:25px;height:25px;padding:5px}
   .vax-overview strong{font-size:.95rem}.vax-signature .button{margin-left:0}
