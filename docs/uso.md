@@ -25,6 +25,9 @@ O superadministrador tem acesso aos dados de configuração da empresa. Prontuá
 
 ## Cuidados, portal e loja
 
+- Em **Banho e tosa**, use **Receber pet** para registrar o serviço. Filtre a fila pela etapa e abra o atendimento para atualizar o andamento, registrar observações e concluir a retirada.
+- Em **Hotel e creche**, o **Mapa de vagas** mostra os espaços disponíveis, ocupados e bloqueados. Use **Receber nesta vaga** para selecionar um espaço livre. O administrador pode cadastrar, bloquear ou liberar vagas. A saída registrada no atendimento devolve a vaga ao mapa.
+
 - Em **Central de cuidados**, abra um atendimento em **Banho e tosa**, **Exames**, **Internação** ou **Hotel e creche**. Use **Próxima etapa** para mover o atendimento pela fila. Cadastre leitos e vagas como administrador. O encerramento devolve o espaço à lista de disponíveis.
 - O acesso de exames e internação exige CRMV. Use **Observação interna** para registrar a evolução da equipe. Preencha **Resumo para o tutor** para publicar a orientação no portal. O resultado de exame é compartilhado na etapa **Liberado**, após validação.
 - Na ficha do paciente, informe data, fabricante, lote e validade ao registrar uma vacina. Quando houver reforço, informe a próxima data. O radar identifica vacinas vencidas ou com reforço nos próximos sete dias. Cada nova aplicação substitui a anterior na fila de reforço, sem alterar o histórico.
@@ -69,6 +72,8 @@ Use **Ctrl+K** ou **⌘+K** para buscar páginas do menu. A marca **Orlevet** no
 Em **Demonstração**, alterne entre **Ver superadmin** e **Ver painel da empresa** para testar a publicação do site. Use dados fictícios e endereços `@example.test`. As alterações ficam na base compartilhada da demonstração. Convites reais são gerados apenas no ambiente privado.
 
 ## Vendas e retaguarda
+
+- Em **Estoque e serviços**, busque por nome, SKU ou código de barras. Os filtros mostram mercadorias, serviços, itens sem saldo e estoque baixo. Abra **Dar entrada** no cartão da mercadoria para selecionar o produto e registrar a quantidade. **Movimentações recentes** reúne entradas e saídas.
 
 Na **Central de operação**, acompanhe agenda, vendas e estoque. Os indicadores do dia se atualizam automaticamente com o painel aberto. O **Radar da operação** leva à fila de cobranças, à lista de estoque baixo ou à retaguarda, conforme seu perfil.
 

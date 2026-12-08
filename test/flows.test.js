@@ -447,6 +447,9 @@ test('stock captures fiscal fields and the redesigned PDV handles barcode scans 
   const edit=stock+'/produto/'+product.id
   assert.equal((await get(a+'/estoque/produto/'+product.id,aSession)).status,404)
   assert.match((await get(stock,bSession)).text,/Pendente/)
+  assert.match((await get(stock+'?q=racao+de+teste',bSession)).text,/class="stock-item service-tone-rose"/)
+  assert.match((await get(stock+'?q='+barcode,bSession)).text,/BETA-PDV/)
+  assert.doesNotMatch((await get(stock+'?visao=servicos&q=BETA-PDV',bSession)).text,/class="stock-item service-tone-/)
   assert.equal((await submit(stock,{...draft,sku:'BETA-DUP',gtin:'0'+barcode},bSession)).status,409)
   assert.equal((await submit(edit,{...draft,cfop:'5102',unidade_comercial:'UN',icms_origem:'0',
     icms_situacao_tributaria:'102',pis_situacao_tributaria:'07',cofins_situacao_tributaria:'07'},bSession)).status,303)
@@ -455,6 +458,10 @@ test('stock captures fiscal fields and the redesigned PDV handles barcode scans 
   assert.equal(profile.cfop,'5102')
   assert.match((await get(stock,bSession)).text,/Completo/)
   await submit(stock,{action:'entry',product:product.id,quantity:5,operation:'z'.repeat(43)},bSession)
+  const stocked=await get(stock+'?acao=entrada&produto='+product.id,bSession)
+  assert.match(stocked.text,/id="form-entrada" open/)
+  assert.match(stocked.text,/Entrada manual/)
+  assert.doesNotMatch((await get(stock+'?baixo=1&q=BETA-PDV',bSession)).text,/class="stock-item service-tone-/)
 
   const list=await get(b+'/pdv/produtos?q='+barcode,bSession)
   assert.equal(JSON.parse(list.text)[0].id,product.id)
@@ -638,9 +645,25 @@ test('care keeps private notes private and enforces clinical scope, bed occupanc
   const groomingPath=grooming.response.headers.get('location').split('?')[0]
   assert.equal((await act(groomingPath+'/avancar',{stage:'3'},staffSession,groomingPath)).status,400)
   assert.equal((await act(groomingPath+'/avancar',{stage:'1',shared_note:'Avelã já entrou em banho.'},staffSession,groomingPath)).status,303)
+  assert.match((await get(care+'?area=grooming&etapa=1',staffSession)).text,/Higiene da Avelã/)
+  assert.doesNotMatch((await get(care+'?area=grooming&etapa=0',staffSession)).text,/Higiene da Avelã/)
+  assert.match((await get(groomingPath,staffSession)).text,/Voltar ao painel/)
   assert.match((await get(portal,tutorSession)).text,/Avelã já entrou em banho/)
   assert.doesNotMatch((await get(portal,tutorSession)).text,/ANOTACAO INTERNA AVALIACAO/)
   assert.equal((await get(groomingPath,tutorSession)).status,403)
+
+  const boarding=care+'?area=boarding'
+  assert.equal((await act(care+'/espacos',{kind:'boarding',name:'Jardim A'},staffSession,boarding)).status,403)
+  assert.equal((await act(care+'/espacos',{kind:'boarding',name:'Jardim A'},aSession,boarding)).status,303)
+  const slot=(await one(db,"SELECT id FROM care_spaces WHERE company_id=? AND name='Jardim A'",company)).id
+  assert.match((await get(boarding+'&vaga='+slot,staffSession)).text,/value="\d+" selected>Jardim A/)
+  const stay=await act(care+'/abrir',{kind:'boarding',pet:carePet,space:slot,title:'Estadia na creche'},staffSession,boarding)
+  assert.equal(stay.status,303)
+  const stayPath=stay.response.headers.get('location').split('?')[0]
+  assert.match((await get(boarding,staffSession)).text,/service-space-ocupada/)
+  assert.equal((await act(stayPath+'/avancar',{stage:'1'},staffSession,stayPath)).status,303)
+  assert.equal((await act(stayPath+'/avancar',{stage:'2'},staffSession,stayPath)).status,303)
+  assert.match((await get(boarding,staffSession)).text,/service-space-livre/)
 
   assert.equal((await act(care+'/espacos',{kind:'hospital',name:'Leito A'},aSession,care+'?area=hospital')).status,303)
   const space=(await one(db,"SELECT id FROM care_spaces WHERE company_id=? AND name='Leito A'",company)).id

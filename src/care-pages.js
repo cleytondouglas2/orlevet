@@ -15,10 +15,101 @@ export const vaccineForm=(ctx,action)=>startForm(ctx,action,
 const saved=ctx=>flash(ctx.url.searchParams.has('salvo')?'Registro salvo.':'')
 const areaRoot=ctx=>careRoot(ctx)+'/cuidados'
 const formatWeight=grams=>new Intl.NumberFormat('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3}).format(grams/1000)+' kg'
+const serviceAssets={styles:[...extensionAssets.styles,'/assets/service-panels.css']}
+const stageIcons=['paw','activity','clock','spark','shield','check']
 
 function state(item) {
   if (item.outcome==='cancelled') return chip('Cancelado','gray')
   return chip(stepName(item),item.finished_at?'green':'blue')
+}
+
+function serviceHeader(kind,subtitle,actions,title=workflows[kind].name) {
+  return `<header class="service-hero service-${kind}"><div><h1>${e(title)}</h1><p>${e(subtitle)}</p>
+    <div class="service-actions">${actions}</div></div><img src="/assets/operacao-${kind}.webp" alt="" width="480" height="620" fetchpriority="high"></header>`
+}
+
+function serviceCase(ctx,item,root) {
+  const boarding=item.kind==='boarding'
+  const initial=Array.from(item.pet)[0]?.toLocaleUpperCase('pt-BR')||'P'
+  return `<article class="service-case"><header><span class="service-avatar">${item.has_photo?
+    `<img src="${e(careRoot(ctx)+'/pacientes/'+item.pet_id+'/foto')}" alt="" loading="lazy">`:e(initial)}</span>
+    <div><h3>${e(item.pet)}</h3><p>${e(item.tutor)}</p></div></header>
+    <p>${e(item.title)}</p><div class="service-case-info">${state(item)}${item.space?chip(item.space,'gray'):''}
+      <time>${e(displayTime(item.created_at))}</time></div>
+    ${link(boarding?'Acompanhar estadia':'Acompanhar serviço',root+'/atendimento/'+item.id,'arrow')}</article>`
+}
+
+function serviceHistory(recent,root) {
+  return `<details class="service-history"><summary>Histórico recente</summary>
+    ${recent.length?dataTable(['Pet','Serviço','Situação','Encerrado em',''],recent.map(item=>[
+      e(item.pet),e(item.title),state(item),e(displayTime(item.finished_at)),link('Ver histórico',root+'/atendimento/'+item.id,'clock')
+    ])):empty('clock','Nenhum atendimento encerrado','As entregas e os cancelamentos aparecem aqui.')}</details>`
+}
+
+function spaceMap(ctx,spaces,root) {
+  return `<section class="service-section" id="vagas"><header><div><h2>Mapa de vagas</h2><p>Veja quais espaços estão livres e acompanhe os pets hospedados.</p></div>
+    ${ctx.company.role==='owner'?`<details class="service-config"><summary>Adicionar vaga</summary>${startForm(ctx,root+'/espacos',
+      `<input type="hidden" name="kind" value="boarding">${field('Nome da vaga','name',{required:true,max:70})}${button('Salvar vaga','plus')}`)}</details>`:''}</header>
+    ${spaces.length?`<div class="service-space-grid">${spaces.map(space=>{
+      const status=space.case_id?'ocupada':space.active?'livre':'bloqueada'
+      return `<article class="service-space service-space-${status}"><div class="service-space-top"><span class="service-avatar">${icon(space.case_id?'paw':space.active?'building':'shield')}</span>
+        ${chip(status==='ocupada'?'Ocupada':status==='livre'?'Disponível':'Bloqueada',space.case_id?'blue':space.active?'green':'gray')}</div>
+        <h3>${e(space.name)}</h3>${space.case_id?`<p>${e(space.pet)}</p>${link('Ver estadia',root+'/atendimento/'+space.case_id,'arrow')}`:
+          (space.active?link('Receber nesta vaga',root+'?area=boarding&vaga='+space.id+'#recepcao','plus'):'')+
+          (ctx.company.role==='owner'?startForm(ctx,root+'/espacos/'+space.id,`<button class="button secondary">${space.active?'Bloquear vaga':'Liberar vaga'}</button>`):'')}</article>`
+    }).join('')}</div>`:empty('building','Nenhuma vaga cadastrada','O administrador pode adicionar vagas neste painel.')}</section>`
+}
+
+async function servicePage(ctx,kind) {
+  const {db,company,url}=ctx
+  const root=areaRoot(ctx)
+  const flow=workflows[kind]
+  const boarding=kind==='boarding'
+  const [patients,active,recent,spaces]=await Promise.all([
+    all(db,`SELECT p.id,p.name,c.name AS tutor FROM pets p JOIN clients c ON c.company_id=p.company_id AND c.id=p.client_id
+      WHERE p.company_id=? ORDER BY p.name,p.id`,company.id),
+    all(db,`SELECT b.id,b.pet_id,b.title,b.stage,b.kind,b.created_at,b.finished_at,b.outcome,p.name AS pet,p.photo IS NOT NULL AS has_photo,
+      c.name AS tutor,s.name AS space FROM care_cases b JOIN pets p ON p.company_id=b.company_id AND p.id=b.pet_id
+      JOIN clients c ON c.company_id=b.company_id AND c.id=b.client_id LEFT JOIN care_spaces s ON s.company_id=b.company_id AND s.id=b.space_id
+      WHERE b.company_id=? AND b.kind=? AND b.finished_at IS NULL ORDER BY b.created_at,b.id`,company.id,kind),
+    all(db,patientCases+` WHERE b.company_id=? AND b.kind=? AND b.finished_at IS NOT NULL ORDER BY b.finished_at DESC,b.id DESC LIMIT 30`,company.id,kind),
+    boarding?all(db,`SELECT s.id,s.name,s.active,b.id AS case_id,p.name AS pet FROM care_spaces s
+      LEFT JOIN care_cases b ON b.company_id=s.company_id AND b.space_id=s.id AND b.finished_at IS NULL
+      LEFT JOIN pets p ON p.company_id=b.company_id AND p.id=b.pet_id WHERE s.company_id=? AND s.kind='boarding' ORDER BY s.name,s.id`,company.id):[]
+  ])
+  const free=spaces.filter(space=>space.active&&!space.case_id)
+  const occupied=spaces.filter(space=>space.case_id)
+  const blocked=spaces.length-free.length-occupied.length
+  const stages=flow.stages.slice(0,-1).map((label,index)=>({label,index,cases:active.filter(item=>item.stage===index)}))
+  const chosen=stages.find(step=>String(step.index)===url.searchParams.get('etapa'))
+  const stageRoot=root+'?area='+kind
+  const counts=boarding?[
+    ['Disponíveis',free.length,'green','building'],['Ocupadas',occupied.length,'blue','paw'],['Bloqueadas',blocked,'amber','shield']
+  ]:[['Na fila',active.length,'blue','paw'],['Em execução',active.filter(item=>item.stage>0&&item.stage<stages.length-1).length,'violet','activity'],
+    ['Prontos para retirada',stages.at(-1).cases.length,'green','check']]
+  const metrics=`<div class="service-metrics">${counts.map(([label,count,tone,symbol])=>`<article class="service-metric service-tone-${tone}">
+    <span>${icon(symbol)}</span><div><strong>${count}</strong><small>${label}</small></div></article>`).join('')}</div>`
+  const start=(!boarding||free.length)&&patients.length?startForm(ctx,root+'/abrir',`<input type="hidden" name="kind" value="${kind}">
+    ${field('Paciente','pet',{choices:patients.map(p=>[p.id,p.name+' · '+p.tutor]),required:true,value:url.searchParams.get('patient')})}
+    ${boarding?field('Vaga disponível','space',{choices:free.map(s=>[s.id,s.name]),required:true,value:url.searchParams.get('vaga')}):''}
+    ${field(boarding?'Identificação da estadia':'Serviço solicitado','title',{max:100,required:true,placeholder:boarding?'Ex.: Creche diária':'Ex.: Banho e tosa higiênica'})}
+    ${field('Observação para a equipe','internal_note',{max:1600,multiline:true})}${button(boarding?'Confirmar entrada':'Receber para o serviço','check')}`):
+    `<p>${patients.length?'Não há vagas disponíveis neste momento.':'Cadastre um paciente para registrar a entrada.'}</p>`+
+    (patients.length?'':link('Cadastrar paciente',careRoot(ctx)+'/pacientes/novo','plus'))
+  const filters=`<nav class="service-filters" aria-label="Filtrar por etapa"><a href="${e(stageRoot)}#atendimentos"${chosen?'':' aria-current="page"'}>Todas <b>${active.length}</b></a>
+    ${stages.map(step=>`<a href="${e(stageRoot+'&etapa='+step.index)}#atendimentos"${chosen===step?' aria-current="page"':''}>${step.label} <b>${step.cases.length}</b></a>`).join('')}</nav>`
+  const columns=`<div class="service-board">${(chosen?[chosen]:stages).map(({index,label,cases})=>`<section class="service-lane service-stage-${index}">
+    <h3>${icon(stageIcons[index]||'check')} ${label} <span>${cases.length}</span></h3>
+    ${cases.length?cases.map(item=>serviceCase(ctx,item,root)).join(''):'<p class="service-lane-empty">Nenhum pet nesta etapa.</p>'}</section>`).join('')}</div>`
+  const subtitle=boarding?'Acompanhe as vagas, organize as entradas e registre a saída de cada pet.':'Acompanhe cada pet da chegada à retirada e encontre os serviços por etapa.'
+  return shell(ctx,flow.name,`<div class="service-page service-${kind}">${serviceHeader(kind,subtitle,
+    link(boarding?'Registrar entrada':'Receber pet','#recepcao','plus','primary')+
+    (boarding?link('Ver vagas','#vagas','grid'):link('Ver fila','#atendimentos','grid'))+link('Central de cuidados',root,'chevron'))}
+    ${saved(ctx)}${metrics}${boarding?spaceMap(ctx,spaces,root):''}
+    <section class="service-section" id="atendimentos"><header><div><h2>${boarding?'Pets em atendimento':'Fila de banho e tosa'}</h2>
+    <p>${boarding?'Veja os pets recebidos e os que já estão hospedados.':'Toque em uma etapa para ver os pets que estão nela.'}</p></div></header>${filters}${columns}</section>
+    <div class="service-bottom"><section id="recepcao" class="service-section"><h2>${boarding?'Registrar entrada':'Receber pet'}</h2>${start}</section>
+    ${serviceHistory(recent,root)}</div></div>`,{...serviceAssets,serviceArea:kind})
 }
 
 export async function carePage(ctx) {
@@ -27,6 +118,7 @@ export async function carePage(ctx) {
   const kinds=careKinds(company)
   const areas=company.role==='owner'&&!company.crmv?[...kinds,'hospital']:kinds
   const area=areas.includes(url.searchParams.get('area'))?url.searchParams.get('area'):null
+  if (area==='grooming'||area==='boarding') return servicePage(ctx,area)
   const flow=workflows[area]
   const canTreat=kinds.includes(area)
   const clinicalSection=flow?.clinical&&canTreat?(area==='hospital'?'internacoes':'exames'):null
@@ -100,6 +192,12 @@ export async function casePage(ctx,id,errors) {
   const patient=clinicalSection?
     link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+item.pet_id+(item.kind==='hospital'?'?internacao='+item.id:''),'activity','primary'):
     link('Ficha do paciente',root+'/paciente/'+item.pet_id,'paw')
+  if (item.kind==='grooming'||item.kind==='boarding') {
+    return shell(ctx,flow.name,`<div class="service-page">
+      ${serviceHeader(item.kind,item.title+(item.space?' · '+item.space:''),link('Voltar ao painel',root+'?area='+item.kind,'chevron')+patient,item.pet)}
+      ${saved(ctx)}${card('Etapas',state(item)+timeline)}<div class="ext-split"><div>${log}</div><div>${actions}</div></div></div>`,
+      {...serviceAssets,serviceArea:item.kind})
+  }
   return shell(ctx,flow.name,headline(item.title,item.pet+(item.space?' · '+item.space:''),patient)+
     saved(ctx)+card('Etapas',state(item)+timeline)+`<div class="ext-split"><div>${log}</div><div>${actions}</div></div>`,{...extensionAssets,clinicalSection})
 }

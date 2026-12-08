@@ -98,6 +98,7 @@ export function shell(ctx, title, content, assets) {
   const path=ctx.url.pathname
   const vetSpace=clinical&&(path===vetRoot||path.startsWith(vetRoot+'/')||path.startsWith(root+'/prontuario/')||assets?.clinicalSection)
   const section=assets?.clinicalSection||(path.startsWith(root+'/prontuario/')?'prontuarios':null)
+  const serviceArea=assets?.serviceArea
   const layoutAssets={...assets,assistant:ticoContext(ctx,Boolean(vetSpace)),
     styles:[...(operational?['/assets/operations.css?v=2']:[]),...(assets?.styles||[]),...(clinical?['/assets/veterinary.css?v=4']:[])],
     scripts:[...(assets?.scripts||[]),...(clinical?['/assets/veterinary.js?v=4']:[])]}
@@ -118,7 +119,9 @@ export function shell(ctx, title, content, assets) {
         ${navItem('Central de operação','grid',root,ctx)}
         ${navItem('Agenda','calendar',root+'/agenda',ctx)}
         ${navItem('Solicitações de agenda','clock',root+'/solicitacoes',ctx)}
-        ${navItem('Central de cuidados','activity',root+'/cuidados',ctx)}
+        ${navItem('Central de cuidados','activity',root+'/cuidados',ctx,serviceArea?false:undefined)}
+        ${navItem('Banho e tosa','paw',root+'/cuidados?area=grooming',ctx,serviceArea==='grooming')}
+        ${navItem('Hotel e creche','building',root+'/cuidados?area=boarding',ctx,serviceArea==='boarding')}
         ${navItem('Pacientes','paw',root+'/pacientes',ctx)}
         ${navItem('Tutores','users',root+'/tutores',ctx)}</div>
         <div class="nav-group"><span class="group-label">COMERCIAL</span>

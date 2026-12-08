@@ -15,10 +15,7 @@
 .ncm-results button:hover { border-color:var(--brand) }
 .ncm-results strong { margin-right:6px; color:var(--brand); font-variant-numeric:tabular-nums }
 .fiscal-source a { color:var(--brand); text-decoration:underline }
-.stock-grid { grid-template-columns:minmax(0,1fr) minmax(360px,.9fr) }
-@media (max-width:1040px) { .stock-grid { grid-template-columns:minmax(0,1fr) } }
 @media (max-width:560px) { .product-fiscal .form-grid,.fiscal-lookup { grid-template-columns:minmax(0,1fr) } }
-.catalog-links{gap:5px;margin-bottom:8px}
 .product-lookup,.cest-lookup {padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--background)}
 .product-lookup[hidden],.cest-lookup[hidden],[data-goods-only][hidden] {display:none}
 .lookup-heading,.lookup-actions {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}

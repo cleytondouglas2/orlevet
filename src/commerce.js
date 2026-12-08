@@ -1,8 +1,9 @@
 import { token } from './auth.js'
 import { all, one, run, transaction, audit, insertId } from './db.js'
-import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, link, shell } from './view.js'
+import { button, card, chip, csrf, dataTable, e, empty, field, flash, headline, icon, link, shell } from './view.js'
 import { barcodeValue, fiscalReady, productFiscalFields, productFiscalRegime, productProfile, saveProductProfile } from './product-fiscal.js'
 import { requireCash } from './cash-register.js'
+import { foldCatalogText } from './catalog-text.js'
 const currency = cents => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100)
 const datetime = date => new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(date)
 const paths = { estoque:'Estoque', financeiro:'Financeiro' }
@@ -11,7 +12,8 @@ const entryTypes = ['Receita','Despesa']
 const options = list => list.map(item=>[item,item])
 const amountField = label => field(label,'amount',{required:true,max:12,placeholder:'0,00'})
 const idempotency = () => `<input type="hidden" name="operation" value="${token()}">`
-const catalogAssets={styles:['/assets/product-catalog.css?v=4'],scripts:['/assets/product-catalog.js?v=4']}
+const catalogAssets={styles:['/assets/product-catalog.css?v=5'],scripts:['/assets/product-catalog.js?v=4']}
+const stockAssets={...catalogAssets,styles:[...catalogAssets.styles,'/assets/service-panels.css']}
 const productData=`SELECT p.id,p.name,p.sku,p.price,p.stock,p.gtin,p.item_type,f.profile FROM products p
   LEFT JOIN fiscal_products f ON f.company_id=p.company_id AND f.product_id=p.id WHERE p.company_id=?`
 
@@ -57,40 +59,90 @@ export async function editProductPage(ctx,id,{missing},goodsOnly=false) {
     flash(url.searchParams.has('salvo')?'Produto atualizado.':'')+card('Cadastro do produto',productForm(ctx,root,product,await productFiscalRegime(ctx))),catalogAssets)
 }
 
+const stockFilters={todos:'Todos os itens',mercadorias:'Mercadorias',baixo:'Estoque baixo',zerado:'Sem saldo',servicos:'Serviços'}
+const perStockPage=24
+
+async function stockPage(ctx,root) {
+  const {db,company,url}=ctx
+  const [regime,products,movements]=await Promise.all([
+    productFiscalRegime(ctx),all(db,productData+' ORDER BY p.name,p.id',company.id),
+    all(db,`SELECT m.delta,m.description,m.created_at,p.name FROM stock_movements m JOIN products p ON p.company_id=m.company_id AND p.id=m.product_id
+      WHERE m.company_id=? ORDER BY m.id DESC LIMIT 25`,company.id)
+  ])
+  const stock=root+'/estoque'
+  const requested=url.searchParams.get('visao')
+  const filter=url.searchParams.has('baixo')?'baixo':Object.hasOwn(stockFilters,requested)?requested:'todos'
+  const query=(url.searchParams.get('q')||'').trim().slice(0,100)
+  const term=foldCatalogText(query)
+  const goods=products.filter(item=>item.item_type==='goods')
+  const groups={todos:products,mercadorias:goods,baixo:goods.filter(item=>item.stock<=3),zerado:goods.filter(item=>item.stock===0),
+    servicos:products.filter(item=>item.item_type==='service')}
+  const results=groups[filter].filter(item=>!term||[item.name,item.sku,item.gtin||''].some(value=>foldCatalogText(value).includes(term)))
+  const totalPages=Math.max(1,Math.ceil(results.length/perStockPage))
+  const requestedPage=Number(url.searchParams.get('pagina'))
+  const page=Number.isInteger(requestedPage)?Math.min(Math.max(1,requestedPage),totalPages):1
+  const href=(view,number=1,action='',product)=>{
+    const params=new URLSearchParams()
+    if (view!=='todos') params.set(view==='baixo'?'baixo':'visao',view==='baixo'?'1':view)
+    if (query) params.set('q',query)
+    if (number>1) params.set('pagina',number)
+    if (action) params.set('acao',action)
+    if (product) params.set('produto',product)
+    return stock+(params.size?'?'+params:'')
+  }
+  const fiscal=company.role==='owner'&&!ctx.demo
+  const listings=results.slice((page-1)*perStockPage,page*perStockPage)
+  const catalog=listings.length?`<div class="stock-card-grid">${listings.map(item=>{
+    const service=item.item_type==='service'
+    const tone=service?'violet':item.stock===0?'rose':item.stock<=3?'amber':'green'
+    const status=service?'Serviço':item.stock===0?'Sem saldo':item.stock<=3?'Estoque baixo':'Em estoque'
+    return `<article class="stock-item service-tone-${tone}"><header><span class="service-avatar">${icon(service?'spark':'box')}</span>${chip(status,tone)}</header>
+      <h3>${e(item.name)}</h3><p><span>SKU ${e(item.sku)}</span>${item.gtin?`<span>${e(item.gtin)}</span>`:''}</p>
+      <dl><div><dt>Preço de venda</dt><dd>${e(currency(item.price))}</dd></div>${service?'':`<div><dt>Saldo disponível</dt><dd>${item.stock} un.</dd></div>`}</dl>
+      <div class="stock-item-actions">${!service?link('Dar entrada',href(filter,page,'entrada',item.id)+'#form-entrada','plus'):''}
+      ${fiscal?link('Editar',stock+'/produto/'+item.id,'chevron'):''}</div>
+      ${fiscal&&!service?`<p class="stock-fiscal">${icon('file')} Fiscal ${fiscalReady(JSON.parse(item.profile||'{}'),regime)?chip('Completo','green'):chip('Pendente','amber')}</p>`:''}</article>`
+  }).join('')}</div>`:empty('box',query?'Nenhum item encontrado':filter==='baixo'?'Nenhum estoque baixo':'Nenhum item nesta visão',
+    query?'Tente outro nome, SKU ou código de barras.':filter==='baixo'?'Nenhuma mercadoria com saldo de até três unidades.':'Selecione outro filtro ou cadastre um item.')
+  const paging=totalPages>1?`<nav class="service-actions stock-paging" aria-label="Páginas do catálogo">
+    ${page>1?link('Anterior',href(filter,page-1)+'#catalogo','chevron'):''}<span>Página ${page} de ${totalPages}</span>
+    ${page<totalPages?link('Próxima',href(filter,page+1)+'#catalogo','arrow'):''}</nav>`:''
+  const filterNav=`<nav class="service-filters" aria-label="Filtrar catálogo">${Object.entries(stockFilters).map(([key,label])=>
+    `<a href="${e(href(key))}#catalogo"${filter===key?' aria-current="page"':''}>${label} <b>${groups[key].length}</b></a>`).join('')}</nav>`
+  const entry=goods.length?`<form method="post" class="stack" action="${stock}">${csrf(ctx)}${idempotency()}
+    <input type="hidden" name="action" value="entry">${field('Produto','product',{required:true,choices:goods.map(item=>[item.id,`${item.name} · ${item.stock} no estoque`]),value:url.searchParams.get('produto')})}
+    ${field('Quantidade','quantity',{type:'number',required:true})}${button('Registrar entrada','check')}</form>`:
+    '<p>Cadastre uma mercadoria para registrar a primeira entrada.</p>'
+  const action=url.searchParams.get('acao')
+  const showTools=action==='entrada'||action==='cadastrar'
+  const shortcuts=link('Cadastrar item',href(filter,page,'cadastrar')+'#form-produto','plus','primary')+
+    link('Dar entrada',href(filter,page,'entrada')+'#form-entrada','box')+link('Ver movimentações','#movimentacoes','clock')
+  return shell(ctx,'Estoque',`<div class="service-page stock-page"><header class="service-hero service-stock"><div><h1>Estoque e serviços</h1>
+    <p>Encontre produtos pelo nome ou código, acompanhe os saldos e registre entradas.</p><div class="service-actions">${shortcuts}</div></div>
+    <img src="/assets/operacao-estoque.webp" alt="" width="480" height="620" fetchpriority="high"></header>
+    ${flash(url.searchParams.has('salvo')?'Operação registrada.':'')}
+    <div class="service-metrics">${[['mercadorias','box','blue'],['baixo','alert','amber'],['zerado','minus','rose'],['servicos','spark','violet']].map(([key,symbol,tone])=>
+      `<a class="service-metric service-tone-${tone}" href="${e(href(key))}#catalogo"><span>${icon(symbol)}</span><div><strong>${groups[key].length}</strong><small>${stockFilters[key]}</small></div></a>`).join('')}</div>
+    <div class="stock-workspace${showTools?' stock-tools-first':''}"><section class="service-section" id="catalogo"><header><div><h2>${stockFilters[filter]==='Todos os itens'?'Catálogo':stockFilters[filter]}</h2>
+    <p>${results.length} ${results.length===1?'item':'itens'}</p></div></header>
+    <form action="${stock}" method="get" class="stock-search">${filter==='baixo'?'<input type="hidden" name="baixo" value="1">':filter==='todos'?'':`<input type="hidden" name="visao" value="${filter}">`}
+    ${field('Buscar no catálogo','q',{max:100,value:query,placeholder:'Nome, SKU ou código de barras',type:'search'})}${button('Buscar','search')}
+    ${query?link('Limpar',stock+(filter==='baixo'?'?baixo=1':filter==='todos'?'':'?visao='+filter),'x'):''}</form>
+    ${filterNav}${catalog}${paging}</section>
+    <aside class="stock-tools" aria-label="Ferramentas do estoque"><details id="form-entrada"${action==='entrada'?' open':''}><summary>${icon('box')} Dar entrada no estoque</summary>${entry}</details>
+    <details id="form-produto"${action==='cadastrar'?' open':''}><summary>${icon('plus')} Cadastrar produto ou serviço</summary>${productForm(ctx,root,undefined,regime)}</details></aside></div>
+    <section class="service-section" id="movimentacoes"><header><div><h2>Movimentações recentes</h2><p>Entradas e saídas registradas no estoque</p></div></header>
+    ${movements.length?dataTable(['Produto','Quantidade','Origem','Data'],movements.map(item=>[e(item.name),
+      chip((item.delta>0?'+':'')+item.delta,item.delta>0?'green':'amber'),e(item.description),e(datetime(item.created_at))])):
+      empty('clock','Sem movimentações','As entradas e vendas aparecem aqui.')}</section></div>`,stockAssets)
+}
+
 export async function commercePage(ctx, path) {
   const {db, company, url}=ctx
   const id=company.id
   const root=ctx.base+'/empresa/'+company.slug
   let description, primary, secondary
-  if (path==='estoque') {
-    const regime=await productFiscalRegime(ctx)
-    const products=await all(db,productData+' ORDER BY p.name',id)
-    const low=url.searchParams.has('baixo')
-    const listed=low?products.filter(p=>p.item_type==='goods'&&p.stock<=3):products
-    const goods=products.filter(p=>p.item_type==='goods')
-    const fiscal=company.role==='owner'&&!ctx.demo
-    const movements=await all(db,`SELECT m.*,p.name FROM stock_movements m JOIN products p ON p.company_id=m.company_id AND p.id=m.product_id
-      WHERE m.company_id=? ORDER BY m.id DESC LIMIT 25`,id)
-    description='Gerencie mercadorias, serviços e movimentações de estoque.'
-    primary=card(low?'Estoque baixo':'Catálogo',`<div class="inline catalog-links">
-      ${link('Todos os itens',root+'/estoque','grid',low?'secondary':'primary')}${link('Estoque baixo',root+'/estoque?baixo=1','box',low?'primary':'secondary')}</div>`+
-      (listed.length?dataTable(['Código','Item','Preço','Saldo',...(fiscal?['Fiscal','']:[])],listed.map(p=>[
-      `${e(p.sku)}${p.gtin?`<small>${e(p.gtin)}</small>`:''}`,`${e(p.name)}<small>${p.item_type==='goods'?'Mercadoria':'Serviço'}</small>`,
-      e(currency(p.price)),p.item_type==='goods'?p.stock:'—',
-      ...(fiscal?[p.item_type==='service'?'—':fiscalReady(JSON.parse(p.profile||'{}'),regime)?chip('Completo','green'):chip('Pendente','amber'),
-        link('Editar',root+'/estoque/produto/'+p.id,'chevron')]:[])
-    ])):empty('box',low?'Nenhum estoque baixo':'Catálogo vazio',low?'Nenhuma mercadoria com saldo de até três unidades.':'Cadastre a primeira mercadoria ou serviço.')))+
-      card('Movimentações recentes',movements.length?dataTable(['Produto','Quantidade','Origem','Data'],movements.map(m=>[
-        e(m.name),m.delta>0?'+'+m.delta:m.delta,e(m.description),e(datetime(m.created_at))
-      ])):empty('clock','Sem movimentações','As entradas e vendas aparecem aqui.'))
-    secondary=card('Cadastrar produto',productForm(ctx,root,undefined,regime))
-    if (goods.length) {
-      secondary+=card('Dar entrada no estoque',`<form method="post" class="stack">${csrf(ctx)}${idempotency()}
-        <input type="hidden" name="action" value="entry">
-        ${field('Produto','product',{required:true,choices:goods.map(p=>[p.id,`${p.name} · ${p.stock} no estoque`])})}
-        ${field('Quantidade','quantity',{type:'number',required:true})}${button('Registrar entrada','check')}</form>`)
-    }
-  }
+  if (path==='estoque') return stockPage(ctx,root)
   if(path==='financeiro') {
     const amounts=await one(db,`SELECT COALESCE(sum(CASE WHEN amount>0 THEN amount END),0) AS receipts,
       COALESCE(-sum(CASE WHEN amount<0 THEN amount END),0) AS expenses FROM cash_movements WHERE company_id=?`,id)
@@ -105,11 +157,9 @@ export async function commercePage(ctx, path) {
       ${field('Descrição','description',{required:true,max:120})}${amountField('Valor (R$)')}
       ${field('Tipo','type',{required:true,choices:options(entryTypes)})}${button('Registrar lançamento')}</form>`)
   }
-  return shell(ctx,paths[path],headline(paths[path],description,path==='estoque'?link('Cadastrar produto','#cadastro-produto','plus','primary'):
-    link('Contas a pagar e receber',root+'/financeiro/contas','clock','primary'))+
+  return shell(ctx,paths[path],headline(paths[path],description,link('Contas a pagar e receber',root+'/financeiro/contas','clock','primary'))+
     flash(url.searchParams.has('salvo')?'Operação registrada.':'')+
-    `<div class="form-grid ${path==='estoque'?'stock-grid':''}"><div>${primary}</div><div>${secondary}</div></div>`,
-    path==='estoque'?catalogAssets:undefined)
+    `<div class="form-grid"><div>${primary}</div><div>${secondary}</div></div>`)
 }
 
 export function amount(value,error) {
