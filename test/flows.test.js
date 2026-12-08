@@ -208,6 +208,17 @@ test('the public landing page links to the private sign-in flow',async ()=>{
 test('Tico voice clips support the byte ranges used by mobile audio players',async ()=>{
   const page=await get('/')
   assert.match(page.text,/<audio data-tico-audio preload="none">/)
+  assert.match(page.text,/<script defer src="\/assets\/tico-voice\.js\?v=\d+"><\/script><script defer src="\/assets\/tico\.js\?v=\d+">/)
+  const voices=JSON.parse(readFileSync(new URL('../src/catalog/tico-voice.json',import.meta.url),'utf8'))
+  const script=await get('/assets/tico-voice.js')
+  assert.equal(script.status,200)
+  assert.equal(script.text,`window.orlevetTicoVoice = Object.freeze(${JSON.stringify(voices)});\n`)
+  for (const name of Object.keys(voices)) {
+    const file=await fetch(origin+'/assets/tico-audio/'+name+'.mp3',{method:'HEAD'})
+    assert.equal(file.status,200,name)
+    assert.equal(file.headers.get('content-type'),'audio/mpeg',name)
+    assert.ok(Number(file.headers.get('content-length'))>1000,name)
+  }
   const url=origin+'/assets/tico-audio/intro.mp3'
   const full=await fetch(url)
   const clip=Buffer.from(await full.arrayBuffer())

@@ -92,6 +92,8 @@ const qrReader=readFileSync(new URL('dist/jsQR.js',jsqrDirectory),'utf8')
 const qrLicense=readFileSync(new URL('LICENSE',jsqrDirectory),'utf8')
 assets.set('/assets/jsqr.js',[`/* jsQR · Apache-2.0\n${qrLicense}\n*/\n${qrReader}`,'text/javascript; charset=utf-8'])
 const ticoAudioDir=new URL('../public/tico-audio/',import.meta.url)
+const ticoVoice=JSON.parse(readFileSync(new URL('./catalog/tico-voice.json',import.meta.url),'utf8'))
+assets.set('/assets/tico-voice.js',[`window.orlevetTicoVoice = Object.freeze(${JSON.stringify(ticoVoice)});\n`,'text/javascript; charset=utf-8'])
 const ticoAudio=new Map(readdirSync(ticoAudioDir).filter(name=>/^[a-z-]+\.mp3$/.test(name)).map(name=>[
   '/assets/tico-audio/'+name, readFileSync(new URL(name,ticoAudioDir))
 ]))

@@ -28,9 +28,11 @@ Os testes levantam um servidor temporário e usam bancos isolados em memória. A
 
 ## Áudio do Tico
 
-A voz do personagem foi sintetizada localmente em português brasileiro com Chatterbox Multilingual, usando a fala de um cachorro de animação como referência de timbre. O site distribui as falas geradas e os efeitos sonoros licenciados. [Modelo Chatterbox Multilingual](https://huggingface.co/onnx-community/chatterbox-multilingual-ONNX)
+As falas do personagem foram sintetizadas em português brasileiro com a voz Alex do Kokoro v1.0. O texto exibido e as falas gravadas usam o catálogo em `src/catalog/tico-voice.json`. A reprodução começa pelo botão **Ouvir o Tico**. [Modelo Kokoro v1.0](https://huggingface.co/hexgrad/Kokoro-82M)
 
-Os efeitos sonoros usam trechos editados de gravações sob licença CC0.
+Para ler respostas que consultam dados da empresa, o navegador usa uma voz local em português brasileiro, quando disponível. Nos demais dispositivos, o Tico avisa por áudio que os dados estão na conversa.
+
+Os truques usam trechos editados de gravações com licença CC0.
 
 - Latidos gravados por yunjish. [Pomeranian Small Dog Barking](https://freesound.org/people/yunjish/sounds/608732/)
 - Ofegadas gravadas por qubodup. [Dog Panting Loop](https://freesound.org/people/qubodup/sounds/827433/)
