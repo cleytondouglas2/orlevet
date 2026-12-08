@@ -53,6 +53,7 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
   const piper=join(root,'piper','piper')
   const voice=join(root,'voice.onnx')
   const config=voice+'.json'
+  const fastVoice='/usr/bin/espeak-ng'
   if (![llama,language,piper,voice,config].every(existsSync)) return null
   let cpu
   if (process.platform==='linux'&&existsSync('/usr/bin/taskset')) {
@@ -61,6 +62,7 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
   }
   let jobs=0
   let tail=Promise.resolve()
+  let quickVoices=0
 
   // The text and speech processes take turns to fit the small production instance.
   function schedule(work,signal) {
@@ -156,17 +158,56 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
     })
   }
 
+  function synthesizeFast(text,signal) {
+    if (!existsSync(fastVoice)||quickVoices>=2) throw ticoSilence()
+    quickVoices+=1
+    const limit=AbortSignal.any([signal,AbortSignal.timeout(1800)])
+    return new Promise((resolve,reject)=>{
+      const child=spawn(fastVoice,['-v','pt-br','-s','164','-p','58','--stdout','--stdin'],
+        {stdio:['pipe','pipe','ignore'],signal:limit})
+      const chunks=[]
+      let length=0
+      child.stdout.on('data',chunk=>{
+        length+=chunk.length
+        if (length>1800000) child.kill('SIGKILL')
+        else chunks.push(chunk)
+      })
+      child.stdin.on('error',()=>{})
+      child.once('error',reject)
+      child.once('close',status=>{
+        quickVoices-=1
+        if (status!==0||length<1024||length>1800000) return reject(ticoSilence())
+        const audio=Buffer.concat(chunks,length)
+        if (audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',36,40)!=='data') return reject(ticoSilence())
+        // The streaming WAV uses placeholder sizes; make it seekable for Safari.
+        audio.writeUInt32LE(length-8,4)
+        audio.writeUInt32LE(length-44,40)
+        resolve(audio)
+      })
+      const spoken=text.replace(/\bPix\b/gi,'píquis').replace(/\bPDV\b/g,'pê dê vê')
+        .replace(/\bOrlevet\b/gi,'Orlevéti').replace(/\bNFC-e\b/gi,'ene efe cê é').replace(/\bNF-e\b/gi,'ene efe é')
+      child.stdin.end(spoken+'\n')
+    })
+  }
+
   return {
     answer(messages,signal) {
       const limit=AbortSignal.any([signal,AbortSignal.timeout(16000)])
       return schedule(()=>generate(messages,limit),limit)
     },
-    voice(text,signal) {
-      // Speech is optional. Keep it off the waiting line for new answers and cap
-      // concurrent workers because the free instance has limited memory.
-      if (jobs) throw ticoSilence()
-      const limit=AbortSignal.any([signal,AbortSignal.timeout(5000)])
-      return schedule(()=>synthesize(text,limit),limit)
+    async voice(text,signal) {
+      // Keep the natural voice when it starts promptly. The lightweight fallback
+      // does not wait in the model queue and needs no external service.
+      const quick=existsSync(fastVoice)
+      if (!jobs) {
+        const limit=AbortSignal.any([signal,AbortSignal.timeout(quick?1050:5000)])
+        try { return await schedule(()=>synthesize(text,limit),limit) }
+        catch (error) {
+          signal.throwIfAborted()
+          if (!quick) throw error
+        }
+      }
+      return synthesizeFast(text,signal)
     }
   }
 }

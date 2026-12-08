@@ -120,6 +120,8 @@ test('Tico answers the reported questions and plan FAQs even without its AI runt
   const x=await fixture(t,null)
   for (const [q,expected] of [
     ['Qual seu nome?',/Meu nome é Tico/],
+    ['Me conte uma piada curta sobre cachorro',/latido/],
+    ['Como funciona a carteira de vacinação digital?',/carteira de vacinação pode ser compartilhada/],
     ['Emite nota fiscal ?',/NF-e e NFC-e.*Pet Shop e Completo/],
     ['Emite nota fiscal de serviço?',/NFS-e.*emissor aplicável/],
     ['Qual plano serve para clínica e pet shop?',/^Completo:/],

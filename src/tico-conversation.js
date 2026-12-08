@@ -135,6 +135,10 @@ function quickAnswer(ctx,question,intent) {
   const direct=q.replace(/^(?:oi |ola )?tico /,'').replace(/ tico$/,'')
   if (/^(?:qual (?:e )?(?:o )?(?:seu|teu) nome|como (?:voce|vc) se chama|como (?:e )?seu nome|quem e (?:voce|vc|o tico)|quem (?:e|eh) tico|quem (?:e|eh) voce)$/.test(direct)||/^(?:quem|como) (?:e|eh) (?:o )?tico$/.test(q))
     return {text:'Au! Meu nome é Tico, o assistente da Orlevet.'}
+  if (/^(?:oi|ola|opa|e ai|bom dia|boa tarde|boa noite)(?: tico)?$/.test(q))
+    return {text:'Au! Aqui é o Tico. Como posso te ajudar com a Orlevet?'}
+  if (/^(?:(?:me )?conte|conta|pode contar|me diga) (?:uma )?piada(?: curta)? (?:sobre |de |com )?(?:um )?(?:cachorro|cao|cachorros)$/.test(q))
+    return {text:'Au! Por que o cachorro virou DJ? Porque sabia dar play no latido!'}
   if (ctx.company||unrelatedToGuide(q)) return null
   if (/\b(?:nfs e|nfse|notas? (?:fisca(?:l|is) )?de servicos?)\b/.test(q))
     return {text:'Para notas de serviço (NFS-e), use o emissor aplicável à empresa. A Central Fiscal da Orlevet emite NF-e e NFC-e para vendas de mercadorias.'}
@@ -258,7 +262,9 @@ export function ticoConversation(engine) {
           if (!text) throw new Error()
         } catch (error) {
           if (controller.signal.aborted) throw error
-          throw new TicoRuntimeError(503,unavailable)
+          const guide=guideFor(ctx,intent)
+          if (!guide) throw new TicoRuntimeError(503,unavailable)
+          text=guide
         }
       }
       return {json:{text,token:voiceRequest(scope,text),url:reply?.url,label:reply?.label}}

@@ -7,7 +7,7 @@ RUN sh /usr/local/bin/install-tico-runtime /opt/tico
 FROM node:24-bookworm-slim
 ENV NODE_ENV=production PORT=3000 DATABASE_PATH=/app/data/orlevet.sqlite TICO_RUNTIME_ROOT=/opt/tico
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 libgomp1 util-linux \
+RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 libgomp1 util-linux espeak-ng \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/data && chown node:node /app/data
 COPY --from=tico-runtime /opt/tico /opt/tico
