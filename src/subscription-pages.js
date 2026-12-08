@@ -4,7 +4,7 @@ import { listPlans, plans, localDate, planChange, price, subscriptionActive, tri
 import { companyPayment, gatewayConfiguration, paymentHistory } from './subscriptions.js'
 import { brand, button, chip, csrf, e, field, flash, icon, layout, link, shell } from './view.js'
 
-const assets={styles:['/assets/subscriptions.css'],scripts:['/assets/subscriptions.js']}
+const assets={styles:['/assets/subscriptions.css?v=2'],scripts:['/assets/subscriptions.js']}
 const planIcon = plan => `<span class="tile plan-icon ${plan.theme}">${icon(plan.icon)}</span>`
 const planFeatures = plan => `<ul class="plan-features">${plan.features.map(item=>`<li>${icon('check')}${e(item)}</li>`).join('')}</ul>`
 const dateFor = company => localDate(Math.max(company.trial_ends_at,company.paid_until||0))
