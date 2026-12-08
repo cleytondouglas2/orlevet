@@ -147,8 +147,9 @@ export async function dashboard(ctx) {
   <div class="ops-home" data-ops-url="${root}/operacao/ao-vivo" data-ops-day="${today}">
     <div class="ops-top"><div><h1>Central de operação</h1><p>${e(pt(now,{weekday:'long',day:'numeric',month:'long'}))}</p></div>
       <span class="ops-live"><i></i><span data-ops-updated>Atualizado às ${minutes(now)}</span></span></div>
-    ${ctx.company.subscription_plan&&owner(ctx)?`<div class="notice good ops-subscription">
-      <span>${ctx.company.paid_until>Date.now()?'Assinatura ativa até':'Teste gratuito até'} <strong>${e(subscriptionDate(periodEnd))}</strong></span>
+    ${!ctx.demo&&owner(ctx)?`<div class="notice good ops-subscription">
+      ${ctx.company.subscription_plan?`<span>${ctx.company.paid_until>Date.now()?'Assinatura ativa até':'Teste gratuito até'}
+        <strong>${e(subscriptionDate(periodEnd))}</strong></span>`:'<span>Compare os planos disponíveis para sua empresa.</span>'}
       ${link('Minha assinatura',root+'/assinatura','wallet')}</div>`:''}
     <section class="ops-hero"><div class="ops-hero-copy"><p class="ops-company-tag">${icon('paw')} ${e(ctx.company.kind)}</p>
       <h2>${greeting}, ${e(ctx.user.name.trim().split(/\s+/)[0])}.</h2>
