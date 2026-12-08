@@ -246,7 +246,8 @@ export async function patientCarePage(ctx,petId,errors) {
   const newest=weights[0]
   const older=weights[1]
   const variation=newest&&older?newest.grams-older.grams:null
-  const actions=tutor?link('Meus animais',careRoot(ctx),'paw'):
+  const actions=tutor?`<div class="ext-heading-actions">${link('Meus animais',careRoot(ctx),'paw')}
+    ${clinicalModule(ctx.company)?link('Receitas e termos',base+'/documentos','file'):''}</div>`:
     `${link('Central de cuidados',root,'grid')}${ctx.company.crmv?link('Ficha veterinária',careRoot(ctx)+'/veterinaria/paciente/'+pet.id,'activity'):''}`
   return shell(ctx,'Ficha do paciente',headline(pet.name,pet.species+(pet.breed?' · '+pet.breed:''),`<div class="ext-heading-actions">${actions}</div>`)+saved(ctx)+
     `<div class="ext-cards"><div class="ext-option"><span class="tile lilac">${icon('activity')}</span><span><strong>${newest?formatWeight(newest.grams):'Peso pendente'}</strong><small>${variation===null?'Última pesagem':(variation>0?'+':'')+formatWeight(variation)+' desde a anterior'}</small></span></div>

@@ -16,6 +16,8 @@ import { PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import { inspectA1, signVaccinationPdf } from '../src/vaccine-signature.js'
 import { argusPay } from '../src/argus-pay.js'
+import { clinicalPdf } from '../src/document-pdf.js'
+import { signPreparedPdf } from '../src/vaccine-signature.js'
 import { dateKey } from '../src/care.js'
 
 let signatureFixture
@@ -25,6 +27,10 @@ const testCardSigner=async input=>{
 }
 
 let server, origin, adminSession, aSession, bSession, staffSession, tutorSession, petId, clientId
+const testDocumentSigner=async input=>{
+  const holder=await inspectA1(input.buffer,input.password,input.cpfProof,input.now,[signatureFixture.root])
+  return {holder,pdf:await signPreparedPdf(await clinicalPdf({...input,holder}),{...input,holder,reason:'Documento veterinário'})}
+}
 const testDatabaseUrl = process.env.ORLEVET_TEST_DATABASE_URL
 if (testDatabaseUrl && !['127.0.0.1', 'localhost'].includes(new URL(testDatabaseUrl).hostname)) {
   throw new Error('Os testes PostgreSQL exigem um banco descartável no computador local.')
@@ -85,7 +91,7 @@ before(async () => {
   const id=await insertId(db,"INSERT INTO users(name,email,superadmin) VALUES ('Administrador','admin@example.test',1)")
   adminToken=await issueClaim(db,id)
   await seedDemo(demoDb)
-  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,cardSigner:testCardSigner,
+  server=createApp({db,demoDb,origin:'https://orlevet.example',allowLoopback:true,fiscalProvider:mockFiscalProvider,cardSigner:testCardSigner,documentSigner:testDocumentSigner,
     publicProductLookup:mockProductLookup,argusGateway:mockArgus}).listen(0,'localhost')
   await once(server,'listening')
   origin='http://localhost:'+server.address().port
@@ -959,7 +965,7 @@ test('veterinary agenda starts on the day, assigns clinicians and reschedules wi
   assert.match(overview,/Meus atendimentos de hoje/)
   assert.match(overview,/10:57/)
   assert.doesNotMatch(overview,/\b11:57\b|Banho e tosa|title="PDV"/)
-  assert.deepEqual([...overview.matchAll(/data-vet-block="([a-z]+)"/g)].map(item=>item[1]),['agenda','internacoes','medicacoes','prontuarios','vacinas','exames'])
+  assert.deepEqual([...overview.matchAll(/data-vet-block="([a-z]+)"/g)].map(item=>item[1]),['agenda','internacoes','medicacoes','prontuarios','vacinas','exames','documentos'])
   assert.doesNotMatch((await get(root+'?aba=agenda&agenda=equipe',vet)).text,/Banho e tosa/)
   assert.equal((await act(root+'/agenda/'+nonClinical+'/iniciar',{},vet,newVisit)).status,404)
   const lab=await get(a+'/cuidados?area=lab',vet)
@@ -1194,6 +1200,110 @@ test('staff can save the initial patient anamnesis atomically and update it with
   assert.equal((await act(path,{revision:original.id,anam_coceira:'sim'},staffSession,edit)).status,409)
   assert.match((await get(path,staffSession)).text,/Relato atualizado/)
   assert.match((await get(path+'?versao='+original.id,staffSession)).text,/Pele sensível informada pelo tutor/)
+})
+
+test('clinical documents sign printable receipts and terms and bind a password-confirmed decision to the exact PDF',async ()=>{
+  const certPassword='Senha fictícia do e-CPF'
+  const cpf='52998224725'
+  signatureFixture=makeSigningFixture(cpf,certPassword)
+  const company=(await one(db,"SELECT id FROM companies WHERE slug='alpha'")).id
+  const clinician=(await one(db,"SELECT id FROM users WHERE email='vet@example.test'")).id
+  const vet=cookieOf(await post('/login',{email:'vet@example.test',password:pass}))
+  const tutorEmail='responsavel-documento@example.test'
+  const tutorId=await insertId(db,'INSERT INTO users(name,email,password) VALUES (?,?,?)','Juliana Responsável',tutorEmail,await hashPassword(pass))
+  const tutorClient=await insertId(db,'INSERT INTO clients(company_id,name,email,phone,created_at) VALUES (?,?,?,?,?)',
+    company,'Juliana Responsável',tutorEmail,'',Date.now())
+  await run(db,"INSERT INTO members VALUES (?,?,'tutor')",company,tutorId)
+  await run(db,'INSERT INTO client_accounts VALUES (?,?,?)',company,tutorClient,tutorId)
+  const tutor=cookieOf(await post('/login',{email:tutorEmail,password:pass}))
+  const pet=await insertId(db,'INSERT INTO pets(company_id,client_id,name,species,breed,birth_date) VALUES (?,?,?,?,?,?)',
+    company,tutorClient,'Mel do prontuário','Canina','Shih tzu','2021-07-03')
+  const path=a+'/veterinaria/paciente/'+pet+'/documentos'
+  const portal=a+'/meus-animais/'+pet+'/documentos'
+  const central=a+'/veterinaria/documentos'
+  const fixture={certificate:signatureFixture.base64,certificate_password:certPassword}
+  assert.equal((await submit(a+'/equipe/crmv',{member:clinician,enabled:'1',crmv:'SP-12345',certificate_cpf:cpf},aSession,a+'/equipe')).status,303)
+  assert.match((await get(path,vet)).text,/Mel do prontuário/)
+  assert.match((await get(path,vet)).text,/Autorização de cirurgia/)
+  assert.match((await get(central+'?q=Juliana',vet)).text,/Mel do prontuário/)
+  assert.equal((await get(path,staffSession)).status,403)
+  assert.equal((await get(path,bSession)).status,404)
+  assert.equal((await get(portal,tutorSession)).status,404)
+  assert.match((await get(portal,tutor)).text,/Nenhum documento/)
+
+  const fields={kind:'receita',medicine:'Medicação fictícia',concentration:'Apresentação prescrita',
+    dose:'Dose de teste',route:'Via registrada',frequency:'Frequência prescrita',duration:'Duração prescrita',
+    quantity:'Quantidade registrada',address:'Rua de Teste, 12',instructions:'Orientação fictícia que não constitui prescrição'}
+  const form=path+'/novo?tipo=receita'
+  const invalid=await act(path+'/novo',{...fields,dose:''},vet,form)
+  assert.equal(invalid.status,400)
+  assert.match(invalid.text,/Medicação fictícia/)
+  const created=await act(path+'/novo',fields,vet,form)
+  assert.equal(created.status,303,created.text)
+  const recipe=created.response.headers.get('location').split('?')[0]
+  const recipeId=Number(recipe.split('/').at(-1))
+  const saved=await one(db,'SELECT revision,status,payload FROM clinical_documents WHERE company_id=? AND id=?',company,recipeId)
+  assert.equal(saved.status,'draft')
+  assert.equal(JSON.parse(saved.payload).items.length,1)
+  assert.equal((await get(portal+'/'+recipeId,tutor)).status,404)
+  assert.equal((await get(recipe+'/pdf',vet)).status,404)
+  const preview=await fetch(origin+recipe+'/previa.pdf',{headers:{cookie:vet}})
+  const draftBytes=Buffer.from(await preview.arrayBuffer())
+  assert.equal(preview.status,200)
+  assert.match((await PDFDocument.load(draftBytes)).getTitle(),/prévia sem assinatura/)
+  assert.doesNotMatch(draftBytes.toString('latin1'),/\/ByteRange/)
+  assert.equal((await submit(recipe+'/assinar',{...fixture,certificate_password:'Errada',revision:saved.revision},vet,recipe)).status,400)
+  const issued=await submit(recipe+'/assinar',{...fixture,revision:saved.revision},vet,recipe)
+  assert.equal(issued.status,303,issued.text.match(/<h1>([^<]*)<\/h1>/)?.[1])
+  const printed=await fetch(origin+recipe+'/pdf',{headers:{cookie:vet}})
+  assert.equal(printed.status,200)
+  assert.match(printed.headers.get('content-disposition'),/^inline/)
+  verifyPdf(Buffer.from(await printed.arrayBuffer()),signatureFixture.root)
+  assert.equal((await submit(recipe,fields,vet,recipe)).status,409)
+  await assert.rejects(run(db,"UPDATE clinical_documents SET payload='{}' WHERE company_id=? AND id=?",company,recipeId),/imutáveis/)
+  assert.match((await get(portal+'/'+recipeId,tutor)).text,/Assinado por Joana Veterinária Teste/)
+  assert.equal((await get(portal+'/'+recipeId+'/pdf',tutor)).status,200)
+
+  const statement='Termo fictício conferido com a responsável'
+  const terms={statement,purpose:'Procedimento fictício',risks:'Riscos discutidos em consulta',
+    alternatives:'Alternativas discutidas na consulta',follow_up:'Retorno para acompanhamento'}
+  async function issueTerm(kind) {
+    const create=await act(path+'/novo',{kind,...terms},vet,path+'/novo?tipo='+kind)
+    assert.equal(create.status,303,create.text)
+    const url=create.response.headers.get('location').split('?')[0]
+    const id=Number(url.split('/').at(-1))
+    const revision=(await one(db,'SELECT revision FROM clinical_documents WHERE company_id=? AND id=?',company,id)).revision
+    assert.equal((await submit(url+'/assinar',{...fixture,revision},vet,url)).status,303)
+    const signed=await one(db,'SELECT pdf_sha256,revision FROM clinical_documents WHERE company_id=? AND id=?',company,id)
+    return {url,id,revision:signed.revision,checksum:signed.pdf_sha256}
+  }
+  const surgery=await issueTerm('cirurgia')
+  const refusal=await issueTerm('recusa')
+  const surgeryPortal=portal+'/'+surgery.id
+  const refusalPortal=portal+'/'+refusal.id
+  assert.match((await get(central+'?estado=pendentes',vet)).text,/Aguardando resposta/)
+  assert.match((await get(surgeryPortal,tutor)).text,/Autorizo o que está descrito/)
+  assert.match((await get(refusalPortal,tutor)).text,/Confirmo a recusa descrita/)
+  assert.equal((await submit(surgeryPortal+'/responder',{password:'errada',decision:'accepted',checksum:surgery.checksum},tutor,surgeryPortal)).status,400)
+  assert.equal((await submit(surgeryPortal+'/responder',{password:pass,decision:'accepted',checksum:'errado'},tutor,surgeryPortal)).status,409)
+  assert.equal((await submit(surgeryPortal+'/responder',{password:pass,decision:'declined',checksum:surgery.checksum,note:'Solicito nova conversa'},
+    tutor,surgeryPortal)).status,303)
+  assert.equal((await submit(surgeryPortal+'/responder',{password:pass,decision:'accepted',checksum:surgery.checksum},tutor,surgeryPortal)).status,409)
+  assert.match((await get(surgery.url,vet)).text,/Tutor não autorizou/)
+  assert.equal((await submit(refusalPortal+'/responder',{password:pass,decision:'accepted',checksum:refusal.checksum},tutor,refusalPortal)).status,303)
+  assert.match((await get(refusal.url,vet)).text,/Recusa confirmada pelo tutor/)
+  const evidence=await one(db,'SELECT * FROM clinical_document_decisions WHERE company_id=? AND document_id=?',company,surgery.id)
+  assert.equal(evidence.user_id,tutorId)
+  assert.equal(evidence.pdf_sha256,surgery.checksum)
+  const receipt=await fetch(origin+surgeryPortal+'/comprovante.pdf',{headers:{cookie:tutor}})
+  assert.equal(receipt.status,200)
+  assert.equal((await PDFDocument.load(await receipt.arrayBuffer())).getTitle(),'Comprovante de decisão do responsável')
+  assert.equal((await submit(surgery.url+'/cancelar',{reason:'Emissão substituída',revision:surgery.revision},vet,surgery.url)).status,303)
+  assert.equal((await get(surgeryPortal+'/pdf',tutor)).status,404)
+  assert.equal((await get(surgeryPortal+'/comprovante.pdf',tutor)).status,200)
+  assert.equal((await get(surgery.url+'/pdf',vet)).status,200)
+  assert.equal((await submit(a+'/pacientes/'+pet+'/transferir',{client:clientId,reason:'Alteração do responsável'},aSession,a+'/pacientes')).status,303)
+  assert.equal((await get(portal,tutor)).status,404)
 })
 
 test('public registration scopes modules and expires after seven days until the ArgusPay confirms the exact Pix',async t=>{

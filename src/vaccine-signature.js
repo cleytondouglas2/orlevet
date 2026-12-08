@@ -216,13 +216,15 @@ export async function previewVaccinationPdf(input) {
   return Buffer.from(await pdf.save({useObjectStreams:false}))
 }
 
-export async function signVaccinationPdf(input) {
-  const {holder,now,buffer,password}=input
-  const pdf=await vaccinationDocument(input)
+export async function signPreparedPdf(pdf,{holder,now,buffer,password,reason}) {
   pdflibAddPlaceholder({
-    pdfDoc:pdf,pdfPage:pdf.getPages()[0],reason:'Emissão da carteira de vacinação digital',
+    pdfDoc:pdf,pdfPage:pdf.getPages()[0],reason,
     contactInfo:'Orlevet',name:holder,location:'Brasil',signatureLength:24000,signingTime:new Date(now)
   })
   const unsigned=Buffer.from(await pdf.save({useObjectStreams:false}))
   return new signpdf.SignPdf().sign(unsigned,new P12Signer(buffer,{passphrase:password,asn1StrictParsing:true}),new Date(now))
+}
+
+export async function signVaccinationPdf(input) {
+  return signPreparedPdf(await vaccinationDocument(input),{...input,reason:'Emissão da carteira de vacinação digital'})
 }

@@ -33,6 +33,10 @@ import { allowsService, clinicalModule, listPlans, retailModule, subscriptionAct
 import { argusPay } from './argus-pay.js'
 import { billingKey, createPayment, registerCompany, saveGateway, savePrice, verifyPayment } from './subscriptions.js'
 import { registrationPage, subscriptionAdmin, subscriptionBlocked, subscriptionPage } from './subscription-pages.js'
+import { clinicDocuments, documentEditor, tutorDocumentsPage } from './document-pages.js'
+import { answerDocument, documentsPath, issueDocument, issuedDocumentFile, printPreview, saveDocument, tutorDocumentsPath, withdrawDocument } from './clinical-documents.js'
+import { standardDocumentSigner } from './document-pdf.js'
+import { documentTemplates } from './document-templates.js'
 import { readPhoto } from './vaccine-label.js'
 
 const slugs = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -58,6 +62,7 @@ const fixtureTypes = new Map([
   ['/assets/veterinary.css','text/css; charset=utf-8'], ['/assets/veterinary.js','text/javascript; charset=utf-8'],
   ['/assets/vaccination.css','text/css; charset=utf-8'], ['/assets/vaccine-label.js','text/javascript; charset=utf-8'],
   ['/assets/vaccination-sticker.js','text/javascript; charset=utf-8'],
+  ['/assets/clinical-documents.css','text/css; charset=utf-8'], ['/assets/clinical-documents.js','text/javascript; charset=utf-8'],
   ['/assets/anamnesis.css','text/css; charset=utf-8'],
   ['/assets/tico.css','text/css; charset=utf-8'], ['/assets/tico.js','text/javascript; charset=utf-8'], ['/assets/tico.webp','image/webp'],
   ['/assets/tico-idle.webp','image/webp'], ['/assets/tico-sit.webp','image/webp'], ['/assets/tico-jump.webp','image/webp'],
@@ -311,7 +316,7 @@ async function routes(ctx) {
       if (!company.subscription_plan||company.role!=='owner') forbidden()
       return subscriptionRoutes(ctx,path)
     }
-    const tutorDocuments=company.role==='tutor'&&method==='GET'&&(!path||/^meus-animais\/\d+\/carteira(?:\/|$)/.test(path))
+    const tutorDocuments=company.role==='tutor'&&method==='GET'&&(!path||/^meus-animais\/\d+\/(?:carteira|documentos)(?:\/|$)/.test(path))
     const blocked=!subscriptionActive(company)
     ctx.subscriptionLocked=blocked
     if (blocked && !(path==='logo'&&method==='GET') && !tutorDocuments) {
@@ -430,6 +435,7 @@ async function companyRoutes(ctx,path) {
   if (path==='veterinaria'||path.startsWith('veterinaria/')) {
     if (!company.crmv||role==='tutor') forbidden()
     if (method==='GET'&&path==='veterinaria') return html(ctx,await veterinaryPage(ctx,errors,planServices))
+    if (method==='GET'&&path==='veterinaria/documentos') return html(ctx,await clinicDocuments(ctx,null,errors))
     if (method==='GET'&&path==='veterinaria/alertas') return html(ctx,await veterinaryAlerts(ctx))
     if (method==='GET'&&path==='veterinaria/contagem') return reply(ctx,200,JSON.stringify(await medicationCounts(ctx)),'application/json')
     if (method==='POST'&&path==='veterinaria/agenda/agendar') {
@@ -443,6 +449,8 @@ async function companyRoutes(ctx,path) {
     const pet=numeric(match[1])
     const tail=match[2]||''
     const base=veterinaryRoot(ctx)+'/paciente/'+pet
+    const clinicalFiles=tail.match(/^documentos(?:\/(novo|\d+)(?:\/(pdf|previa\.pdf|comprovante\.pdf|assinar|cancelar))?)?$/)
+    if (clinicalFiles) return clinicalDocumentRoutes(ctx,pet,clinicalFiles,errors)
     const document=tail.match(/^carteira\/(\d+)\/(pdf|retirar)$/)
     const label=tail.match(/^carteira\/rotulo\/(\d+)$/)
     const plan=tail.match(/^medicacao\/(\d+)(?:\/(suspender|dose\/(\d+)))?$/)
@@ -523,6 +531,8 @@ async function companyRoutes(ctx,path) {
   }
   if (role==='tutor') {
     if (!path && method==='GET') return html(ctx,await tutorPortal(ctx))
+    const privateDocuments=path.match(/^meus-animais\/(\d+)\/documentos(?:\/(\d+)(?:\/(pdf|comprovante\.pdf|responder))?)?$/)
+    if (privateDocuments) return tutorDocumentRoutes(ctx,privateDocuments,errors)
     const animal=path.match(/^meus-animais\/(\d+)(?:\/(carteira)(?:\/(\d+)\/pdf|\/rotulo\/(\d+))?)?$/)
     if (animal&&method==='GET') {
       const pet=numeric(animal[1])
@@ -887,6 +897,69 @@ async function companyRoutes(ctx,path) {
   missing()
 }
 
+function serveClinicalPdf(ctx,pdf,filename) {
+  return reply(ctx,200,pdf,'application/pdf',{'Content-Disposition':'inline; filename="'+filename+'.pdf"'})
+}
+
+async function clinicalDocumentRoutes(ctx,pet,[,item,action],errors) {
+  const root=documentsPath(ctx,pet)
+  const id=item&&item!=='novo'?numeric(item):null
+  const path=id?root+'/'+id:root
+  if (ctx.method==='GET') {
+    if (!item) return html(ctx,await clinicDocuments(ctx,pet,errors))
+    if (!action) return html(ctx,await documentEditor(ctx,pet,id,ctx.url.searchParams.get('tipo'),errors))
+    if (!id) missing()
+    if (action==='previa.pdf') return serveClinicalPdf(ctx,await printPreview(ctx,pet,id,errors),'previa-orlevet-'+id)
+    if (action==='pdf'||action==='comprovante.pdf') {
+      const receipt=action==='comprovante.pdf'
+      return serveClinicalPdf(ctx,await issuedDocumentFile(ctx,pet,id,errors,{receipt}),(receipt?'decisao':'orlevet')+'-'+id)
+    }
+    missing()
+  }
+  try {
+    if (item&&!action) {
+      const saved=await saveDocument(ctx,pet,id,errors)
+      return redirect(ctx,saved?root+'/'+saved+'?status=salvo':root)
+    }
+    if (id&&action==='assinar') {
+      await issueDocument(ctx,pet,id,errors)
+      return redirect(ctx,path+'?status=assinado')
+    }
+    if (id&&action==='cancelar') {
+      await withdrawDocument(ctx,pet,id,errors)
+      return redirect(ctx,path+'?status=cancelado')
+    }
+  } catch (error) {
+    const kind=ctx.form.get('kind')
+    if (!(error instanceof RequestError)||![400,409].includes(error.status)||!id&&!Object.hasOwn(documentTemplates,kind)) throw error
+    return reply(ctx,error.status,await documentEditor(ctx,pet,id,kind,errors,{message:error.message,
+      form:!action&&error.status===400?ctx.form:undefined}))
+  }
+  missing()
+}
+
+async function tutorDocumentRoutes(ctx,[,patient,item,action],errors) {
+  const pet=numeric(patient)
+  const id=item?numeric(item):null
+  if (ctx.method==='GET') {
+    if (!action) return html(ctx,await tutorDocumentsPage(ctx,pet,id,errors))
+    if (action==='pdf'||action==='comprovante.pdf') {
+      const receipt=action==='comprovante.pdf'
+      return serveClinicalPdf(ctx,await issuedDocumentFile(ctx,pet,id,errors,{receipt}),(receipt?'decisao':'orlevet')+'-'+id)
+    }
+  }
+  if (ctx.method==='POST'&&id&&action==='responder') {
+    try {
+      await answerDocument(ctx,pet,id,errors)
+    } catch (error) {
+      if (!(error instanceof RequestError)||![400,409].includes(error.status)) throw error
+      return reply(ctx,error.status,await tutorDocumentsPage(ctx,pet,id,errors,{message:error.message}))
+    }
+    return redirect(ctx,tutorDocumentsPath(ctx,pet)+'/'+id+'?status=registrado')
+  }
+  missing()
+}
+
 async function clinicalRoutes(ctx,match) {
   const {company,db,user,form,method}=ctx
   const errors={numeric,missing,bad,forbidden}
@@ -945,7 +1018,7 @@ async function serveVaccineLabel(ctx,pet,id,errors) {
 }
 
 export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvider=focusProvider(), publicProductLookup=lookupPublicProduct,
-  cardSigner=standardCardSigner, argusGateway=argusPay(), paymentKey=billingKey() }) {
+  cardSigner=standardCardSigner, documentSigner=standardDocumentSigner, argusGateway=argusPay(), paymentKey=billingKey() }) {
   const server=createServer(async (req,res)=>{
     res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -960,7 +1033,7 @@ export function createApp({ db, demoDb, origin, allowLoopback=false, fiscalProvi
     const database=wantsDemo?demoDb:db
     const cookieName=wantsDemo?'orlevet_demo':'orlevet_session'
     const session=req.headers.cookie?.split(/;\s*/).find(item=>item.startsWith(cookieName+'='))?.slice(cookieName.length+1)
-    const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,
+    const ctx={ req,res,url,method:req.method,route:url.pathname.slice(base.length)||'/',db:database,demo:wantsDemo,base,origin,cardSigner,documentSigner,
       demoEnabled:Boolean(demoDb),allowLoopback,internalOrigin:'http://localhost:'+server.address()?.port,
       cookieName,session,fiscalProvider,publicProductLookup,argusGateway,billingKey:paymentKey,user:null }
     try {

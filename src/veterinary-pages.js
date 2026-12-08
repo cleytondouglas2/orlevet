@@ -59,11 +59,14 @@ async function veterinaryOverview(ctx) {
   const day=dateKey(now)
   const dateLabel=clinicDate.format(now).replace(/^./,first=>first.toLocaleUpperCase('pt-BR'))
   const root=veterinaryRoot(ctx)
-  const [agenda,doses,reforcos,work,drafts]=await Promise.all([
+  const [agenda,doses,reforcos,work,drafts,documents]=await Promise.all([
     veterinaryToday(ctx,day),medicationCounts(ctx,+now),preventionQueue(ctx,true),
     one(db,`SELECT COUNT(CASE WHEN kind='hospital' THEN 1 END) AS stays,COUNT(CASE WHEN kind='lab' THEN 1 END) AS tests
       FROM care_cases WHERE company_id=? AND finished_at IS NULL AND kind IN ('hospital','lab')`,company.id),
-    one(db,'SELECT COUNT(*) AS total FROM records WHERE company_id=? AND author_id=? AND finalized_at IS NULL',company.id,user.id)
+    one(db,'SELECT COUNT(*) AS total FROM records WHERE company_id=? AND author_id=? AND finalized_at IS NULL',company.id,user.id),
+    one(db,`SELECT COUNT(*) AS total FROM clinical_documents d JOIN pets p ON p.company_id=d.company_id AND p.id=d.pet_id AND p.client_id=d.client_id
+      LEFT JOIN clinical_document_decisions a ON a.company_id=d.company_id AND a.document_id=d.id
+      WHERE d.company_id=? AND d.kind<>'receita' AND d.status='issued' AND a.document_id IS NULL`,company.id)
   ])
   const blocks={
     agenda:['cobalt',agenda.total,'Meus atendimentos hoje','Ver agenda'],
@@ -71,7 +74,8 @@ async function veterinaryOverview(ctx) {
     medicacoes:['orange',doses.late,'Doses atrasadas',doses.soon?`${fmt.format(doses.soon)} na próxima hora`:'Ver horários'],
     prontuarios:['violet',drafts.total,'Meus rascunhos','Buscar ou criar prontuário'],
     vacinas:['rose',reforcos.total,'Reforços vencidos ou em sete dias','Ver carteiras digitais'],
-    exames:['teal',work.tests,'Exames em andamento','Ver central de exames']
+    exames:['teal',work.tests,'Exames em andamento','Ver central de exames'],
+    documentos:['violet',documents.total,'Termos aguardando o tutor','Abrir central de documentos']
   }
   const tiles=veterinarySections.map(([key,label,symbol,url])=>{
     const [tone,value,description,cta]=blocks[key]
@@ -155,7 +159,7 @@ export async function veterinaryPage(ctx,errors,services) {
   const query=(url.searchParams.get('q')||'').trim()
   if (query.length>90) errors.bad('Use até 90 caracteres na pesquisa.')
   const requested=url.searchParams.get('aba')
-  const tab=veterinarySections.some(([key])=>key===requested&&key!=='exames')?requested:query?'prontuarios':url.searchParams.has('dia')?'agenda':'painel'
+  const tab=veterinarySections.some(([key])=>key===requested&&!['exames','documentos'].includes(key))?requested:query?'prontuarios':url.searchParams.has('dia')?'agenda':'painel'
   const day=url.searchParams.get('dia')||dateKey()
   if (tab==='agenda'&&!errors.validDate(day)) errors.bad('Informe uma data válida.')
   let content
@@ -334,6 +338,7 @@ export async function veterinaryPatientPage(ctx,id,errors) {
       <div class="vet-actions">${link('Central veterinária',veterinaryRoot(ctx),'activity')}${visitLink(ctx,context)}
       ${context.hospital||context.appointment?link('Ficha geral',base+contextSearch({},tab),'paw'):''}
       ${link('Carteira de vacinação',base+'/carteira','shield','primary')}
+      ${link('Receitas e termos',base+'/documentos','file')}
       ${link('Novo prontuário',careRoot(ctx)+'/prontuario/'+id+contextSearch(context),'file')}</div></header>
     ${nav}${nowMessage(ctx)}<section class="vet-patient-panel" id="${tab}" aria-label="${patientTabs.find(([key])=>key===tab)[1]}">${content}</section></div>`,
     {...assets,styles:tab==='anamnese'?[...assets.styles,'/assets/anamnesis.css']:tab==='vacinas'?[...assets.styles,...vaccinationStyles]:assets.styles,

@@ -44,3 +44,11 @@ Em **Superadmin → Planos e pagamentos**, selecione o servidor ArgusPay da cont
 Com a ArgusPay configurada, o responsável gera QR Code e Pix Copia e Cola em **Assinatura**. A Orlevet consulta a cobrança autenticada na ArgusPay enquanto a tela está aberta, ou ao clicar em **Verificar pagamento**. A confirmação de valor e identificador prorroga a assinatura um mês a partir do fim do período atual, ou da confirmação quando o acesso já expirou. Cada renovação exige um novo Pix. A ArgusPay v2 documenta valores de R$ 1,00 a R$ 100,00 por cobrança.
 
 O cadastro permite o acesso imediato com a senha definida pelo responsável. A confirmação de e-mail depende de um serviço de envio. Para impedir o acesso indevido a outra empresa, uma conta criada no cadastro público não recebe vínculos por simples correspondência de e-mail. Use o convite com outro endereço do destinatário nesse caso.
+
+### Receitas e termos veterinários
+
+Em **Central veterinária → Receitas e termos**, busque o paciente pelo nome ou pelo tutor. Na ficha do paciente, o botão **Receitas e termos** abre o mesmo histórico. Escolha o tipo de documento, complete os campos e salve o rascunho. A prévia em PDF indica que está sem assinatura. O modelo de receita comum aceita até oito medicamentos. Para medicamentos sujeitos a controle especial, utilize o receituário próprio exigido.
+
+O médico-veterinário pode emitir o PDF assinado com seu e-CPF A1 (PFX/P12 com a cadeia), após o CPF do titular ser vinculado ao CRMV em **Equipe e acessos**. Use **Abrir e imprimir PDF** para consultar ou imprimir. Para verificar criptograficamente a assinatura, use o arquivo PDF original. A Orlevet conserva a via emitida e os dados da emissão, inclusive quando um documento é cancelado.
+
+O tutor vinculado encontra as receitas e os termos no portal. Para termos que aguardam resposta, ele registra sua decisão com a senha da conta. O comprovante inclui autoria, data e hora, decisão e o hash do PDF original. Se houver assinatura manuscrita presencial, use o espaço de decisão na via impressa e preserve essa via no prontuário físico. As versões assinadas continuam vinculadas ao tutor identificado na emissão.

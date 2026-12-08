@@ -261,8 +261,9 @@ export async function tutorPortal(ctx) {
   const pets = await all(db,`SELECT p.id,p.name,p.species,p.breed,p.birth_date FROM pets p JOIN client_accounts a ON a.company_id=p.company_id AND a.client_id=p.client_id
     WHERE p.company_id=? AND a.user_id=? ORDER BY p.name`,company.id,user.id)
   if (ctx.subscriptionLocked) {
-    return shell(ctx,'Carteiras de vacinação',headline('Carteiras de vacinação','Acesse os documentos já disponibilizados pela clínica.')+
-      (pets.length?`<div class="pet-cards">${pets.map(p=>card(p.name,link('Abrir carteira',root+'/meus-animais/'+p.id+'/carteira','shield'))).join('')}</div>`:
+    return shell(ctx,'Documentos dos pets',headline('Documentos dos pets','Acesse os documentos já disponibilizados pela clínica.')+
+      (pets.length?`<div class="pet-cards">${pets.map(p=>card(p.name,link('Abrir carteira',root+'/meus-animais/'+p.id+'/carteira','shield')+
+        link('Receitas e termos',root+'/meus-animais/'+p.id+'/documentos','file'))).join('')}</div>`:
         card('Pacientes',empty('paw','Nenhum animal vinculado','Peça à equipe para vincular seu animal à sua conta.'))))
   }
   const appointments = await all(db,`SELECT x.*,p.name AS pet FROM appointments x
@@ -271,7 +272,8 @@ export async function tutorPortal(ctx) {
     WHERE a.company_id=? AND a.user_id=? AND x.booked_client_id=a.client_id ORDER BY x.starts_at DESC LIMIT 30`,company.id,user.id)
   return shell(ctx,'Meus animais',headline('Meus animais','Veja vacinas, pesagens e atualizações compartilhadas pela equipe.',link('Solicitar atendimento',root+'/solicitacoes','calendar','primary')) +
     (pets.length?`<div class="pet-cards">${pets.map(p=>`<article class="card section ext-portal-pet"><span class="tile lilac">${icon('paw')}</span><h2>${e(p.name)}</h2><p>${e(p.species)}${p.breed?' · '+e(p.breed):''}</p>
-      ${link('Acompanhar meu pet',root+'/meus-animais/'+p.id,'arrow')}</article>`).join('')}</div>`:card('Pacientes',empty('paw','Nenhum animal vinculado','Peça à equipe para vincular seu animal à sua conta.'))) +
+      <div class="ext-heading-actions">${link('Acompanhar meu pet',root+'/meus-animais/'+p.id,'arrow')}
+      ${clinicalModule(company)?link('Receitas e termos',root+'/meus-animais/'+p.id+'/documentos','file'):''}</div></article>`).join('')}</div>`:card('Pacientes',empty('paw','Nenhum animal vinculado','Peça à equipe para vincular seu animal à sua conta.'))) +
     card('Atendimentos',appointments.length?dataTable(['Animal','Serviço','Horário','Status'],appointments.map(a=>[
       e(a.pet),e(a.service),e(dateTime(a.starts_at)),appointmentChip(a.status)
     ])):empty('calendar','Sem atendimentos','Os atendimentos dos seus animais aparecem aqui.')),{styles:['/assets/extension.css?v=1']})

@@ -126,12 +126,7 @@ export async function clinicVaccineCardPage(ctx,petId,errors) {
     card('Documentos emitidos',statuses)+`</div>`,{...assets,clinicalSection:'vacinas'})
 }
 
-export async function signCard(ctx,petId,errors) {
-  const {company,user,form,db}=ctx
-  await requireClinicalIdentity(ctx,errors)
-  if (!await attempt(db,'vaccination-sign:'+company.id+':'+user.id,10,600000)) {
-    errors.bad('Foram feitas várias tentativas de assinatura. Aguarde alguns minutos e tente novamente.')
-  }
+export function readSigningCertificate(form,errors) {
   const data=form.get('certificate')||''
   const password=form.get('certificate_password')||''
   form.delete('certificate')
@@ -140,8 +135,26 @@ export async function signCard(ctx,petId,errors) {
     errors.bad('Envie o PFX/P12 com até 256 KB e a senha do certificado.')
   }
   const buffer=Buffer.from(data,'base64')
+  if (buffer.length<64||buffer.length>maxCertificate||buffer.toString('base64')!==data) {
+    buffer.fill(0)
+    errors.bad('Arquivo de certificado inválido.')
+  }
+  return {buffer,password}
+}
+
+export function reportSigningError(error,errors) {
+  const known=/^(Vincule o CPF|Não foi possível abrir o certificado\.|Use um certificado pessoal A1|O CPF do certificado|A cadeia do certificado)/
+  errors.bad(known.test(error?.message||'')?error.message:'Não foi possível assinar o PDF. Confira o certificado e tente novamente.')
+}
+
+export async function signCard(ctx,petId,errors) {
+  const {company,user,form,db}=ctx
+  await requireClinicalIdentity(ctx,errors)
+  if (!await attempt(db,'vaccination-sign:'+company.id+':'+user.id,10,600000)) {
+    errors.bad('Foram feitas várias tentativas de assinatura. Aguarde alguns minutos e tente novamente.')
+  }
+  const {buffer,password}=readSigningCertificate(form,errors)
   try {
-    if (buffer.length<64||buffer.length>maxCertificate||buffer.toString('base64')!==data) errors.bad('Arquivo de certificado inválido.')
     return await transaction(db,async()=>{
       await requireClinicalIdentity(ctx,errors)
       const pet=await clinicalPet(ctx,petId,errors,{portrait:true})
@@ -155,8 +168,7 @@ export async function signCard(ctx,petId,errors) {
         result=await ctx.cardSigner({pet,company,vaccines,crmv:company.crmv,cpfProof:credential.certificate_cpf_proof,now,buffer,password})
       } catch (error) {
         // Never log a certificate parser error or request content.
-        const known=/^(Vincule o CPF|Não foi possível abrir o certificado\.|Use um certificado pessoal A1|O CPF do certificado|A cadeia do certificado)/
-        errors.bad(known.test(error?.message||'')?error.message:'Não foi possível assinar o PDF. Confira o certificado e tente novamente.')
+        reportSigningError(error,errors)
       }
       const signed=await insertId(db,`INSERT INTO signed_vaccination_cards(company_id,pet_id,client_id,veterinarian_id,crmv,certificate_holder,created_at,entry_count,pdf_sha256,pdf)
         VALUES (?,?,?,?,?,?,?,?,?,?)`,company.id,pet.id,pet.client_id,user.id,company.crmv,result.holder,now,vaccines.length,digest(result.pdf),result.pdf)

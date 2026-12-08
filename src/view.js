@@ -87,7 +87,8 @@ export const veterinarySections=[
   ['medicacoes','Medicações','clock','/veterinaria?aba=medicacoes'],
   ['prontuarios','Prontuários','file','/veterinaria?aba=prontuarios'],
   ['vacinas','Vacinação','shield','/veterinaria?aba=vacinas'],
-  ['exames','Exames','search','/cuidados?area=lab']
+  ['exames','Exames','search','/cuidados?area=lab'],
+  ['documentos','Receitas e termos','file','/veterinaria/documentos']
 ]
 
 const navItem = (label, symbol, href, ctx, active) => {

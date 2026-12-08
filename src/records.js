@@ -30,7 +30,7 @@ export async function recordsPage(ctx, pet, record, context) {
     ${appendices.map(a=>`<div class="appendix"><strong>${e(a.author)} · CRMV ${e(a.crmv)}</strong><small>${e(formatted(a.created_at))}</small><p>${e(a.content)}</p></div>`).join('')}
     ${record.finalized_at?`<form class="stack" method="post" action="${root}/${record.id}/complementar">${csrf(ctx)}
       ${field('Complementação','content',{max:4500,multiline:true,required:true})}${button('Registrar complementação')}</form>`:''}`
-  return shell(ctx,'Prontuário',headline('Prontuário de '+pet.name,pet.species+' · '+label,link('Ficha veterinária',vetPage,'paw')) +
+  return shell(ctx,'Prontuário',headline('Prontuário de '+pet.name,pet.species+' · '+label,`<div class="vet-actions">${link('Ficha veterinária',vetPage,'paw')}${link('Receitas e termos',ctx.base+'/empresa/'+company.slug+'/veterinaria/paciente/'+pet.id+'/documentos','file')}</div>`) +
     `<div class="form-grid">${card('Atendimentos clínicos',(list.length?dataTable(['Data','Profissional','Status',''],list.map(r=>[
       e(formatted(r.created_at)),e(r.author),r.finalized_at?chip('Finalizado','green'):chip('Rascunho','gray'),link('Abrir',root+'/'+r.id,'chevron')
     ])):empty('paw','Sem registros clínicos','As anotações de atendimento aparecem aqui.'))+(record?link('Novo registro',root+contextSearch(context),'plus'):''))}
