@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -54,6 +54,11 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
   const voice=join(root,'voice.onnx')
   const config=voice+'.json'
   if (![llama,language,piper,voice,config].every(existsSync)) return null
+  let cpu
+  if (process.platform==='linux'&&existsSync('/usr/bin/taskset')) {
+    try { cpu=readFileSync('/proc/self/status','utf8').match(/^Cpus_allowed_list:\s*(\d+)/m)?.[1] }
+    catch { /* Read-only deployments may omit process affinity. */ }
+  }
   let jobs=0
   let tail=Promise.resolve()
 
@@ -119,7 +124,9 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
 
   function synthesize(text,signal) {
     return new Promise((resolve,reject)=>{
-      const child=spawn(piper,['--model',voice,'--config',config,'--output-raw','--sentence-silence','0.16','--length-scale','1.07'],
+      // A single CPU avoids an ONNX thread pool sized for the whole host.
+      const options=['--model',voice,'--config',config,'--output_raw','--sentence_silence','0.16','--length_scale','1.05']
+      const child=spawn(cpu?'/usr/bin/taskset':piper,cpu?['-c',cpu,piper,...options]:options,
         {stdio:['pipe','pipe','ignore'],signal,env:{...process.env,OMP_NUM_THREADS:'1'}})
       const chunks=[]
       let bytes=0
@@ -145,7 +152,7 @@ export function createTicoEngine(root=process.env.TICO_RUNTIME_ROOT) {
       return schedule(()=>generate(messages,limit),limit)
     },
     voice(text,signal) {
-      const limit=AbortSignal.any([signal,AbortSignal.timeout(32000)])
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(58000)])
       return schedule(()=>synthesize(text,limit),limit)
     }
   }

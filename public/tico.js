@@ -168,6 +168,7 @@
     }
     function playReplyAudio(url,request) {
       const retry='Toque em Ouvir resposta na mensagem para reproduzir.'
+      audioStatus.hidden=true
       audio.onerror=()=>reportAudio(request,retry)
       if (audio.getAttribute('src')!==url||audio.error) audio.src=url
       else audio.currentTime=0
@@ -204,6 +205,7 @@
       if (cachedAudio?.token===reply.token) return playReplyAudio(cachedAudio.url,request)
       const controller=new AbortController()
       pendingAudio=controller
+      reportAudio(request,'Tico está preparando a voz…')
       try {
         const response=await post('voz',{token:reply.token},controller.signal)
         if (!response.ok||response.redirected||!response.headers.get('content-type')?.startsWith('audio/wav')) throw new Error()
@@ -213,8 +215,10 @@
         cachedAudio={token:reply.token,url:URL.createObjectURL(file)}
         playReplyAudio(cachedAudio.url,request)
       } catch {
-        if (!controller.signal.aborted&&request===audioRequest&&!speakOnDevice(reply.text,request))
-          reportAudio(request,'Áudio indisponível no momento. Use Ouvir resposta para tentar de novo.')
+        if (!controller.signal.aborted&&request===audioRequest) {
+          if (speakOnDevice(reply.text,request)) audioStatus.hidden=true
+          else reportAudio(request,'Áudio indisponível no momento. Use Ouvir resposta para tentar de novo.')
+        }
       } finally {
         if (pendingAudio===controller) pendingAudio=null
       }
