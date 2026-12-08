@@ -1,6 +1,6 @@
 import { e, icon, shell } from './view.js'
 
-export const fiscalAssets={styles:['/assets/fiscal-workspace.css?v=1'],scripts:['/assets/fiscal-workspace.js?v=1']}
+export const fiscalAssets={styles:['/assets/fiscal-workspace.css?v=2'],scripts:['/assets/fiscal-workspace.js?v=2']}
 export const fiscalLayout=(ctx,title,markup)=>shell(ctx,title,`<div class="fiscal-workspace">${markup}</div>`,fiscalAssets)
 
 export const fiscalHero=(section,title,description,actions='',symbol='file')=>`<header class="fiscal-hero">

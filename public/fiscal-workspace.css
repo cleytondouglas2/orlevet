@@ -77,3 +77,41 @@
   .fiscal-tabs a{flex:1 1 41%;padding:.52rem .6rem}
   .fiscal-line-title{flex-wrap:wrap}
 }
+
+.fiscal-paper{--paper-ink:#261c39;--paper-muted:#665d74;--paper-line:#e4ddeb;--paper-wash:#f7f3fb;display:grid;gap:1.05rem;min-width:0;
+  color:var(--paper-ink);background:#fff;padding:clamp(1rem,3.4vw,2.2rem);border-radius:1.2rem;border:1px solid var(--paper-line)}
+.fiscal-paper-coupon{width:min(100%,37rem);justify-self:center;position:relative;border-top:4px solid #664cb3}
+.fiscal-paper p,.fiscal-paper h2,.fiscal-paper h3,.fiscal-paper dl,.fiscal-paper dd{margin:0}
+.fiscal-paper h3{font-size:.91rem;color:var(--paper-ink)}
+.fiscal-paper-head{display:flex;gap:.8rem;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--paper-line);padding-bottom:1rem}
+.fiscal-paper-issuer{display:flex;gap:.75rem;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
+.fiscal-paper-issuer img{object-fit:contain;border-radius:.6rem}
+.fiscal-paper-issuer h2{font-size:clamp(1.3rem,2.6vw,1.9rem);line-height:1.1;color:var(--paper-ink);margin:.19rem 0 .35rem}
+.fiscal-paper-issuer p{color:var(--paper-muted);font-size:.84rem}
+.fiscal-paper-issuer .fiscal-paper-kind{color:#684695;letter-spacing:.045em;font-weight:750}
+.fiscal-paper-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+.fiscal-paper-pair section{padding:.78rem .9rem;background:var(--paper-wash);border-radius:.75rem;display:grid;gap:.27rem;min-width:0;overflow-wrap:anywhere}
+.fiscal-paper .fiscal-hint{color:var(--paper-muted);font-size:.83rem}
+.fiscal-paper-heading{display:flex;gap:.7rem;justify-content:space-between;align-items:center;margin-bottom:.45rem}
+.fiscal-paper-heading span,.fiscal-coupon-items span{font-size:.8rem;color:var(--paper-muted)}
+.fiscal-paper .fiscal-xml-items{font-size:.83rem;background:#fff;color:var(--paper-ink)}
+.fiscal-paper .fiscal-xml-items th{color:var(--paper-muted);background:var(--paper-wash)}
+.fiscal-paper .fiscal-xml-items td,.fiscal-paper .fiscal-xml-items th{border-color:var(--paper-line)}
+.fiscal-paper .fiscal-xml-items td small{display:block;color:var(--paper-muted)}
+.fiscal-coupon-items{border-top:1px dashed var(--paper-line);border-bottom:1px dashed var(--paper-line);padding:0;margin:0;list-style:none}
+.fiscal-coupon-items li{padding:.64rem 0;display:flex;gap:.65rem;align-items:flex-start;justify-content:space-between}
+.fiscal-coupon-items li+li{border-top:1px solid var(--paper-line)}
+.fiscal-coupon-items li>div{display:grid;gap:.1rem;min-width:0;overflow-wrap:anywhere}
+.fiscal-coupon-items li>b{white-space:nowrap;font-size:.87rem}
+.fiscal-paper-totals dl{display:grid;gap:.22rem}
+.fiscal-paper-totals dl div{display:flex;justify-content:space-between;gap:.4rem;font-size:.88rem}
+.fiscal-paper-totals dd{font-weight:700;white-space:nowrap}
+.fiscal-paper-totals dl .fiscal-paper-final{border-top:1px solid var(--paper-line);padding-top:.45rem;font-weight:760;color:#533891}
+.fiscal-paper-verify{border-top:1px dashed var(--paper-line);padding-top:.85rem;display:grid;gap:.6rem;justify-items:center;text-align:center;font-size:.86rem}
+.fiscal-paper-key{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-weight:650}
+.fiscal-coupon-qr{display:grid;justify-items:center;gap:.3rem;color:#503394;text-decoration:none;padding:.25rem;border-radius:.6rem}
+.fiscal-coupon-qr img{display:block;max-width:100%;height:auto}
+.fiscal-coupon-qr span{display:flex;gap:.35rem;align-items:center;font-weight:650}
+.fiscal-coupon-qr svg,.fiscal-document-notice svg{width:1rem;height:1rem;flex:none}
+.fiscal-paper .fiscal-document-notice{display:flex;gap:.5rem;align-items:flex-start;padding:.7rem;color:#583800;background:#fff2da;border-radius:.68rem;font-size:.88rem}
+@media(max-width:620px){.fiscal-paper-head{flex-wrap:wrap}.fiscal-paper-pair{grid-template-columns:minmax(0,1fr)}}

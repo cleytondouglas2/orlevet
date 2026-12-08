@@ -6,13 +6,21 @@
           "authorize": "https://nfe.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
           "receipt": "https://nfe.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
           "consult": "https://nfe.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
-          "status": "https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+          "status": "https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+          "registry": {
+            "endpoint": "https://cad.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx",
+            "method": "consultaCadastro4"
+          }
         },
         "2": {
           "authorize": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
           "receipt": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
           "consult": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
-          "status": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+          "status": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+          "registry": {
+            "endpoint": "https://cad-homologacao.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx",
+            "method": "consultaCadastro4"
+          }
         }
       },
       "AM": {
@@ -34,13 +42,21 @@
           "authorize": "https://nfe.sefaz.ba.gov.br/webservices/NFeAutorizacao4/NFeAutorizacao4.asmx",
           "receipt": "https://nfe.sefaz.ba.gov.br/webservices/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
           "consult": "https://nfe.sefaz.ba.gov.br/webservices/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
-          "status": "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
+          "status": "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx",
+          "registry": {
+            "endpoint": "https://nfe.sefaz.ba.gov.br/webservices/CadConsultaCadastro4/CadConsultaCadastro4.asmx",
+            "method": "consultaCadastro"
+          }
         },
         "2": {
           "authorize": "https://hnfe.sefaz.ba.gov.br/webservices/NFeAutorizacao4/NFeAutorizacao4.asmx",
           "receipt": "https://hnfe.sefaz.ba.gov.br/webservices/NFeRetAutorizacao4/NFeRetAutorizacao4.asmx",
           "consult": "https://hnfe.sefaz.ba.gov.br/webservices/NFeConsultaProtocolo4/NFeConsultaProtocolo4.asmx",
-          "status": "https://hnfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
+          "status": "https://hnfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx",
+          "registry": {
+            "endpoint": "https://hnfe.sefaz.ba.gov.br/webservices/CadConsultaCadastro4/CadConsultaCadastro4.asmx",
+            "method": "consultaCadastro"
+          }
         }
       },
       "GO": {
@@ -48,13 +64,21 @@
           "authorize": "https://nfe.sefaz.go.gov.br/nfe/services/NFeAutorizacao4",
           "receipt": "https://nfe.sefaz.go.gov.br/nfe/services/NFeRetAutorizacao4",
           "consult": "https://nfe.sefaz.go.gov.br/nfe/services/NFeConsultaProtocolo4",
-          "status": "https://nfe.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+          "status": "https://nfe.sefaz.go.gov.br/nfe/services/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfe.sefaz.go.gov.br/nfe/services/CadConsultaCadastro4",
+            "method": "consultaCadastro"
+          }
         },
         "2": {
           "authorize": "https://homolog.sefaz.go.gov.br/nfe/services/NFeAutorizacao4",
           "receipt": "https://homolog.sefaz.go.gov.br/nfe/services/NFeRetAutorizacao4",
           "consult": "https://homolog.sefaz.go.gov.br/nfe/services/NFeConsultaProtocolo4",
-          "status": "https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4"
+          "status": "https://homolog.sefaz.go.gov.br/nfe/services/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://homolog.sefaz.go.gov.br/nfe/services/CadConsultaCadastro4",
+            "method": "consultaCadastro"
+          }
         }
       },
       "SVAN": {
@@ -76,13 +100,21 @@
           "authorize": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeAutorizacao4",
           "receipt": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeRetAutorizacao4",
           "consult": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeConsultaProtocolo4",
-          "status": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4"
+          "status": "https://nfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfe.fazenda.mg.gov.br/nfe2/services/CadConsultaCadastro4",
+            "method": "consultaCadastro4"
+          }
         },
         "2": {
           "authorize": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeAutorizacao4",
           "receipt": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeRetAutorizacao4",
           "consult": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeConsultaProtocolo4",
-          "status": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4"
+          "status": "https://hnfe.fazenda.mg.gov.br/nfe2/services/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://hnfe.fazenda.mg.gov.br/nfe2/services/CadConsultaCadastro4",
+            "method": "consultaCadastro4"
+          }
         }
       },
       "MS": {
@@ -90,13 +122,21 @@
           "authorize": "https://nfe.sefaz.ms.gov.br/ws/NFeAutorizacao4",
           "receipt": "https://nfe.sefaz.ms.gov.br/ws/NFeRetAutorizacao4",
           "consult": "https://nfe.sefaz.ms.gov.br/ws/NFeConsultaProtocolo4",
-          "status": "https://nfe.sefaz.ms.gov.br/ws/NFeStatusServico4"
+          "status": "https://nfe.sefaz.ms.gov.br/ws/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfe.sefaz.ms.gov.br/ws/CadConsultaCadastro4",
+            "method": "consultaCadastro"
+          }
         },
         "2": {
           "authorize": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeAutorizacao4",
           "receipt": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeRetAutorizacao4",
           "consult": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeConsultaProtocolo4",
-          "status": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeStatusServico4"
+          "status": "https://hom.nfe.sefaz.ms.gov.br/ws/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://hom.nfe.sefaz.ms.gov.br/ws/CadConsultaCadastro4",
+            "method": "consultaCadastro"
+          }
         }
       },
       "MT": {
@@ -104,13 +144,21 @@
           "authorize": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeAutorizacao4",
           "receipt": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeRetAutorizacao4",
           "consult": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeConsulta4",
-          "status": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4"
+          "status": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfe.sefaz.mt.gov.br/nfews/v2/services/CadConsultaCadastro4",
+            "method": "consultaCadastro"
+          }
         },
         "2": {
           "authorize": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeAutorizacao4",
           "receipt": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeRetAutorizacao4",
           "consult": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeConsulta4",
-          "status": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4"
+          "status": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/NfeStatusServico4",
+          "registry": {
+            "endpoint": "https://homologacao.sefaz.mt.gov.br/nfews/v2/services/CadConsultaCadastro4",
+            "method": "consultaCadastro"
+          }
         }
       },
       "PE": {
@@ -118,13 +166,21 @@
           "authorize": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeAutorizacao4",
           "receipt": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeRetAutorizacao4",
           "consult": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeConsultaProtocolo4",
-          "status": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4"
+          "status": "https://nfe.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfe.sefaz.pe.gov.br/nfe-service/services/CadConsultaCadastro4",
+            "method": "consultaCadastro4"
+          }
         },
         "2": {
           "authorize": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeAutorizacao4",
           "receipt": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeRetAutorizacao4",
           "consult": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeConsultaProtocolo4",
-          "status": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4"
+          "status": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfehomolog.sefaz.pe.gov.br/nfe-service/services/CadConsultaCadastro4",
+            "method": "consultaCadastro4"
+          }
         }
       },
       "PR": {
@@ -132,13 +188,21 @@
           "authorize": "https://nfe.sefa.pr.gov.br/nfe/NFeAutorizacao4",
           "receipt": "https://nfe.sefa.pr.gov.br/nfe/NFeRetAutorizacao4",
           "consult": "https://nfe.sefa.pr.gov.br/nfe/NFeConsultaProtocolo4",
-          "status": "https://nfe.sefa.pr.gov.br/nfe/NFeStatusServico4"
+          "status": "https://nfe.sefa.pr.gov.br/nfe/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://nfe.sefa.pr.gov.br/nfe/CadConsultaCadastro4",
+            "method": "consultaCadastro4"
+          }
         },
         "2": {
           "authorize": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeAutorizacao4",
           "receipt": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeRetAutorizacao4",
           "consult": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeConsultaProtocolo4",
-          "status": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeStatusServico4"
+          "status": "https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeStatusServico4",
+          "registry": {
+            "endpoint": "https://homologacao.nfe.sefa.pr.gov.br/nfe/CadConsultaCadastro4",
+            "method": "consultaCadastro4"
+          }
         }
       },
       "RS": {
@@ -146,13 +210,21 @@
           "authorize": "https://nfe.sefazrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
           "receipt": "https://nfe.sefazrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
           "consult": "https://nfe.sefazrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
-          "status": "https://nfe.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+          "status": "https://nfe.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+          "registry": {
+            "endpoint": "https://cad.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx",
+            "method": "consultaCadastro4"
+          }
         },
         "2": {
           "authorize": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
           "receipt": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
           "consult": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
-          "status": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
+          "status": "https://nfe-homologacao.sefazrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+          "registry": {
+            "endpoint": "https://cad.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx",
+            "method": "consultaCadastro4"
+          }
         }
       },
       "SP": {
@@ -160,13 +232,21 @@
           "authorize": "https://nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
           "receipt": "https://nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
           "consult": "https://nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
-          "status": "https://nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx"
+          "status": "https://nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx",
+          "registry": {
+            "endpoint": "https://nfe.fazenda.sp.gov.br/ws/cadconsultacadastro4.asmx",
+            "method": "consultaCadastro"
+          }
         },
         "2": {
           "authorize": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeautorizacao4.asmx",
           "receipt": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nferetautorizacao4.asmx",
           "consult": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfeconsultaprotocolo4.asmx",
-          "status": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx"
+          "status": "https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx",
+          "registry": {
+            "endpoint": "https://homologacao.nfe.fazenda.sp.gov.br/ws/cadconsultacadastro4.asmx",
+            "method": "consultaCadastro"
+          }
         }
       }
     },

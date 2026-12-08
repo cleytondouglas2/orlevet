@@ -49,6 +49,7 @@ if (issue) {
   const production=issue.querySelector('[data-production-consent]')
   const requirements=issue.querySelector('[data-issue-requirements]')
   const submit=issue.querySelector('[data-submit-invoice]')
+  const preview=issue.querySelector('[data-submit-preview]')
   const labels={nfce:'NFC-e',nfe:'NF-e'}
   const update=()=>{
     const nfe=model.value==='nfe'
@@ -59,12 +60,20 @@ if (issue) {
     issue.elements.buyer_ie.required=needsIE
     const live=environment.value==='producao'
     production.hidden=!live
-    consent.required=live
+    consent.required=false
     if (!live) consent.checked=false
     const ready=Boolean(model.value&&environment.value)&&issue.dataset[model.value+environment.value]==='true'
     requirements.textContent=!model.value?'Selecione o modelo fiscal.':ready?'':`${labels[model.value]} indisponível neste ambiente. Revise a configuração fiscal.`
     submit.disabled=!ready
+    preview.disabled=!ready
   }
+  issue.addEventListener('submit',event=>{
+    if (event.submitter===preview||environment.value!=='producao'||consent.checked) return
+    event.preventDefault()
+    consent.required=true
+    consent.reportValidity()
+    consent.required=false
+  })
   issue.addEventListener('change',update)
   update()
 }

@@ -56,6 +56,15 @@ const outgoing=new Map()
 const mockSefaz=sefazIssuer(async(url,action,payload)=>{
   const service=action.slice(0,action.lastIndexOf('/'))
   const space='http://www.w3.org/2003/05/soap-envelope'
+  if (action.endsWith('/consultaCadastro')) {
+    calls.push({operation:'registry',url,payload})
+    return `<s:Envelope xmlns:s="${space}"><s:Body><consultaCadastroResponse xmlns="${service}"><consultaCadastroResult>
+      <retConsCad xmlns="${nfeNamespace}" versao="2.00"><infCons><cStat>112</cStat><xMotivo>Consulta com registros</xMotivo>
+      <UF>SP</UF><CNPJ>11444777000161</CNPJ>
+      <infCad><IE>001234567890</IE><CNPJ>11444777000161</CNPJ><UF>SP</UF><cSit>1</cSit><indCredNFe>1</indCredNFe></infCad>
+      <infCad><IE>999999999999</IE><CNPJ>11444777009999</CNPJ><UF>SP</UF><cSit>1</cSit><indCredNFe>1</indCredNFe></infCad>
+      </infCons></retConsCad></consultaCadastroResult></consultaCadastroResponse></s:Body></s:Envelope>`
+  }
   const environment=payload.match(/<tpAmb>([12])<\/tpAmb>/)?.[1]
   assert.ok(environment)
   const note=(root,body)=>`<s:Envelope xmlns:s="${space}"><s:Body><nfeResultMsg xmlns="${service}">
@@ -433,7 +442,7 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   } finally { rmSync(temp,{recursive:true,force:true}) }
   const fiscal=a+'/fiscal'
   const profile={
-    cnpj:'11.444.777/0001-61',nome:'Alpha Fiscal',nome_fantasia:'Alpha',inscricao_estadual:'123456789',
+    cnpj:'11.444.777/0001-61',nome:'Alpha Fiscal',nome_fantasia:'Alpha',inscricao_estadual:'001.234.567.890',
     logradouro:'Rua do Teste',numero:'1',bairro:'Centro',municipio:'São Paulo',codigo_municipio:'3550308',uf:'SP',cep:'01001000',
     regime_tributario:'1',natureza:'Venda de mercadoria',pfx,pfx_password:certPassword,
     id_csc_homologacao:'000001',csc_homologacao:'codigo-csc-de-teste',qr_version_homologacao:'3',
@@ -446,10 +455,17 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   const record=await one(db,'SELECT secrets FROM fiscal_settings')
   assert.doesNotMatch(record.secrets,/codigo-csc-de-teste|test-certificate-pass/)
   assert.doesNotMatch((await get(fiscal+'?aba=configurar',aSession)).text,/Focus NFe|codigo-csc-de-teste|test-certificate-pass/)
+  const registration=await submit(fiscal+'/consultar-ie',{},aSession,fiscal)
+  assert.equal(registration.status,200,registration.text)
+  assert.match(registration.text,/IE informada corresponde a uma inscrição habilitada/)
+  assert.match(registration.text,/001234567890/)
+  assert.doesNotMatch(registration.text,/999999999999/)
+  assert.equal(calls[0].url,'https://nfe.fazenda.sp.gov.br/ws/cadconsultacadastro4.asmx')
+  assert.match(calls[0].payload,/<ConsCad[^>]+versao="2.00"><infCons><xServ>CONS-CAD<\/xServ><UF>SP<\/UF><CNPJ>11444777000161<\/CNPJ>/)
   const health=await submit(fiscal+'/verificar-servico',{model:'nfce',environment:'homologacao'},aSession,fiscal)
   assert.equal(health.status,200,health.text)
   assert.match(health.text,/107 Servico em Operacao/)
-  assert.equal(calls[0].url,'https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx')
+  assert.equal(calls[1].url,'https://homologacao.nfce.fazenda.sp.gov.br/ws/NFeStatusServico4.asmx')
   const fiscalCart=fiscal+'/venda/'+cartForFiscal
   assert.equal((await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)).status,409)
   for (const product of await all(db,`SELECT DISTINCT s.product_id,p.sku FROM sales s
@@ -462,6 +478,15 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
         base_valores_fiscais:'unit'
       }:{icms_situacao_tributaria:'102'})},aSession)).status,303)
   }
+  const draftPath=fiscal+'/previa/'+cartForFiscal
+  const preview=await submit(draftPath,{model:'nfce',environment:'homologacao'},aSession,fiscalCart)
+  assert.equal(preview.status,200,preview.text)
+  assert.match(preview.text,/Prévia sem valor fiscal/)
+  assert.match(preview.text,/<strong>IE 001234567890<\/strong>/)
+  assert.doesNotMatch(preview.text,/Protocolo de autorização|QR Code de consulta da NFC-e/)
+  assert.equal((await one(db,'SELECT count(*) AS count FROM fiscal_documents')).count,0)
+  assert.ok(!calls.some(call=>call.operation==='emit'))
+  assert.equal((await submit(draftPath,{model:'nfce',environment:'homologacao'},staffSession,a+'/pdv')).status,403)
   const emitNfce=await submit(fiscalCart,{model:'nfce',environment:'homologacao'},aSession)
   assert.equal(emitNfce.status,303,emitNfce.text)
   const nfce=await one(db,"SELECT * FROM fiscal_documents WHERE model='nfce'")
@@ -479,6 +504,7 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
   assert.match(nfce.signed_xml,new RegExp(nfce.sefaz_key+'\\|3\\|2'))
   assert.match(nfce.signed_xml,/NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO/)
   assert.equal(nfce.number,40)
+  assert.match(nfce.signed_xml,/<IE>001234567890<\/IE>/)
   const signatureOf=xml=>new DOMParser().parseFromString(xml,'application/xml').getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#','Signature')[0]
   const signer=new SignedXml({publicCert,getCertFromKeyInfo:()=>null,idAttributes:['Id']})
   signer.loadSignature(signatureOf(nfce.signed_xml))
@@ -489,6 +515,11 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
     buyer_ie_type:'9',buyer_street:'Rua A',buyer_number:'1',buyer_district:'Centro',buyer_city:'São Paulo',buyer_city_code:'3550308',
     buyer_state:'SP',buyer_zip:'01001000'}
   assert.equal((await submit(fiscalCart,buyer,aSession)).status,400)
+  const nfePreview=await submit(draftPath,buyer,aSession,fiscalCart)
+  assert.equal(nfePreview.status,200,nfePreview.text)
+  assert.match(nfePreview.text,/Prévia sem valor fiscal/)
+  assert.match(nfePreview.text,/Comprador/)
+  assert.equal((await one(db,'SELECT count(*) AS count FROM fiscal_documents')).count,1)
   const approved={...buyer,confirm_production:'1'}
   const emitNfe=await submit(fiscalCart,approved,aSession)
   assert.equal(emitNfe.status,303,emitNfe.text)
@@ -514,7 +545,18 @@ test('direct NF-e and NFC-e are signed, preserve separate numbers, and reconcile
     assert.equal(xml.status,200,xml.text)
     assert.match(xml.text,/<nfeProc/)
     assert.match(xml.text,/<nProt>135261234567891<\/nProt>/)
-    const getPdf=await get(fiscal+'/arquivo/'+note.id+'/danfe',aSession)
+    assert.match(xml.text,/<IE>001234567890<\/IE>/)
+    const visual=await get(fiscal+'/visualizar/'+note.id,aSession)
+    assert.equal(visual.status,200,visual.text)
+    assert.match(visual.text,/IE 001234567890/)
+    assert.match(visual.text,/135261234567891/)
+    assert.equal((await get(b+'/fiscal/visualizar/'+note.id,bSession)).status,404)
+    if (note.model==='nfce') {
+      assert.match(visual.text,/data:image\/png;base64,/)
+      assert.match(visual.text,/QR Code de consulta da NFC-e/)
+    }
+    const getPdf=await get(fiscal+'/arquivo/'+note.id+'/danfe?visualizar=1',aSession)
+    assert.match(getPdf.response.headers.get('content-disposition'),/^inline;/)
     assert.equal(getPdf.status,200,getPdf.text.slice(0,300))
     assert.match(getPdf.text,/^%PDF/)
   }

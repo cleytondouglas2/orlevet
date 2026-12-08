@@ -9,7 +9,7 @@ import { seedDemo } from './seed.js'
 import { clinicalFields, recordsPage } from './records.js'
 import { commerceAction, commercePage, editProductPage } from './commerce.js'
 import { pdvProducts, pendingDiscounts, salesAction, salesPage } from './sales.js'
-import { checkFiscalService, fiscalAction, fiscalDownload, fiscalPage } from './fiscal.js'
+import { checkFiscalRegistration, checkFiscalService, fiscalAction, fiscalDownload, fiscalPage, fiscalPreviewPage, fiscalXmlView } from './fiscal.js'
 import { focusProvider } from './fiscal-provider.js'
 import { inspectCompanyCertificate, sefazDistribution } from './sefaz-distribution.js'
 import { sefazIssuer } from './sefaz-soap.js'
@@ -726,20 +726,29 @@ async function companyRoutes(ctx,path) {
     }
     missing()
   }
-  const fiscal=path.match(/^fiscal(?:\/(configurar|verificar-servico|consultar|reenviar|produto|venda|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
+  const fiscal=path.match(/^fiscal(?:\/(configurar|verificar-servico|consultar-ie|consultar|reenviar|produto|venda|previa|visualizar|arquivo)(?:\/(\d+)(?:\/(xml|danfe))?)?)?$/)
   if (fiscal) {
     if (role!=='owner' || ctx.demo) forbidden()
     const [,action,target,kind]=fiscal
     const key=target?numeric(target):null
     if (method==='GET' && action==='arquivo' && key && kind) {
       const file=await fiscalDownload(ctx,key,kind,errors)
-      return reply(ctx,200,file.blob,file.type,{'Content-Disposition':`attachment; filename="${file.name}"`})
+      const disposition=kind==='danfe'&&url.searchParams.has('visualizar')?'inline':'attachment'
+      return reply(ctx,200,file.blob,file.type,{'Content-Disposition':`${disposition}; filename="${file.name}"`})
     }
+    if (method==='GET'&&action==='visualizar'&&key&&!kind) return html(ctx,await fiscalXmlView(ctx,key,errors))
     if (method==='GET' && (!action || (['produto','venda'].includes(action) && key && !kind))) {
       return html(ctx,await fiscalPage(ctx,action,key,errors))
     }
     if (method==='POST'&&action==='verificar-servico'&&!key&&!kind) {
-      return html(ctx,await fiscalPage(ctx,null,null,errors,await checkFiscalService(ctx,errors)))
+      return html(ctx,await fiscalPage(ctx,null,null,errors,{serviceCheck:await checkFiscalService(ctx,errors)}))
+    }
+    if (method==='POST'&&action==='consultar-ie'&&!key&&!kind) {
+      return html(ctx,await fiscalPage(ctx,null,null,errors,{registryCheck:await checkFiscalRegistration(ctx,errors)}))
+    }
+    if (method==='POST'&&action==='previa'&&key&&!kind) {
+      const preview=await fiscalPreviewPage(ctx,key,errors)
+      return reply(ctx,preview.status,preview.body)
     }
     if (method==='POST' && !kind && ((action==='configurar' && !key) ||
       (['consultar','reenviar','produto','venda'].includes(action) && key))) {

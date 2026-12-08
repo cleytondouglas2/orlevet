@@ -70,19 +70,24 @@ const text=(parent,name)=>child(parent,name)?.textContent.trim()
 function serializeProtocol(protocol) {
   return new XMLSerializer().serializeToString(protocol)
 }
-function readResult(response,operation,requestEnvironment,requestedKey) {
-  const [service,method,rootName]=services[operation]
-  const ns=nfeNamespace+'/wsdl/'+service
+function responseData(response,ns,method,rootName) {
   const envelope=parse(response)
   if (envelope.localName!=='Envelope'||envelope.namespaceURI!==soapNs) throw noReply()
   const body=child(envelope,'Body',soapNs)
   const wrapper=child(body,method+'Response',ns)
   const container=child(wrapper||body,method+'Result',ns)||child(wrapper||body,'nfeResultMsg',ns)
-  let data=child(container||wrapper||body,rootName)
-  if (!data&&container?.textContent.trim().startsWith('<')) {
+  const data=child(container||wrapper||body,rootName)
+  if (data) return data
+  if (container?.textContent.trim().startsWith('<')) {
     const inner=parse(container.textContent.trim())
-    if (inner.localName===rootName&&inner.namespaceURI===nfeNamespace) data=inner
+    if (inner.localName===rootName&&inner.namespaceURI===nfeNamespace) return inner
   }
+  throw noReply()
+}
+function readResult(response,operation,requestEnvironment,requestedKey) {
+  const [service,method,rootName]=services[operation]
+  const ns=nfeNamespace+'/wsdl/'+service
+  const data=responseData(response,ns,method,rootName)
   if (!data||data.getAttribute('versao')!=='4.00'||text(data,'tpAmb')!==tpAmb(requestEnvironment)) throw noReply()
   const code=text(data,'cStat')
   if (!/^\d{3}$/.test(code||'')) throw noReply()
@@ -101,6 +106,19 @@ function readResult(response,operation,requestEnvironment,requestedKey) {
       receivedAt:text(detail,'dhRecbto'),message:(text(detail,'xMotivo')||'').slice(0,240),xml:serializeProtocol(protocol)}
   }
   return result
+}
+function registryResult(response,ns,method,uf,cnpj) {
+  const data=responseData(response,ns,method,'retConsCad')
+  const info=child(data,'infCons')
+  const code=text(info,'cStat')
+  if (data.getAttribute('versao')!=='2.00'||text(info,'UF')!==uf||text(info,'CNPJ')!==cnpj||
+    !/^\d{3}$/.test(code||'')) throw noReply()
+  const records=['111','112'].includes(code)?children(info,'infCad').flatMap(entry=>{
+    const ie=text(entry,'IE'), state=text(entry,'cSit')
+    if (text(entry,'CNPJ')!==cnpj||text(entry,'UF')!==uf||!/^\d{2,14}$/.test(ie||'')||!['0','1'].includes(state)) return []
+    return [{ie,active:state==='1',nfe:text(entry,'indCredNFe')}]
+  }):[]
+  return {code,records,message:(text(info,'xMotivo')||'').slice(0,240)}
 }
 export const authorizationXml=(signed,id)=>`<enviNFe xmlns="${nfeNamespace}" versao="4.00"><idLote>${id}</idLote><indSinc>1</indSinc>${signed}</enviNFe>`
 export function sefazIssuer(transport=exchange) {
@@ -122,6 +140,17 @@ export function sefazIssuer(transport=exchange) {
     receipt:options=>send('receipt',options,`<consReciNFe xmlns="${nfeNamespace}" versao="4.00">${elements({
       tpAmb:tpAmb(options.environment),nRec:options.receipt
     })}</consReciNFe>`),
+    async registry({uf,cnpj,cert}) {
+      const config=authorityFor(uf,'nfe','producao')?.registry
+      if (!config||!/^\d{14}$/.test(cnpj)) throw noReply()
+      const {method,endpoint}=config
+      const ns=nfeNamespace+'/wsdl/CadConsultaCadastro4'
+      const input=`<ConsCad xmlns="${nfeNamespace}" versao="2.00">${node('infCons',elements({xServ:'CONS-CAD',UF:uf,CNPJ:cnpj}))}</ConsCad>`
+      const header=`<soap:Header><nfeCabecMsg xmlns="${ns}">${elements({cUF:ufCodes[uf],versaoDados:'2.00'})}</nfeCabecMsg></soap:Header>`
+      const body=uf==='MT'?node('nfeDadosMsg',input):input
+      const payload=`<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="${soapNs}">${header}<soap:Body><nfeDadosMsg xmlns="${ns}">${body}</nfeDadosMsg></soap:Body></soap:Envelope>`
+      return registryResult(await transport(endpoint,ns+'/'+method,payload,cert),ns,method,uf,cnpj)
+    },
     status:options=>send('status',options,`<consStatServ xmlns="${nfeNamespace}" versao="4.00">${elements({
       tpAmb:tpAmb(options.environment),cUF:ufCodes[options.uf],xServ:'STATUS'
     })}</consStatServ>`)
