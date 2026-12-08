@@ -47,7 +47,8 @@
       topics=[
         topic('cash','Abrir ou fechar caixa',/abrir|fech|troco|caix|permiss|autoriz/,'Au-au! O PDV abre com um caixa autorizado. Na hora de fechar, finalize ou cancele a venda em andamento e informe quanto dinheiro contou. O administrador libera abertura e fechamento em Equipe e acessos.',root+'/pdv/caixa'),
         topic('pdv','Lançar venda no PDV',/pdv|vend|itens|carrinh|pagament/,'Faro de caixa! No terminal, use F2 para buscar, F3 para cancelar e F4 para ir ao pagamento. F7 abre o controle de caixa.',root+'/pdv'),
-        topic('agenda','Organizar a agenda',/agend|horario|atend|consulta|marcar/,'Bora farejar um horário! A agenda mostra os atendimentos. Após concluir um atendimento, use Cobrar no PDV.',root+'/agenda'),
+        topic(context.retail?'agenda':null,'Organizar a agenda',/agend|horario|atend|consulta|marcar/,
+          'Bora farejar um horário! A agenda mostra os atendimentos.'+(context.retail?' Após concluir um atendimento, use Cobrar no PDV.':''),root+'/agenda'),
         topic('stock','Consultar estoque',/estoqu|produt|ração|racao|mercadoria|sku|ncm|cest|barcode|codig/,'Au! No estoque você encontra mercadorias e serviços. O administrador pode consultar a ficha fiscal do produto pelo nome ou código de barras.',root+'/estoque'),
         topic('patients','Encontrar pacientes',/pacient|pet|animal|tutor|prontuar/,'Cadastros de pacientes ficam aqui. A equipe com CRMV cadastrado acessa o prontuário pelo paciente.',root+'/pacientes')
       ]

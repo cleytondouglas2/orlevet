@@ -30,7 +30,8 @@ export async function receptionPage(ctx) {
       entry('Meu caixa','Abertura, conferência e fechamento','wallet','/pdv/caixa')]:[])
   ].join('')
   return shell(ctx,'Recepção',`<div class="ops-home"><section class="partner-hero"><div><span>ORLEVET · AMBIENTE DA EQUIPE</span>
-    <h1>Recepção</h1><p>${e(user.name.split(/\s+/)[0])}, acompanhe as chegadas, organize a agenda e receba os pagamentos do seu caixa.</p></div>
+    <h1>Recepção</h1><p>${e(user.name.split(/\s+/)[0])}, ${cashier?'acompanhe as chegadas, organize a agenda e receba os pagamentos do seu caixa.':
+      'acompanhe as chegadas, organize a agenda e gerencie as solicitações dos tutores.'}</p></div>
     <span class="partner-hero-mark">${icon('calendar')}</span></section>
     <section class="ops-metrics" aria-label="Atalhos da recepção">${tiles}</section>
     <section class="ops-card ops-agenda"><header><div><h2>Fila de hoje</h2><p>Acompanhamento da chegada e do início de atendimento</p></div>
